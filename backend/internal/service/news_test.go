@@ -76,21 +76,10 @@ func newTestService() (*NewsService, *testsupport.StubRepo) {
 
 func validInput() NewsInput {
 	return NewsInput{
-		Category: models.CategoryNews,
+		Category: models.CategoryAnalytics,
 		Title:    "Уряд схвалив новий бюджет",
 		Text:     "Повний текст статті",
 	}
-}
-
-func publishedFeaturedItems(repo *testsupport.StubRepo) []*models.News {
-	var items []*models.News
-	for _, item := range repo.Items {
-		if item.Status == models.StatusPublished && item.Featured {
-			items = append(items, item)
-		}
-	}
-
-	return items
 }
 
 func publishedMainEventItems(repo *testsupport.StubRepo) []*models.News {
@@ -136,7 +125,7 @@ func seedCoverArticle(repo *testsupport.StubRepo, slug, imageURL string) *models
 	news := &models.News{
 		ID:        id,
 		Slug:      slug,
-		Category:  models.CategoryNews,
+		Category:  models.CategoryAnalytics,
 		Title:     slug,
 		Text:      "Повний текст",
 		ImageURL:  imageURL,
@@ -166,7 +155,7 @@ func seedListNews(repo *testsupport.StubRepo, n int) {
 		repo.Items[id] = &models.News{
 			ID:        id,
 			Slug:      string(rune('a'+i)) + "-article",
-			Category:  models.CategoryNews,
+			Category:  models.CategoryAnalytics,
 			Title:     string(rune('a'+i)) + "-article",
 			Text:      "Повний текст",
 			CreatedAt: now,
@@ -235,7 +224,7 @@ func seedImageArticle(repo *testsupport.StubRepo, slug string, images []string) 
 	news := &models.News{
 		ID:        id,
 		Slug:      slug,
-		Category:  models.CategoryNews,
+		Category:  models.CategoryAnalytics,
 		Title:     slug,
 		Text:      "Повний текст",
 		ImageURLs: images,
@@ -379,7 +368,7 @@ func seedSlugArticle(repo *testsupport.StubRepo, slug, title string) *models.New
 	news := &models.News{
 		ID:        id,
 		Slug:      slug,
-		Category:  models.CategoryNews,
+		Category:  models.CategoryAnalytics,
 		Title:     title,
 		Text:      "Повний текст",
 		CreatedAt: now,
@@ -535,7 +524,7 @@ func seedVideoArticle(repo *testsupport.StubRepo, slug string, video *models.Vid
 	news := &models.News{
 		ID:        id,
 		Slug:      slug,
-		Category:  models.CategoryNews,
+		Category:  models.CategoryAnalytics,
 		Title:     slug,
 		Text:      "Повний текст",
 		Video:     video,
@@ -755,8 +744,8 @@ func TestCreate_MainEventPerCategory(t *testing.T) {
 	svc, repo := newTestService()
 
 	newsInput := validInput()
-	newsInput.Category = models.CategoryNews
-	newsInput.Title = "Головна подія в новинах"
+	newsInput.Category = models.CategoryAnalytics
+	newsInput.Title = "Головна подія в міжнародних новинах"
 	newsInput.Status = models.StatusPublished
 	newsInput.MainEvent = true
 	newsArticle, err := svc.Create(context.Background(), newsInput)
@@ -775,7 +764,7 @@ func TestCreate_MainEventPerCategory(t *testing.T) {
 	storedNews, err := repo.GetBySlug(context.Background(), newsArticle.Slug)
 	require.NoError(t, err)
 	assert.True(t, storedNews.MainEvent,
-		"a main event in Новини must survive a main event in Спорт")
+		"a main event in Міжнародні новини must survive a main event in Спорт")
 	assert.True(t, repo.Items[newsArticle.ID].MainEvent)
 
 	storedSport, err := repo.GetBySlug(context.Background(), sportArticle.Slug)
@@ -786,48 +775,35 @@ func TestCreate_MainEventPerCategory(t *testing.T) {
 		"each category may keep its own published main event")
 }
 
-func TestCreate_PublishedFeaturedReplacesPrevious(t *testing.T) {
+func TestCreate_RejectsRemovedNewsRubric(t *testing.T) {
 	svc, repo := newTestService()
 
-	previousInput := validInput()
-	previousInput.Title = "Перша стаття"
-	previousInput.Status = models.StatusPublished
-	previousInput.Featured = true
-	_, err := svc.Create(context.Background(), previousInput)
-	require.NoError(t, err)
+	input := validInput()
+	input.Category = models.Category("Новини")
 
-	replacementInput := validInput()
-	replacementInput.Title = "Друга стаття"
-	replacementInput.Status = models.StatusPublished
-	replacementInput.Featured = true
-	replacement, err := svc.Create(context.Background(), replacementInput)
-	require.NoError(t, err)
-
-	featured := publishedFeaturedItems(repo)
-	require.Len(t, featured, 1, "exactly one published article may remain featured")
-	assert.Equal(t, replacement.ID, featured[0].ID)
+	_, err := svc.Create(context.Background(), input)
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
+	assert.Empty(t, repo.Items, "a rejected category must not reach the repository")
 }
 
-func TestCreate_FeaturedDraftDoesNotReplacePublished(t *testing.T) {
+func TestUpdate_RejectsRemovedNewsRubric(t *testing.T) {
 	svc, repo := newTestService()
 
-	publishedInput := validInput()
-	publishedInput.Title = "Перша стаття"
-	publishedInput.Status = models.StatusPublished
-	publishedInput.Featured = true
-	published, err := svc.Create(context.Background(), publishedInput)
+	created, err := svc.Create(context.Background(), validInput())
 	require.NoError(t, err)
 
-	draftInput := validInput()
-	draftInput.Title = "Чернетка статті"
-	draftInput.Featured = true
-	draft, err := svc.Create(context.Background(), draftInput)
-	require.NoError(t, err)
+	input := validInput()
+	input.Category = models.Category("Новини")
 
-	featured := publishedFeaturedItems(repo)
-	require.Len(t, featured, 1, "a featured draft must not displace the published featured article")
-	assert.Equal(t, published.ID, featured[0].ID)
-	assert.True(t, repo.Items[draft.ID].Featured, "featured intent must be retained on the draft")
+	_, err = svc.Update(context.Background(), created.Slug, input)
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
+
+	stored, err := repo.GetBySlug(context.Background(), created.Slug)
+	require.NoError(t, err)
+	assert.Equal(t, models.CategoryAnalytics, stored.Category,
+		"a rejected update must not change the stored category")
 }
 
 func TestCreate_RejectsBlankTitle(t *testing.T) {
@@ -997,6 +973,79 @@ func TestUpdate_PersistsMainEvent(t *testing.T) {
 	assert.True(t, repo.Items[created.ID].MainEvent)
 }
 
+// --- Hero: the site-wide «Головна подія» flag is stored on create and update ---
+// Rotation itself lives in the repository; the service only maps the input flag.
+
+func TestCreate_PersistsHero(t *testing.T) {
+	svc, repo := newTestService()
+
+	input := validInput()
+	input.Hero = true
+	created, err := svc.Create(context.Background(), input)
+	require.NoError(t, err)
+
+	assert.True(t, created.Hero)
+	require.Contains(t, repo.Items, created.ID)
+	assert.True(t, repo.Items[created.ID].Hero)
+}
+
+func TestUpdate_PersistsHero(t *testing.T) {
+	svc, repo := newTestService()
+
+	created, err := svc.Create(context.Background(), validInput())
+	require.NoError(t, err)
+
+	update := validInput()
+	update.Hero = true
+	updated, err := svc.Update(context.Background(), created.Slug, update)
+	require.NoError(t, err)
+
+	assert.True(t, updated.Hero)
+	assert.True(t, repo.Items[created.ID].Hero)
+}
+
+func TestUpdate_HeroDraftPublishDisplacesPublishedHero(t *testing.T) {
+	svc, repo := newTestService()
+	ctx := context.Background()
+
+	publishedInput := validInput()
+	publishedInput.Title = "Перша геройська подія"
+	publishedInput.Status = models.StatusPublished
+	publishedInput.Hero = true
+	published, err := svc.Create(ctx, publishedInput)
+	require.NoError(t, err)
+
+	draftInput := validInput()
+	draftInput.Title = "Друга геройська подія"
+	draftInput.Hero = true
+	draft, err := svc.Create(ctx, draftInput)
+	require.NoError(t, err)
+
+	assert.True(t, repo.Items[published.ID].Hero,
+		"a hero draft must not displace the published hero")
+	assert.True(t, repo.Items[draft.ID].Hero,
+		"hero intent must be retained on the draft")
+
+	publishInput := draftInput
+	publishInput.Status = models.StatusPublished
+	publishInput.Hero = true
+	updated, err := svc.Update(ctx, draft.Slug, publishInput)
+	require.NoError(t, err)
+
+	assert.True(t, updated.Hero)
+	assert.True(t, repo.Items[updated.ID].Hero, "the published draft must become the hero")
+	assert.False(t, repo.Items[published.ID].Hero, "the previous published hero must be cleared")
+
+	var heroes []uuid.UUID
+	for id, item := range repo.Items {
+		if item.Status == models.StatusPublished && item.Hero {
+			heroes = append(heroes, id)
+		}
+	}
+	require.Len(t, heroes, 1, "exactly one published article may remain the hero")
+	assert.Equal(t, updated.ID, heroes[0])
+}
+
 func TestUpdate_PublishedMainEventReplacesPrevious(t *testing.T) {
 	svc, repo := newTestService()
 
@@ -1050,32 +1099,6 @@ func TestUpdate_MainEventDraftDoesNotReplacePublished(t *testing.T) {
 	assert.True(t, repo.Items[draft.ID].MainEvent)
 }
 
-func TestUpdate_PublishedFeaturedReplacesPrevious(t *testing.T) {
-	svc, repo := newTestService()
-
-	previousInput := validInput()
-	previousInput.Title = "Перша стаття"
-	previousInput.Status = models.StatusPublished
-	previousInput.Featured = true
-	_, err := svc.Create(context.Background(), previousInput)
-	require.NoError(t, err)
-
-	targetInput := validInput()
-	targetInput.Title = "Друга стаття"
-	targetInput.Status = models.StatusPublished
-	target, err := svc.Create(context.Background(), targetInput)
-	require.NoError(t, err)
-
-	updateInput := targetInput
-	updateInput.Featured = true
-	updated, err := svc.Update(context.Background(), target.Slug, updateInput)
-	require.NoError(t, err)
-
-	featured := publishedFeaturedItems(repo)
-	require.Len(t, featured, 1, "exactly one published article may remain featured")
-	assert.Equal(t, updated.ID, featured[0].ID)
-}
-
 func TestUpdate_AppliesEditableFields(t *testing.T) {
 	svc, _ := newTestService()
 
@@ -1086,7 +1109,6 @@ func TestUpdate_AppliesEditableFields(t *testing.T) {
 	update.Title = "Оновлений заголовок"
 	update.Category = models.CategoryAnalytics
 	update.Description = "Новий опис"
-	update.Featured = true
 	update.ImageURL = "https://example.com/cover.jpg"
 
 	updated, err := svc.Update(context.Background(), created.Slug, update)
@@ -1094,7 +1116,6 @@ func TestUpdate_AppliesEditableFields(t *testing.T) {
 	assert.Equal(t, "Оновлений заголовок", updated.Title)
 	assert.Equal(t, models.CategoryAnalytics, updated.Category)
 	assert.Equal(t, "Новий опис", updated.Description)
-	assert.True(t, updated.Featured)
 	assert.Equal(t, "https://example.com/cover.jpg", updated.ImageURL)
 }
 
@@ -1122,7 +1143,6 @@ func TestListPublished_ValidCategoryReachesFilter(t *testing.T) {
 		name     string
 		category models.Category
 	}{
-		{"news", models.CategoryNews},
 		{"international", models.CategoryAnalytics},
 		{"sport", models.CategoryInsides},
 		{"interview", models.CategoryImportant},
@@ -1164,6 +1184,7 @@ func TestListPublished_RejectsUnknownCategory(t *testing.T) {
 		category string
 	}{
 		{"unknown rubric", "Фантастика"},
+		{"removed news rubric", "Новини"},
 		{"lowercase sport", "спорт"},
 		{"trailing space", "Спорт "},
 		{"arbitrary text", "unknown"},
@@ -1204,7 +1225,6 @@ func TestList_ValidCategoryReachesFilter(t *testing.T) {
 		name     string
 		category models.Category
 	}{
-		{"news", models.CategoryNews},
 		{"international", models.CategoryAnalytics},
 		{"sport", models.CategoryInsides},
 		{"interview", models.CategoryImportant},
@@ -1248,6 +1268,7 @@ func TestList_RejectsUnknownCategory(t *testing.T) {
 		category string
 	}{
 		{"unknown rubric", "Фантастика"},
+		{"removed news rubric", "Новини"},
 		{"lowercase sport", "спорт"},
 		{"trailing space", "Спорт "},
 		{"arbitrary text", "unknown"},
@@ -4916,4 +4937,231 @@ func TestImage_Delete_NoMediaWithOwnedImagesSucceeds(t *testing.T) {
 	}, "deleting owned images without media storage must not panic")
 	require.NoError(t, err)
 	assert.NotContains(t, repo.Items, seeded.ID)
+}
+
+// --- Home feed and hero: published home selection without "featured" ---
+// ListHomeFeed shares ListPublished pagination (page/limit validation, limit+1
+// probe); GetHero returns (nil, nil) when no hero exists.
+
+// homeFeedStub is a NewsRepository double with scripted home feed and hero.
+type homeFeedStub struct {
+	*testsupport.StubRepo
+	homeItems  []*models.News
+	homeErr    error
+	lastHome   models.ListFilter
+	heroItem   *models.News
+	heroErr    error
+	heroCalled bool
+}
+
+// ListHomeFeed records the filter and returns the scripted window.
+func (r *homeFeedStub) ListHomeFeed(_ context.Context, filter models.ListFilter) ([]*models.News, error) {
+	r.lastHome = filter
+	if r.homeErr != nil {
+		return nil, r.homeErr
+	}
+
+	items := r.homeItems
+	offset := filter.Offset
+	if offset > len(items) {
+		offset = len(items)
+	}
+	end := offset + filter.Limit
+	if end > len(items) {
+		end = len(items)
+	}
+
+	return items[offset:end], nil
+}
+
+// GetHero records the call and returns the scripted hero.
+func (r *homeFeedStub) GetHero(_ context.Context) (*models.News, error) {
+	r.heroCalled = true
+	if r.heroErr != nil {
+		return nil, r.heroErr
+	}
+
+	return r.heroItem, nil
+}
+
+func newHomeFeedService(homeItems []*models.News) (*NewsService, *homeFeedStub) {
+	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), homeItems: homeItems}
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, "", nil)
+
+	return svc, repo
+}
+
+func TestListHomeFeed_ValidatesPagination(t *testing.T) {
+	tests := []struct {
+		name  string
+		page  int
+		limit int
+	}{
+		{"zero page", 0, 10},
+		{"negative page", -1, 10},
+		{"zero limit", 1, 0},
+		{"negative limit", 1, -1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, _ := newHomeFeedService(nil)
+
+			_, err := svc.ListHomeFeed(context.Background(), tt.page, tt.limit)
+
+			require.Error(t, err)
+			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
+		})
+	}
+}
+
+func TestListHomeFeed_ClampsLimitToMax(t *testing.T) {
+	svc, repo := newHomeFeedService(nil)
+
+	result, err := svc.ListHomeFeed(context.Background(), 1, 100000)
+
+	require.NoError(t, err)
+	assert.Equal(t, MaxPageLimit, result.Limit)
+	assert.Equal(t, MaxPageLimit+1, repo.lastHome.Limit)
+	assert.Equal(t, 0, repo.lastHome.Offset)
+}
+
+func TestListHomeFeed_RequestsExtraRowForNextPage(t *testing.T) {
+	tests := []struct {
+		name       string
+		page       int
+		limit      int
+		wantLimit  int
+		wantOffset int
+	}{
+		{"first page", 1, 10, 11, 0},
+		{"second page", 2, 5, 6, 5},
+		{"clamped limit later page", 3, 100000, MaxPageLimit + 1, 2 * MaxPageLimit},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, repo := newHomeFeedService(nil)
+
+			result, err := svc.ListHomeFeed(context.Background(), tt.page, tt.limit)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantLimit, repo.lastHome.Limit,
+				"the repository must receive one extra row to detect a next page")
+			assert.Equal(t, tt.wantOffset, repo.lastHome.Offset)
+			assert.False(t, result.HasMore, "an empty home feed has no next page")
+		})
+	}
+}
+
+func TestListHomeFeed_TrimsExtraRowAndSetsHasMore(t *testing.T) {
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+	var items []*models.News
+	for i := 0; i < 3; i++ {
+		publishedAt := base.Add(time.Duration(i) * time.Hour)
+		items = append(items, &models.News{
+			ID:          uuid.New(),
+			Slug:        fmt.Sprintf("home-%d", i),
+			Category:    models.CategoryAnalytics,
+			Title:       fmt.Sprintf("home-%d", i),
+			Status:      models.StatusPublished,
+			PublishedAt: &publishedAt,
+		})
+	}
+	svc, _ := newHomeFeedService(items)
+
+	result, err := svc.ListHomeFeed(context.Background(), 1, 2)
+
+	require.NoError(t, err)
+	require.Len(t, result.Items, 2, "the extra probe row must be trimmed from the result")
+	assert.True(t, result.HasMore, "three home rows with limit 2 must report a next page")
+	assert.Equal(t, 1, result.Page)
+	assert.Equal(t, 2, result.Limit)
+}
+
+func TestListHomeFeed_HasMoreFalseWhenFittingInLimit(t *testing.T) {
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+	publishedAt := base
+	svc, _ := newHomeFeedService([]*models.News{{
+		ID:          uuid.New(),
+		Slug:        "only-home",
+		Category:    models.CategoryAnalytics,
+		Title:       "only-home",
+		Status:      models.StatusPublished,
+		PublishedAt: &publishedAt,
+	}})
+
+	result, err := svc.ListHomeFeed(context.Background(), 1, 2)
+
+	require.NoError(t, err)
+	require.Len(t, result.Items, 1)
+	assert.False(t, result.HasMore)
+}
+
+func TestListHomeFeed_RepoFailurePropagatesAndLogs(t *testing.T) {
+	cause := errors.New("db is down")
+	inner := testsupport.NewStubRepo()
+	handler := &captureHandler{}
+	repo := &homeFeedStub{StubRepo: inner, homeErr: cause}
+	svc := NewNewsService(repo, slog.New(handler), nil, "", nil)
+
+	_, err := svc.ListHomeFeed(context.Background(), 1, 10)
+
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, cause), "the repository cause must be preserved, got %v", err)
+	assert.True(t, handler.hasFC("newsService_ListHomeFeed"),
+		"expected a log record carrying the fc identifier")
+}
+
+func TestGetHero_ReturnsHero(t *testing.T) {
+	publishedAt := time.Now().UTC()
+	want := &models.News{
+		ID:          uuid.New(),
+		Slug:        "site-hero",
+		Category:    models.CategoryAnalytics,
+		Title:       "site-hero",
+		Status:      models.StatusPublished,
+		Hero:        true,
+		PublishedAt: &publishedAt,
+	}
+	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), heroItem: want}
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, "", nil)
+
+	got, err := svc.GetHero(context.Background())
+
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, want.Slug, got.Slug)
+	assert.True(t, repo.heroCalled, "GetHero must reach the repository")
+}
+
+func TestGetHero_ReturnsNilWhenNone(t *testing.T) {
+	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), heroErr: errs.ErrNewsNotFound}
+	handler := &captureHandler{}
+	svc := NewNewsService(repo, slog.New(handler), nil, "", nil)
+
+	got, err := svc.GetHero(context.Background())
+
+	require.NoError(t, err, "a missing hero is an expected outcome, not an error")
+	assert.Nil(t, got, "no hero must return (nil, nil)")
+	assert.True(t, repo.heroCalled)
+	assert.Zero(t, countErrorRecords(handler),
+		"a missing hero must not be logged as an error")
+}
+
+func TestGetHero_WrapsRepositoryError(t *testing.T) {
+	cause := errors.New("db is down")
+	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), heroErr: cause}
+	handler := &captureHandler{}
+	svc := NewNewsService(repo, slog.New(handler), nil, "", nil)
+
+	got, err := svc.GetHero(context.Background())
+
+	require.Error(t, err)
+	assert.Nil(t, got)
+	assert.True(t, errors.Is(err, cause), "the repository cause must be preserved, got %v", err)
+	assert.False(t, errors.Is(err, errs.ErrNewsNotFound),
+		"an infrastructure failure must not be reported as a missing hero")
+	assert.True(t, handler.hasFC("newsService_GetHero"),
+		"expected a log record carrying the fc identifier")
 }

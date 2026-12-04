@@ -42,6 +42,14 @@ func (r *searchFakeRepo) ListPublished(context.Context, models.ListFilter) ([]*m
 	return nil, nil
 }
 
+func (r *searchFakeRepo) ListHomeFeed(context.Context, models.ListFilter) ([]*models.News, error) {
+	return nil, nil
+}
+
+func (r *searchFakeRepo) GetHero(context.Context) (*models.News, error) {
+	return nil, nil
+}
+
 func (r *searchFakeRepo) Update(context.Context, *models.News) error { return nil }
 
 func (r *searchFakeRepo) Delete(context.Context, uuid.UUID) error { return nil }

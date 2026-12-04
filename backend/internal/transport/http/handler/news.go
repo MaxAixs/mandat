@@ -184,17 +184,17 @@ func (h *NewsHandler) bindInput(c *gin.Context) (service.NewsInput, error) {
 		Images:      form.Value["images"],
 	}
 
-	featured, err := parseBoolField(formField(form, "featured"))
-	if err != nil {
-		return service.NewsInput{}, err
-	}
-	req.Featured = featured
-
 	mainEvent, err := parseBoolField(formField(form, "main_event"))
 	if err != nil {
 		return service.NewsInput{}, err
 	}
 	req.MainEvent = mainEvent
+
+	hero, err := parseBoolField(formField(form, "hero"))
+	if err != nil {
+		return service.NewsInput{}, err
+	}
+	req.Hero = hero
 
 	input := req.ToInput()
 

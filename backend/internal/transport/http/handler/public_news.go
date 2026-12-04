@@ -16,6 +16,8 @@ import (
 type PublicNewsService interface {
 	GetPublishedBySlug(ctx context.Context, slug string) (*models.News, error)
 	ListPublished(ctx context.Context, page int, limit int, category string) (*service.ListResult, error)
+	ListHomeFeed(ctx context.Context, page int, limit int) (*service.ListResult, error)
+	GetHero(ctx context.Context) (*models.News, error)
 	SearchPublished(ctx context.Context, query string, limit int) (*service.ListResult, error)
 }
 
@@ -38,6 +40,8 @@ func (h *PublicNewsHandler) Register(r *gin.RouterGroup) {
 	news := r.Group(routes.PublicNews)
 	news.GET("", h.List)
 	news.GET("/search", h.Search)
+	news.GET("/home", h.HomeFeed)
+	news.GET("/hero", h.Hero)
 
 	detailHandlers := append(h.viewerMiddleware, h.GetBySlug)
 	news.GET("/:slug", detailHandlers...)
@@ -78,17 +82,45 @@ func (h *PublicNewsHandler) List(c *gin.Context) {
 		return
 	}
 
-	items := make([]*dto.PublicNewsResponse, 0, len(result.Items))
-	for _, news := range result.Items {
-		items = append(items, dto.NewsToPublicResponse(news))
+	c.JSON(http.StatusOK, publicListResponse(result))
+}
+
+// HomeFeed handles GET /api/news/home: the home-page cards without the hero article.
+func (h *PublicNewsHandler) HomeFeed(c *gin.Context) {
+	page, err := queryInt(c, "page", 1)
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
 	}
 
-	c.JSON(http.StatusOK, dto.PublicNewsListResponse{
-		Items:   items,
-		Page:    result.Page,
-		Limit:   result.Limit,
-		HasMore: result.HasMore,
-	})
+	limit, err := queryInt(c, "limit", service.DefaultPageLimit)
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	result, err := h.svc.ListHomeFeed(c.Request.Context(), page, limit)
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	c.JSON(http.StatusOK, publicListResponse(result))
+}
+
+// Hero handles GET /api/news/hero: the home-page hero article, or null.
+func (h *PublicNewsHandler) Hero(c *gin.Context) {
+	news, err := h.svc.GetHero(c.Request.Context())
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.PublicHeroResponse{Item: dto.NewsToPublicResponse(news)})
 }
 
 // Search handles GET /api/news/search and returns title suggestions.
@@ -118,4 +150,19 @@ func (h *PublicNewsHandler) Search(c *gin.Context) {
 		Limit:   result.Limit,
 		HasMore: result.HasMore,
 	})
+}
+
+// publicListResponse maps a page of published articles onto its public payload.
+func publicListResponse(result *service.ListResult) dto.PublicNewsListResponse {
+	items := make([]*dto.PublicNewsResponse, 0, len(result.Items))
+	for _, news := range result.Items {
+		items = append(items, dto.NewsToPublicResponse(news))
+	}
+
+	return dto.PublicNewsListResponse{
+		Items:   items,
+		Page:    result.Page,
+		Limit:   result.Limit,
+		HasMore: result.HasMore,
+	}
 }

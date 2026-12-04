@@ -19,12 +19,15 @@ type StubRepo struct {
 	GetErr              error
 	ListErr             error
 	ListPublishedErr    error
+	ListHomeFeedErr     error
+	GetHeroErr          error
 	SearchErr           error
 	UpdateErr           error
 	DeleteErr           error
 	CreateCalls         int
 	LastFilter          models.ListFilter
 	LastPublishedFilter models.ListFilter
+	LastHomeFeedFilter  models.ListFilter
 	LastSearchQuery     string
 	LastSearchLimit     int
 }
@@ -50,17 +53,17 @@ func (s *StubRepo) Create(_ context.Context, news *models.News) error {
 	if news.ID == uuid.Nil {
 		news.ID = uuid.New()
 	}
-	selectsFlags := news.Featured || news.MainEvent
+	selectsFlags := news.MainEvent || news.Hero
 	if news.Status == models.StatusPublished && selectsFlags {
 		for _, item := range s.Items {
 			if item.Status != models.StatusPublished {
 				continue
 			}
-			if news.Featured {
-				item.Featured = false
-			}
 			if news.MainEvent && item.Category == news.Category {
 				item.MainEvent = false
+			}
+			if news.Hero {
+				item.Hero = false
 			}
 		}
 	}
@@ -152,35 +155,73 @@ func (s *StubRepo) ListPublished(_ context.Context, filter models.ListFilter) ([
 		matched = append(matched, item)
 	}
 	sort.Slice(matched, func(i, j int) bool {
-		if matched[i].MainEvent != matched[j].MainEvent {
+		if filter.Category != nil && matched[i].MainEvent != matched[j].MainEvent {
 			return matched[i].MainEvent
 		}
-		if matched[i].Featured != matched[j].Featured {
-			return matched[i].Featured
-		}
-		if matched[i].PublishedAt == nil {
-			return false
-		}
-		if matched[j].PublishedAt == nil {
-			return true
-		}
-		if matched[i].PublishedAt.Equal(*matched[j].PublishedAt) {
-			return matched[i].ID.String() > matched[j].ID.String()
-		}
 
-		return matched[i].PublishedAt.After(*matched[j].PublishedAt)
+		return newerFirst(matched[i], matched[j])
 	})
 
-	offset := filter.Offset
-	if offset > len(matched) {
-		offset = len(matched)
-	}
-	end := offset + filter.Limit
-	if end > len(matched) {
-		end = len(matched)
+	return window(matched, filter), nil
+}
+
+// ListHomeFeed returns the home-page cards: published articles without the hero
+// pick, the newest other main event first, then newest first.
+func (s *StubRepo) ListHomeFeed(_ context.Context, filter models.ListFilter) ([]*models.News, error) {
+	s.LastHomeFeedFilter = filter
+	if s.ListHomeFeedErr != nil {
+		return nil, s.ListHomeFeedErr
 	}
 
-	return matched[offset:end], nil
+	published := s.publishedNewestFirst()
+	hero := heroPick(published)
+
+	var lead *models.News
+	for _, item := range published {
+		if item.MainEvent && item != hero {
+			lead = item
+			break
+		}
+	}
+
+	feed := []*models.News{}
+	if lead != nil {
+		feed = append(feed, lead)
+	}
+	for _, item := range published {
+		if item != hero && item != lead {
+			feed = append(feed, item)
+		}
+	}
+
+	return window(feed, filter), nil
+}
+
+// GetHero returns the hero pick or errs.ErrNewsNotFound.
+func (s *StubRepo) GetHero(_ context.Context) (*models.News, error) {
+	if s.GetHeroErr != nil {
+		return nil, s.GetHeroErr
+	}
+
+	hero := heroPick(s.publishedNewestFirst())
+	if hero == nil {
+		return nil, errs.ErrNewsNotFound
+	}
+
+	return hero, nil
+}
+
+// publishedNewestFirst lists published articles, newest publication first.
+func (s *StubRepo) publishedNewestFirst() []*models.News {
+	published := []*models.News{}
+	for _, item := range s.Items {
+		if item.Status == models.StatusPublished {
+			published = append(published, item)
+		}
+	}
+	sort.Slice(published, func(i, j int) bool { return newerFirst(published[i], published[j]) })
+
+	return published
 }
 
 // SearchPublished returns published articles whose title contains query, newest first.
@@ -233,17 +274,17 @@ func (s *StubRepo) Update(_ context.Context, news *models.News) error {
 	if _, ok := s.Items[news.ID]; !ok {
 		return errs.ErrNewsNotFound
 	}
-	selectsFlags := news.Featured || news.MainEvent
+	selectsFlags := news.MainEvent || news.Hero
 	if news.Status == models.StatusPublished && selectsFlags {
 		for _, item := range s.Items {
 			if item.Status != models.StatusPublished {
 				continue
 			}
-			if news.Featured {
-				item.Featured = false
-			}
 			if news.MainEvent && item.Category == news.Category {
 				item.MainEvent = false
+			}
+			if news.Hero {
+				item.Hero = false
 			}
 		}
 	}
@@ -264,6 +305,45 @@ func (s *StubRepo) Delete(_ context.Context, id uuid.UUID) error {
 	}
 
 	delete(s.Items, id)
+
+	return nil
+}
+
+// newerFirst orders by publication time, newest first, then by ID like the SQL.
+func newerFirst(a *models.News, b *models.News) bool {
+	if a.PublishedAt == nil {
+		return false
+	}
+	if b.PublishedAt == nil {
+		return true
+	}
+	if a.PublishedAt.Equal(*b.PublishedAt) {
+		return a.ID.String() > b.ID.String()
+	}
+
+	return a.PublishedAt.After(*b.PublishedAt)
+}
+
+// window applies the filter's offset and limit.
+func window(items []*models.News, filter models.ListFilter) []*models.News {
+	offset := min(filter.Offset, len(items))
+	end := min(offset+filter.Limit, len(items))
+
+	return items[offset:end]
+}
+
+// heroPick is the assigned hero, else the newest main event, among newest-first items.
+func heroPick(newestFirst []*models.News) *models.News {
+	for _, item := range newestFirst {
+		if item.Hero {
+			return item
+		}
+	}
+	for _, item := range newestFirst {
+		if item.MainEvent {
+			return item
+		}
+	}
 
 	return nil
 }

@@ -19,8 +19,8 @@ type NewsResponse struct {
 	Language    string         `json:"language"`
 	Status      string         `json:"status"`
 	Views       int64          `json:"views"`
-	Featured    bool           `json:"featured"`
 	MainEvent   bool           `json:"main_event"`
+	Hero        bool           `json:"hero"`
 	ImageURL    string         `json:"image_url"`
 	Source      string         `json:"source"`
 	SourceURL   string         `json:"source_url"`
@@ -46,10 +46,15 @@ type PublicNewsResponse struct {
 	Title       string     `json:"title"`
 	Description string     `json:"description"`
 	ImageURL    string     `json:"image_url"`
-	Featured    bool       `json:"featured"`
 	MainEvent   bool       `json:"main_event"`
+	Hero        bool       `json:"hero"`
 	Views       int64      `json:"views"`
 	PublishedAt *time.Time `json:"published_at"`
+}
+
+// PublicHeroResponse is the home-page hero article; Item is null when there is none.
+type PublicHeroResponse struct {
+	Item *PublicNewsResponse `json:"item"`
 }
 
 // PublicNewsListResponse is a page of published article cards.
@@ -68,8 +73,8 @@ type PublicNewsDetailResponse struct {
 	Description string         `json:"description"`
 	Text        string         `json:"text"`
 	ImageURL    string         `json:"image_url"`
-	Featured    bool           `json:"featured"`
 	MainEvent   bool           `json:"main_event"`
+	Hero        bool           `json:"hero"`
 	Source      string         `json:"source"`
 	SourceURL   string         `json:"source_url"`
 	Video       *VideoResponse `json:"video"`
@@ -170,8 +175,8 @@ func NewsToPublicResponse(news *models.News) *PublicNewsResponse {
 		Title:       news.Title,
 		Description: news.Description,
 		ImageURL:    news.ImageURL,
-		Featured:    news.Featured,
 		MainEvent:   news.MainEvent,
+		Hero:        news.Hero,
 		Views:       news.Views,
 		PublishedAt: news.PublishedAt,
 	}
@@ -190,8 +195,8 @@ func NewsToPublicDetailResponse(news *models.News) *PublicNewsDetailResponse {
 		Description: news.Description,
 		Text:        news.Text,
 		ImageURL:    news.ImageURL,
-		Featured:    news.Featured,
 		MainEvent:   news.MainEvent,
+		Hero:        news.Hero,
 		Source:      news.Source,
 		SourceURL:   news.SourceURL,
 		Video:       VideoToResponse(news.Video),
@@ -217,8 +222,8 @@ func NewsToResponse(news *models.News) *NewsResponse {
 		Language:    news.Language,
 		Status:      string(news.Status),
 		Views:       news.Views,
-		Featured:    news.Featured,
 		MainEvent:   news.MainEvent,
+		Hero:        news.Hero,
 		ImageURL:    news.ImageURL,
 		Source:      news.Source,
 		SourceURL:   news.SourceURL,

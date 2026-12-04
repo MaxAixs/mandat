@@ -88,9 +88,9 @@ func doRequest(t *testing.T, router http.Handler, method, path, body string) *ht
 	return rec
 }
 
-const validBody = `{"category":"Новини","title":"Уряд схвалив новий бюджет","text":"Повний текст"}`
+const validBody = `{"category":"Економіка","title":"Уряд схвалив новий бюджет","text":"Повний текст"}`
 
-const mainEventBody = `{"category":"Новини","title":"Головна подія дня","text":"Повний текст","main_event":true}`
+const mainEventBody = `{"category":"Економіка","title":"Головна подія дня","text":"Повний текст","main_event":true}`
 
 // hasMoreListPayload decodes a paginated list envelope including has_more.
 type hasMoreListPayload struct {
@@ -115,7 +115,7 @@ func seedAdminArticles(t *testing.T, router http.Handler, n int) {
 
 	for i := 0; i < n; i++ {
 		body := fmt.Sprintf(
-			`{"category":"Новини","title":"Стаття номер %d","text":"Повний текст"}`,
+			`{"category":"Економіка","title":"Стаття номер %d","text":"Повний текст"}`,
 			i+1,
 		)
 		rec := doRequest(t, router, http.MethodPost, "/api/admin/news", body)
@@ -254,7 +254,6 @@ func r2Article(input service.NewsInput) *models.News {
 		Text:        input.Text,
 		Language:    input.Language,
 		Status:      models.StatusDraft,
-		Featured:    input.Featured,
 		MainEvent:   input.MainEvent,
 		ImageURL:    input.ImageURL,
 		Source:      input.Source,
@@ -622,7 +621,7 @@ func TestCreate_InvalidJSONReturns400(t *testing.T) {
 func TestCreate_MissingTitleReturns400(t *testing.T) {
 	router, _ := setupRouter(t)
 
-	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", `{"category":"Новини"}`)
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", `{"category":"Економіка"}`)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.Equal(t, "Invalid input", decodeError(t, rec.Body.Bytes()).Error.Message)
@@ -672,7 +671,7 @@ func TestCreate_ConflictReturns409(t *testing.T) {
 		repo.Conflicts[fmt.Sprintf("test-%d", attempt)] = true
 	}
 
-	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", `{"category":"Новини","title":"Тест","text":"Текст"}`)
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", `{"category":"Економіка","title":"Тест","text":"Текст"}`)
 
 	require.Equal(t, http.StatusConflict, rec.Code)
 	assert.Equal(t, "Resource conflict", decodeError(t, rec.Body.Bytes()).Error.Message)
@@ -682,7 +681,7 @@ func TestCreate_OversizedBodyReturns413(t *testing.T) {
 	router, _ := setupRouter(t)
 
 	huge := strings.Repeat("a", 2<<20)
-	body := `{"category":"Новини","title":"` + huge + `","text":"Текст"}`
+	body := `{"category":"Економіка","title":"` + huge + `","text":"Текст"}`
 
 	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", body)
 
@@ -784,7 +783,7 @@ func TestUpdate_Returns200WithChangedFields(t *testing.T) {
 	slug := createArticle(t, router, validBody)
 
 	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/"+slug,
-		`{"category":"Міжнародні новини","title":"Оновлений заголовок","text":"Новий текст","featured":true}`)
+		`{"category":"Міжнародні новини","title":"Оновлений заголовок","text":"Новий текст"}`)
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "Оновлений заголовок")
@@ -932,9 +931,9 @@ func TestPublicList_HasMoreFalseOnLastPage(t *testing.T) {
 func TestPublicSearch_HasMoreAlwaysFalse(t *testing.T) {
 	router, repo := setupPublicRouter(t)
 	seedSearchNews(t, repo, "search-first", "Пошукова стаття перша",
-		models.CategoryNews, models.StatusPublished, time.Now())
+		models.CategoryEconomics, models.StatusPublished, time.Now())
 	seedSearchNews(t, repo, "search-second", "Пошукова стаття друга",
-		models.CategoryNews, models.StatusPublished, time.Now())
+		models.CategoryEconomics, models.StatusPublished, time.Now())
 
 	rec := doRequest(t, router, http.MethodGet, "/api/news/search?q="+url.QueryEscape("пошукова"), "")
 
@@ -954,11 +953,11 @@ func TestAdminCreate_MultipartCover_PassesBytesToService(t *testing.T) {
 	coverBytes := []byte("fake-jpeg-bytes")
 	body, contentType := buildMultipartBody(t,
 		[]multipartField{
-			{name: "category", value: "Новини"},
+			{name: "category", value: "Економіка"},
 			{name: "title", value: "Мультипарт стаття"},
 			{name: "text", value: "Повний текст"},
 			{name: "language", value: "uk"},
-			{name: "featured", value: "true"},
+			{name: "main_event", value: "true"},
 		},
 		&multipartFile{
 			field:       "cover",
@@ -982,11 +981,11 @@ func TestAdminCreate_MultipartCover_PassesBytesToService(t *testing.T) {
 	assert.Equal(t, coverBytes, stub.coverBodies[0],
 		"the opened cover body must be forwarded unchanged")
 
-	assert.Equal(t, models.Category("Новини"), input.Category)
+	assert.Equal(t, models.Category("Економіка"), input.Category)
 	assert.Equal(t, "Мультипарт стаття", input.Title)
 	assert.Equal(t, "Повний текст", input.Text)
 	assert.Equal(t, "uk", input.Language)
-	assert.True(t, input.Featured, "the featured form field must map onto the input")
+	assert.True(t, input.MainEvent, "the main_event form field must map onto the input")
 }
 
 // TestAdminCreate_JSONWithoutCover_StillWorks verifies the existing JSON path
@@ -995,14 +994,14 @@ func TestAdminCreate_JSONWithoutCover_StillWorks(t *testing.T) {
 	router, stub := setupRecordingRouter(t)
 
 	rec := doRequest(t, router, http.MethodPost, "/api/admin/news",
-		`{"category":"Новини","title":"JSON стаття","text":"Текст"}`)
+		`{"category":"Економіка","title":"JSON стаття","text":"Текст"}`)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.Len(t, stub.creates, 1)
 
 	input := stub.creates[0]
 	assert.Nil(t, input.Cover, "a JSON request must not produce a cover upload")
-	assert.Equal(t, models.Category("Новини"), input.Category)
+	assert.Equal(t, models.Category("Економіка"), input.Category)
 	assert.Equal(t, "JSON стаття", input.Title)
 	assert.Equal(t, "Текст", input.Text)
 
@@ -1058,9 +1057,9 @@ func TestAdminCreate_InvalidBoolField_Rejected(t *testing.T) {
 
 	body, contentType := buildMultipartBody(t,
 		[]multipartField{
-			{name: "category", value: "Новини"},
+			{name: "category", value: "Економіка"},
 			{name: "title", value: "Некоректний прапорець"},
-			{name: "featured", value: "yes"},
+			{name: "main_event", value: "yes"},
 		},
 		nil,
 	)
@@ -1079,7 +1078,7 @@ func TestAdminCreate_MultipartWithoutCover_Works(t *testing.T) {
 
 	body, contentType := buildMultipartBody(t,
 		[]multipartField{
-			{name: "category", value: "Новини"},
+			{name: "category", value: "Економіка"},
 			{name: "title", value: "Без обкладинки"},
 			{name: "text", value: "Повний текст"},
 			{name: "language", value: "uk"},
@@ -1094,7 +1093,7 @@ func TestAdminCreate_MultipartWithoutCover_Works(t *testing.T) {
 
 	input := stub.creates[0]
 	assert.Nil(t, input.Cover, "a multipart form without a file part must not have a cover")
-	assert.Equal(t, "Новини", string(input.Category))
+	assert.Equal(t, "Економіка", string(input.Category))
 	assert.Equal(t, "Без обкладинки", input.Title)
 	assert.Equal(t, "Повний текст", input.Text)
 	assert.Equal(t, "uk", input.Language)
@@ -1110,7 +1109,7 @@ func TestAdminCreate_MultipartMissingTitle_Rejected(t *testing.T) {
 
 	body, contentType := buildMultipartBody(t,
 		[]multipartField{
-			{name: "category", value: "Новини"},
+			{name: "category", value: "Економіка"},
 			{name: "text", value: "Повний текст"},
 		},
 		nil,
@@ -1136,7 +1135,7 @@ func TestAdminCreate_MultipartTooLarge_Rejected(t *testing.T) {
 
 	body, contentType := buildMultipartBody(t,
 		[]multipartField{
-			{name: "category", value: "Новини"},
+			{name: "category", value: "Економіка"},
 			{name: "title", value: "Завелика стаття"},
 			{name: "text", value: "Повний текст"},
 		},
@@ -1247,7 +1246,7 @@ func TestNewsCreate_JSONForwardsVideoFields(t *testing.T) {
 	router, stub := setupRecordingRouter(t)
 
 	rec := doRequest(t, router, http.MethodPost, "/api/admin/news",
-		`{"category":"Новини","title":"Відео стаття","text":"Текст",`+
+		`{"category":"Економіка","title":"Відео стаття","text":"Текст",`+
 			`"video_key":"`+videoPendingKey+`","video_url":"https://youtu.be/dQw4w9WgXcQ"}`)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -1260,7 +1259,7 @@ func TestNewsUpdate_JSONForwardsVideoFields(t *testing.T) {
 	router, stub := setupRecordingRouter(t)
 
 	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/"+r2ArticleSlug,
-		`{"category":"Новини","title":"Оновлена","text":"Текст",`+
+		`{"category":"Економіка","title":"Оновлена","text":"Текст",`+
 			`"video_key":"`+videoPendingKey+`","video_url":"https://vimeo.com/123456789"}`)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -1274,7 +1273,7 @@ func TestNewsCreate_MultipartForwardsVideoFields(t *testing.T) {
 
 	body, contentType := buildMultipartBody(t,
 		[]multipartField{
-			{name: "category", value: "Новини"},
+			{name: "category", value: "Економіка"},
 			{name: "title", value: "Мультипарт відео"},
 			{name: "text", value: "Повний текст"},
 			{name: "video_key", value: videoPendingKey},
@@ -1296,7 +1295,7 @@ func TestNewsUpdate_MultipartForwardsVideoFields(t *testing.T) {
 
 	body, contentType := buildMultipartBody(t,
 		[]multipartField{
-			{name: "category", value: "Новини"},
+			{name: "category", value: "Економіка"},
 			{name: "title", value: "Оновлена"},
 			{name: "text", value: "Новий текст"},
 			{name: "video_key", value: videoPendingKey},
@@ -1316,7 +1315,7 @@ func TestNewsUpdate_MultipartForwardsVideoFields(t *testing.T) {
 
 func TestNewsRequest_ToInput_MapsVideoFields(t *testing.T) {
 	req := dto.NewsRequest{
-		Category: "Новини",
+		Category: "Економіка",
 		Title:    "Відео",
 		VideoKey: videoPendingKey,
 		VideoURL: "https://youtu.be/dQw4w9WgXcQ",
@@ -1341,7 +1340,7 @@ func TestNewsToResponse_VideoShapes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			news := &models.News{
-				Category: models.CategoryNews,
+				Category: models.CategoryEconomics,
 				Title:    "Відео",
 				Video:    &models.Video{Kind: tt.kind, URL: tt.url},
 			}
@@ -1356,7 +1355,7 @@ func TestNewsToResponse_VideoShapes(t *testing.T) {
 }
 
 func TestNewsToResponse_NilVideoIsNull(t *testing.T) {
-	resp := dto.NewsToResponse(&models.News{Category: models.CategoryNews, Title: "Без відео"})
+	resp := dto.NewsToResponse(&models.News{Category: models.CategoryEconomics, Title: "Без відео"})
 
 	raw, err := json.Marshal(resp)
 	require.NoError(t, err)
@@ -1380,7 +1379,7 @@ func TestNewsToPublicDetailResponse_VideoShapes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			news := &models.News{
 				Slug:     "video-article",
-				Category: models.CategoryNews,
+				Category: models.CategoryEconomics,
 				Title:    "Відео",
 				Video:    &models.Video{Kind: tt.kind, URL: tt.url},
 			}
@@ -1408,7 +1407,7 @@ func TestNewsToPublicDetailResponse_NilVideoIsNull(t *testing.T) {
 func TestNewsToPublicResponse_OmitsVideoKey(t *testing.T) {
 	resp := dto.NewsToPublicResponse(&models.News{
 		Slug:     "video-article",
-		Category: models.CategoryNews,
+		Category: models.CategoryEconomics,
 		Title:    "Відео",
 		Video:    &models.Video{Kind: models.VideoKindFile, URL: "https://cdn.example.com/videos/a.mp4"},
 	})
@@ -1440,7 +1439,7 @@ func TestAdminCreate_VideoEmbedIsExposed(t *testing.T) {
 	router, _ := setupRouter(t)
 
 	rec := doRequest(t, router, http.MethodPost, "/api/admin/news",
-		`{"category":"Новини","title":"Вбудоване відео","text":"Текст",`+
+		`{"category":"Економіка","title":"Вбудоване відео","text":"Текст",`+
 			`"video_url":"https://youtu.be/dQw4w9WgXcQ"}`)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -1582,7 +1581,7 @@ func TestNewsCreate_JSONForwardsImages(t *testing.T) {
 	router, stub := setupRecordingRouter(t)
 
 	rec := doRequest(t, router, http.MethodPost, "/api/admin/news",
-		`{"category":"Новини","title":"Стаття з фото","text":"Текст",`+
+		`{"category":"Економіка","title":"Стаття з фото","text":"Текст",`+
 			`"images":["`+imagePendingKey+`","https://example.com/extra.jpg"]}`)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -1594,7 +1593,7 @@ func TestNewsUpdate_JSONForwardsImages(t *testing.T) {
 	router, stub := setupRecordingRouter(t)
 
 	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/"+r2ArticleSlug,
-		`{"category":"Новини","title":"Оновлена","text":"Текст",`+
+		`{"category":"Економіка","title":"Оновлена","text":"Текст",`+
 			`"images":["https://example.com/kept.jpg","`+imagePendingKey+`"]}`)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -1607,7 +1606,7 @@ func TestNewsCreate_MultipartForwardsImagesInOrder(t *testing.T) {
 
 	body, contentType := buildMultipartBody(t,
 		[]multipartField{
-			{name: "category", value: "Новини"},
+			{name: "category", value: "Економіка"},
 			{name: "title", value: "Мультипарт фото"},
 			{name: "text", value: "Повний текст"},
 			{name: "images", value: "https://example.com/first.jpg"},
@@ -1632,7 +1631,7 @@ func TestNewsUpdate_MultipartForwardsImagesInOrder(t *testing.T) {
 
 	body, contentType := buildMultipartBody(t,
 		[]multipartField{
-			{name: "category", value: "Новини"},
+			{name: "category", value: "Економіка"},
 			{name: "title", value: "Оновлена"},
 			{name: "text", value: "Новий текст"},
 			{name: "images", value: imagePendingKey},
@@ -1657,7 +1656,7 @@ func TestNewsCreate_MultipartWithoutImages_KeepsNil(t *testing.T) {
 
 	body, contentType := buildMultipartBody(t,
 		[]multipartField{
-			{name: "category", value: "Новини"},
+			{name: "category", value: "Економіка"},
 			{name: "title", value: "Без фото"},
 			{name: "text", value: "Повний текст"},
 		},
@@ -1674,7 +1673,7 @@ func TestNewsCreate_MultipartWithoutImages_KeepsNil(t *testing.T) {
 func TestNewsRequest_ToInput_MapsImagesInOrder(t *testing.T) {
 	images := []string{imagePendingKey, "https://example.com/kept.jpg", "https://example.com/new.jpg"}
 	req := dto.NewsRequest{
-		Category: "Новини",
+		Category: "Економіка",
 		Title:    "Фото",
 		Images:   images,
 	}
@@ -1690,8 +1689,8 @@ func TestNewsRequest_ToInput_PreservesImagesNilVersusEmpty(t *testing.T) {
 		body    string
 		wantNil bool
 	}{
-		{"missing key", `{"category":"Новини","title":"Без фото"}`, true},
-		{"empty array", `{"category":"Новини","title":"Без фото","images":[]}`, false},
+		{"missing key", `{"category":"Економіка","title":"Без фото"}`, true},
+		{"empty array", `{"category":"Економіка","title":"Без фото","images":[]}`, false},
 	}
 
 	for _, tt := range tests {
@@ -1723,7 +1722,7 @@ func TestNewsToResponse_ImagesDefaultToEmptyArray(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			resp := dto.NewsToResponse(&models.News{
-				Category:  models.CategoryNews,
+				Category:  models.CategoryEconomics,
 				Title:     "Без фото",
 				ImageURLs: tt.images,
 			})
@@ -1745,7 +1744,7 @@ func TestNewsToResponse_ImagesPreserveOrder(t *testing.T) {
 	}
 
 	resp := dto.NewsToResponse(&models.News{
-		Category:  models.CategoryNews,
+		Category:  models.CategoryEconomics,
 		Title:     "З фото",
 		ImageURLs: images,
 	})
@@ -1792,7 +1791,7 @@ func TestNewsToPublicDetailResponse_ImagesPreserveOrder(t *testing.T) {
 
 	resp := dto.NewsToPublicDetailResponse(&models.News{
 		Slug:      "image-article",
-		Category:  models.CategoryNews,
+		Category:  models.CategoryEconomics,
 		Title:     "З фото",
 		ImageURLs: images,
 	})
@@ -1803,7 +1802,7 @@ func TestNewsToPublicDetailResponse_ImagesPreserveOrder(t *testing.T) {
 func TestNewsToPublicResponse_OmitsImages(t *testing.T) {
 	resp := dto.NewsToPublicResponse(&models.News{
 		Slug:      "image-article",
-		Category:  models.CategoryNews,
+		Category:  models.CategoryEconomics,
 		Title:     "З фото",
 		ImageURLs: []string{"https://cdn.example.com/images/a.jpg"},
 	})
@@ -1894,4 +1893,281 @@ func TestPublicList_ImagesAreAbsent(t *testing.T) {
 	payload := decodePublicList(t, rec.Body.Bytes())
 	require.Len(t, payload.Items, 1)
 	assert.NotContains(t, payload.Items[0], "images", "public list items must not expose a images key")
+}
+
+// --- Hero: the site-wide «Головна подія» flag in JSON, multipart and responses ---
+// JSON and multipart create/update forward "hero"; admin and public payloads
+// expose it back. The removed "featured" flag must stay absent everywhere.
+
+const heroBody = `{"category":"Економіка","title":"Головна подія дня","text":"Повний текст","hero":true}`
+
+func TestCreate_MapsHeroJSON(t *testing.T) {
+	router, repo := setupRouter(t)
+
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", heroBody)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var article map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &article))
+	assert.Equal(t, true, article["hero"])
+	require.Len(t, repo.Items, 1)
+	for _, item := range repo.Items {
+		assert.True(t, item.Hero, "the request flag must reach the stored article")
+	}
+}
+
+func TestUpdate_MapsHeroJSON(t *testing.T) {
+	router, repo := setupRouter(t)
+	slug := createArticle(t, router, validBody)
+
+	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/"+slug, heroBody)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var article map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &article))
+	assert.Equal(t, true, article["hero"])
+	require.Len(t, repo.Items, 1)
+	for _, item := range repo.Items {
+		assert.True(t, item.Hero, "the request flag must reach the stored article")
+	}
+}
+
+func TestList_ReturnsHero(t *testing.T) {
+	router, _ := setupRouter(t)
+	createArticle(t, router, heroBody)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/news", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var payload struct {
+		Items []map[string]any `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	require.Len(t, payload.Items, 1)
+	assert.Equal(t, true, payload.Items[0]["hero"])
+}
+
+func TestGetBySlug_ReturnsHero(t *testing.T) {
+	router, _ := setupRouter(t)
+	slug := createArticle(t, router, heroBody)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/news/"+slug, "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var article map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &article))
+	assert.Equal(t, true, article["hero"])
+}
+
+func TestNewsCreate_MultipartForwardsHero(t *testing.T) {
+	router, repo := setupRouter(t)
+
+	body, contentType := buildMultipartBody(t,
+		[]multipartField{
+			{name: "category", value: "Економіка"},
+			{name: "title", value: "Мультипарт герой"},
+			{name: "text", value: "Повний текст"},
+			{name: "hero", value: "true"},
+		},
+		nil,
+	)
+
+	rec := doMultipartRequest(t, router, http.MethodPost, "/api/admin/news", body, contentType)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var article map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &article))
+	assert.Equal(t, true, article["hero"])
+	require.Len(t, repo.Items, 1)
+	for _, item := range repo.Items {
+		assert.True(t, item.Hero, "the hero form field must reach the stored article")
+	}
+}
+
+func TestNewsUpdate_MultipartForwardsHero(t *testing.T) {
+	router, repo := setupRouter(t)
+	slug := createArticle(t, router, validBody)
+
+	body, contentType := buildMultipartBody(t,
+		[]multipartField{
+			{name: "category", value: "Економіка"},
+			{name: "title", value: "Оновлена"},
+			{name: "text", value: "Новий текст"},
+			{name: "hero", value: "true"},
+		},
+		nil,
+	)
+
+	rec := doMultipartRequest(t, router, http.MethodPut,
+		"/api/admin/news/"+slug, body, contentType)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var article map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &article))
+	assert.Equal(t, true, article["hero"])
+	require.Len(t, repo.Items, 1)
+	for _, item := range repo.Items {
+		assert.True(t, item.Hero, "the hero form field must reach the stored article")
+	}
+}
+
+func TestAdminCreate_InvalidHeroField_Rejected(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+
+	body, contentType := buildMultipartBody(t,
+		[]multipartField{
+			{name: "category", value: "Економіка"},
+			{name: "title", value: "Некоректний герой"},
+			{name: "hero", value: "yes"},
+		},
+		nil,
+	)
+
+	rec := doMultipartRequest(t, router, http.MethodPost, "/api/admin/news", body, contentType)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, "Invalid input", decodeError(t, rec.Body.Bytes()).Error.Message)
+	assert.Zero(t, stub.createCalls, "an invalid hero boolean must not reach the service")
+}
+
+func TestNewsRequest_ToInput_MapsHero(t *testing.T) {
+	req := dto.NewsRequest{Category: "Економіка", Title: "Герой", Hero: true}
+
+	raw, err := json.Marshal(req)
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+	require.Contains(t, decoded, "hero", `the hero flag must serialize as "hero"`)
+	assert.Equal(t, true, decoded["hero"])
+
+	input := req.ToInput()
+
+	assert.True(t, input.Hero,
+		"the request hero flag must reach the service input")
+}
+
+func TestNewsToResponse_ContainsHero(t *testing.T) {
+	resp := dto.NewsToResponse(&models.News{
+		Category: models.CategoryEconomics,
+		Title:    "Герой",
+		Hero:     true,
+	})
+
+	raw, err := json.Marshal(resp)
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+	require.Contains(t, decoded, "hero", "admin responses must expose hero")
+	assert.Equal(t, true, decoded["hero"])
+}
+
+func TestNewsToPublicResponse_ContainsHero(t *testing.T) {
+	resp := dto.NewsToPublicResponse(&models.News{
+		Slug:     "hero-article",
+		Category: models.CategoryEconomics,
+		Title:    "Герой",
+		Hero:     true,
+	})
+
+	raw, err := json.Marshal(resp)
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+	require.Contains(t, decoded, "hero", "public list items must expose hero")
+	assert.Equal(t, true, decoded["hero"])
+}
+
+func TestNewsToPublicDetailResponse_ContainsHero(t *testing.T) {
+	resp := dto.NewsToPublicDetailResponse(&models.News{
+		Slug:     "hero-article",
+		Category: models.CategoryEconomics,
+		Title:    "Герой",
+		Hero:     true,
+	})
+
+	raw, err := json.Marshal(resp)
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+	require.Contains(t, decoded, "hero", "public detail must expose hero")
+	assert.Equal(t, true, decoded["hero"])
+}
+
+// --- Featured removal: no "featured" key in admin or public JSON ---
+// The "featured" flag, its JSON/multipart fields and response keys are gone.
+
+func TestAdminResponses_OmitFeatured(t *testing.T) {
+	router, _ := setupRouter(t)
+	slug := createArticle(t, router, validBody)
+
+	for _, rec := range []*httptest.ResponseRecorder{
+		doRequest(t, router, http.MethodPost, "/api/admin/news", validBody),
+		doRequest(t, router, http.MethodGet, "/api/admin/news", ""),
+		doRequest(t, router, http.MethodGet, "/api/admin/news/"+slug, ""),
+	} {
+		require.True(t, rec.Code == http.StatusCreated || rec.Code == http.StatusOK, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), `"featured"`,
+			"admin JSON must not expose the removed featured flag")
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &decoded))
+		if items, ok := decoded["items"].([]any); ok {
+			for _, item := range items {
+				if m, ok := item.(map[string]any); ok {
+					assert.NotContains(t, m, "featured")
+				}
+			}
+		} else {
+			assert.NotContains(t, decoded, "featured")
+		}
+	}
+}
+
+func TestAdminCreate_MultipartOmitsFeatured(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+
+	body, contentType := buildMultipartBody(t,
+		[]multipartField{
+			{name: "category", value: "Економіка"},
+			{name: "title", value: "Без featured"},
+			{name: "text", value: "Повний текст"},
+			{name: "main_event", value: "true"},
+			{name: "hero", value: "true"},
+		},
+		nil,
+	)
+
+	rec := doMultipartRequest(t, router, http.MethodPost, "/api/admin/news", body, contentType)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Len(t, stub.creates, 1)
+	assert.NotContains(t, rec.Body.String(), `"featured"`,
+		"multipart admin responses must not expose the removed featured flag")
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &decoded))
+	assert.NotContains(t, decoded, "featured")
+}
+
+func TestNewsRequest_ToInput_OmitsFeatured(t *testing.T) {
+	req := dto.NewsRequest{Category: "Економіка", Title: "Без featured"}
+
+	raw, err := json.Marshal(req)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), `"featured"`,
+		`the request payload must not serialize a "featured" key`)
+
+	input := req.ToInput()
+	_ = input
+}
+
+func TestNewsToResponse_OmitsFeatured(t *testing.T) {
+	for _, resp := range []any{
+		dto.NewsToResponse(&models.News{Category: models.CategoryEconomics, Title: "Без featured"}),
+		dto.NewsToPublicResponse(&models.News{Slug: "plain", Category: models.CategoryEconomics, Title: "Без featured"}),
+		dto.NewsToPublicDetailResponse(&models.News{Slug: "plain", Category: models.CategoryEconomics, Title: "Без featured"}),
+	} {
+		raw, err := json.Marshal(resp)
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), `"featured"`,
+			"response payloads must not expose the removed featured flag")
+	}
 }

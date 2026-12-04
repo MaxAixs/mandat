@@ -17,8 +17,17 @@ import (
 
 // newsColumns is the canonical column list shared by SELECT queries.
 const newsColumns = `id, slug, category, title, description, text, language,
-	status, views, featured, main_event, image_url, source, source_url, video_kind, video_url,
+	status, views, main_event, hero, image_url, source, source_url, video_kind, video_url,
 	image_urls, published_at, created_at, updated_at`
+
+// heroPickCTE selects the hero article ($1 is the published status): the assigned
+// hero, else the newest category main event.
+const heroPickCTE = `hero_pick AS (
+	SELECT id FROM news
+	WHERE status = $1 AND (hero OR main_event)
+	ORDER BY hero DESC, published_at DESC NULLS LAST, id DESC
+	LIMIT 1
+)`
 
 // commandExecutor is the Exec surface shared by the pool and transactions.
 type commandExecutor interface {
@@ -45,9 +54,9 @@ func (r *NewsRepo) Create(ctx context.Context, news *models.News) error {
 	const fc = "newsRepo_Create"
 
 	var err error
-	selectsFlags := news.Featured || news.MainEvent
+	selectsFlags := news.MainEvent || news.Hero
 	if news.Status == models.StatusPublished && selectsFlags {
-		err = r.withPublishedFlagsLock(ctx, news.Category, news.Featured, news.MainEvent, func(tx pgx.Tx) error {
+		err = r.withPublishedFlagsLock(ctx, news, func(tx pgx.Tx) error {
 			return insertNews(ctx, tx, news)
 		})
 	} else {
@@ -129,23 +138,20 @@ func (r *NewsRepo) List(ctx context.Context, filter models.ListFilter) ([]*model
 }
 
 // ListPublished returns a page of published articles, newest publication first.
+// A category page puts its main event first.
 func (r *NewsRepo) ListPublished(ctx context.Context, filter models.ListFilter) ([]*models.News, error) {
 	const fc = "newsRepo_ListPublished"
 
 	query := `SELECT ` + newsColumns + ` FROM news WHERE status = $1`
 	args := []any{models.StatusPublished}
+	order := ` ORDER BY published_at DESC NULLS LAST, id DESC`
 	if filter.Category != nil {
 		args = append(args, *filter.Category)
 		query += fmt.Sprintf(` AND category = $%d`, len(args))
+		order = ` ORDER BY main_event DESC, published_at DESC NULLS LAST, id DESC`
 	}
 
-	limitPos := len(args) + 1
-	offsetPos := len(args) + 2
-	query += fmt.Sprintf(
-		` ORDER BY main_event DESC, featured DESC, published_at DESC NULLS LAST, id DESC LIMIT $%d OFFSET $%d`,
-		limitPos,
-		offsetPos,
-	)
+	query += order + fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)+1, len(args)+2)
 	args = append(args, filter.Limit, filter.Offset)
 
 	rows, err := r.pool.Query(ctx, query, args...)
@@ -159,6 +165,52 @@ func (r *NewsRepo) ListPublished(ctx context.Context, filter models.ListFilter) 
 	}
 
 	return items, nil
+}
+
+// ListHomeFeed returns a page of the home-page cards: published articles without
+// the hero pick, the newest other category main event first, then newest first.
+func (r *NewsRepo) ListHomeFeed(ctx context.Context, filter models.ListFilter) ([]*models.News, error) {
+	const fc = "newsRepo_ListHomeFeed"
+
+	query := `WITH ` + heroPickCTE + `,
+		lead_pick AS (
+			SELECT id FROM news
+			WHERE status = $1 AND main_event AND id NOT IN (SELECT id FROM hero_pick)
+			ORDER BY published_at DESC NULLS LAST, id DESC
+			LIMIT 1
+		)
+		SELECT ` + newsColumns + ` FROM news
+		WHERE status = $1 AND id NOT IN (SELECT id FROM hero_pick)
+		ORDER BY id IN (SELECT id FROM lead_pick) DESC, published_at DESC NULLS LAST, id DESC
+		LIMIT $2 OFFSET $3`
+
+	rows, err := r.pool.Query(ctx, query, models.StatusPublished, filter.Limit, filter.Offset)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
+	}
+
+	items, err := collectNews(rows)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return items, nil
+}
+
+// GetHero returns the article for the home-page hero: the assigned hero, else the
+// newest category main event; errs.ErrNewsNotFound when there is neither.
+func (r *NewsRepo) GetHero(ctx context.Context) (*models.News, error) {
+	const fc = "newsRepo_GetHero"
+
+	query := `WITH ` + heroPickCTE + `
+		SELECT ` + newsColumns + ` FROM news WHERE id IN (SELECT id FROM hero_pick)`
+
+	news, err := scanNews(r.pool.QueryRow(ctx, query, models.StatusPublished))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
+	}
+
+	return news, nil
 }
 
 // SearchPublished returns up to limit published articles whose title contains query.
@@ -194,9 +246,9 @@ func (r *NewsRepo) Update(ctx context.Context, news *models.News) error {
 	const fc = "newsRepo_Update"
 
 	var err error
-	selectsFlags := news.Featured || news.MainEvent
+	selectsFlags := news.MainEvent || news.Hero
 	if news.Status == models.StatusPublished && selectsFlags {
-		err = r.withPublishedFlagsLock(ctx, news.Category, news.Featured, news.MainEvent, func(tx pgx.Tx) error {
+		err = r.withPublishedFlagsLock(ctx, news, func(tx pgx.Tx) error {
 			return updateNews(ctx, tx, news)
 		})
 	} else {
@@ -209,11 +261,11 @@ func (r *NewsRepo) Update(ctx context.Context, news *models.News) error {
 	return nil
 }
 
+// withPublishedFlagsLock writes a published article that takes a unique flag
+// (category main event, site hero), clearing the previous holder first.
 func (r *NewsRepo) withPublishedFlagsLock(
 	ctx context.Context,
-	category models.Category,
-	featured bool,
-	mainEvent bool,
+	news *models.News,
 	write func(pgx.Tx) error,
 ) (err error) {
 	const fc = "newsRepo_withPublishedFlagsLock"
@@ -232,16 +284,16 @@ func (r *NewsRepo) withPublishedFlagsLock(
 	if _, err = tx.Exec(ctx, `LOCK TABLE news IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 		return fmt.Errorf("%s: lock: %w", fc, err)
 	}
-	if featured {
-		if _, err = tx.Exec(ctx, `UPDATE news SET featured = FALSE
-			WHERE status = 'published' AND featured = TRUE`); err != nil {
-			return fmt.Errorf("%s: clear featured: %w", fc, err)
+	if news.MainEvent {
+		if _, err = tx.Exec(ctx, `UPDATE news SET main_event = FALSE
+			WHERE status = 'published' AND main_event = TRUE AND category = $1`, news.Category); err != nil {
+			return fmt.Errorf("%s: clear main event: %w", fc, err)
 		}
 	}
-	if mainEvent {
-		if _, err = tx.Exec(ctx, `UPDATE news SET main_event = FALSE
-			WHERE status = 'published' AND main_event = TRUE AND category = $1`, category); err != nil {
-			return fmt.Errorf("%s: clear main event: %w", fc, err)
+	if news.Hero {
+		if _, err = tx.Exec(ctx, `UPDATE news SET hero = FALSE
+			WHERE status = 'published' AND hero = TRUE`); err != nil {
+			return fmt.Errorf("%s: clear hero: %w", fc, err)
 		}
 	}
 	if err = write(tx); err != nil {
@@ -274,14 +326,14 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 
 	query := `INSERT INTO news
 		(id, slug, category, title, description, text, language, status,
-		featured, main_event, image_url, source, source_url, video_kind, video_url,
+		main_event, hero, image_url, source, source_url, video_kind, video_url,
 		image_urls, published_at, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`
 
 	videoKind, videoURL := videoValues(news.Video)
 	_, err := db.Exec(ctx, query,
 		news.ID, news.Slug, news.Category, news.Title, news.Description,
-		news.Text, news.Language, news.Status, news.Featured, news.MainEvent,
+		news.Text, news.Language, news.Status, news.MainEvent, news.Hero,
 		news.ImageURL, news.Source, news.SourceURL, videoKind, videoURL,
 		imageValues(news.ImageURLs), news.PublishedAt, news.CreatedAt, news.UpdatedAt,
 	)
@@ -301,8 +353,8 @@ func scanNews(row scanner) (*models.News, error) {
 
 	err := row.Scan(
 		&news.ID, &news.Slug, &news.Category, &news.Title, &news.Description,
-		&news.Text, &news.Language, &news.Status, &news.Views, &news.Featured,
-		&news.MainEvent, &news.ImageURL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
+		&news.Text, &news.Language, &news.Status, &news.Views,
+		&news.MainEvent, &news.Hero, &news.ImageURL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
 		&news.ImageURLs, &news.PublishedAt, &news.CreatedAt, &news.UpdatedAt,
 	)
 	if err != nil {
@@ -344,7 +396,7 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 
 	query := `UPDATE news SET
 		slug = $2, category = $3, title = $4, description = $5, text = $6,
-		language = $7, status = $8, featured = $9, main_event = $10, image_url = $11,
+		language = $7, status = $8, main_event = $9, hero = $10, image_url = $11,
 		source = $12, source_url = $13, video_kind = $14, video_url = $15,
 		image_urls = $16, published_at = $17, updated_at = $18
 		WHERE id = $1`
@@ -352,7 +404,7 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 	videoKind, videoURL := videoValues(news.Video)
 	tag, err := db.Exec(ctx, query,
 		news.ID, news.Slug, news.Category, news.Title, news.Description, news.Text,
-		news.Language, news.Status, news.Featured, news.MainEvent, news.ImageURL,
+		news.Language, news.Status, news.MainEvent, news.Hero, news.ImageURL,
 		news.Source, news.SourceURL, videoKind, videoURL, imageValues(news.ImageURLs),
 		news.PublishedAt, news.UpdatedAt,
 	)

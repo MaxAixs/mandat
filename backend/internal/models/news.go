@@ -24,7 +24,6 @@ func (s Status) Valid() bool {
 type Category string
 
 const (
-	CategoryNews      Category = "Новини"
 	CategoryAnalytics Category = "Міжнародні новини"
 	CategoryInsides   Category = "Спорт"
 	CategoryImportant Category = "Інтерв'ю"
@@ -36,7 +35,7 @@ const (
 // Valid reports whether c is one of the fixed rubrics.
 func (c Category) Valid() bool {
 	switch c {
-	case CategoryNews, CategoryAnalytics, CategoryInsides,
+	case CategoryAnalytics, CategoryInsides,
 		CategoryImportant, CategoryEconomics,
 		CategoryPolitics, CategoryRegional:
 		return true
@@ -77,11 +76,12 @@ type News struct {
 	Language    string
 	Status      Status
 	Views       int64
-	Featured    bool
 	MainEvent   bool
-	ImageURL    string
-	Source      string
-	SourceURL   string
+	// Hero marks the site-wide «Головна подія» shown in the home-page hero.
+	Hero      bool
+	ImageURL  string
+	Source    string
+	SourceURL string
 	// Video is nil when the article has no video.
 	Video *Video
 	// ImageURLs are the extra images in display order; empty means none.

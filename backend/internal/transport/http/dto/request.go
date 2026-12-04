@@ -15,8 +15,8 @@ type NewsRequest struct {
 	Text        string `json:"text"`
 	Language    string `json:"language"`
 	Status      string `json:"status"`
-	Featured    bool   `json:"featured"`
 	MainEvent   bool   `json:"main_event"`
+	Hero        bool   `json:"hero"`
 	ImageURL    string `json:"image_url"`
 	Source      string `json:"source"`
 	SourceURL   string `json:"source_url"`
@@ -35,8 +35,8 @@ func (r NewsRequest) ToInput() service.NewsInput {
 		Text:        r.Text,
 		Language:    r.Language,
 		Status:      models.Status(r.Status),
-		Featured:    r.Featured,
 		MainEvent:   r.MainEvent,
+		Hero:        r.Hero,
 		ImageURL:    r.ImageURL,
 		Source:      r.Source,
 		SourceURL:   r.SourceURL,

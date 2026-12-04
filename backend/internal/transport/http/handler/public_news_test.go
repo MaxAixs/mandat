@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/testsupport"
@@ -26,7 +27,7 @@ import (
 
 const publishedBody = `{"category":"Міжнародні новини","title":"Опублікована стаття",` +
 	`"description":"Стислий опис","text":"Повний текст","status":"published",` +
-	`"featured":true,"image_url":"https://example.com/cover.jpg"}`
+	`"image_url":"https://example.com/cover.jpg"}`
 
 const publishedMainEventBody = `{"category":"Міжнародні новини","title":"Головна подія дня",` +
 	`"description":"Стислий опис","text":"Повний текст","status":"published",` +
@@ -100,9 +101,9 @@ func TestPublicList_ReturnsPublicFieldsOnly(t *testing.T) {
 	assert.Equal(t, "Опублікована стаття", item["title"])
 	assert.Equal(t, "Стислий опис", item["description"])
 	assert.Equal(t, "https://example.com/cover.jpg", item["image_url"])
-	assert.Equal(t, true, item["featured"])
 	assert.Equal(t, float64(0), item["views"])
 	assert.NotEmpty(t, item["published_at"])
+	assert.NotContains(t, item, "featured", "public payload must not expose featured")
 
 	for _, field := range []string{"id", "text", "status", "language", "created_at", "updated_at"} {
 		assert.NotContains(t, item, field, "public payload must not expose %q", field)
@@ -335,12 +336,18 @@ func TestPublicList_RepoFailureReturnsGeneric500(t *testing.T) {
 
 const publishedDetailBody = `{"category":"Міжнародні новини","title":"Опублікована стаття",` +
 	`"description":"Стислий опис","text":"Перший абзац.\nДругий абзац.",` +
-	`"status":"published","featured":true,"image_url":"https://example.com/cover.jpg"}`
+	`"status":"published","image_url":"https://example.com/cover.jpg"}`
 
 // publicDetailFields is the exact field set of a public detail payload.
 var publicDetailFields = []string{
 	"slug", "category", "title", "description", "image_url",
-	"featured", "main_event", "source", "source_url", "video", "images", "views", "published_at", "text",
+	"main_event", "hero", "source", "source_url", "video", "images", "views", "published_at", "text",
+}
+
+// publicListFields is the exact field set of a public list item.
+var publicListFields = []string{
+	"slug", "category", "title", "description", "image_url",
+	"main_event", "hero", "views", "published_at",
 }
 
 func decodePublicDetail(t *testing.T, body []byte) map[string]any {
@@ -366,9 +373,9 @@ func TestPublicDetail_ReturnsPublishedArticle(t *testing.T) {
 	assert.Equal(t, "Опублікована стаття", detail["title"])
 	assert.Equal(t, "Стислий опис", detail["description"])
 	assert.Equal(t, "https://example.com/cover.jpg", detail["image_url"])
-	assert.Equal(t, true, detail["featured"])
 	assert.Equal(t, float64(0), detail["views"])
 	assert.NotEmpty(t, detail["published_at"])
+	assert.NotContains(t, detail, "featured", "public detail must not expose featured")
 	assert.Equal(t, "Перший абзац.\nДругий абзац.", detail["text"],
 		"multiline text must survive the response unchanged")
 	require.Contains(t, detail, "video", "an article without a video must expose a null video")
@@ -473,7 +480,7 @@ func categoryQuery(category string) string {
 func TestList_CategoryFilterReturnsOnlyMatchingArticles(t *testing.T) {
 	router, _ := setupRouter(t)
 	createAdminArticle(t, router, "Спорт", "Спортивна новина", "draft")
-	createAdminArticle(t, router, "Новини", "Звичайна новина", "draft")
+	createAdminArticle(t, router, "Економіка", "Звичайна новина", "draft")
 
 	rec := doRequest(t, router, http.MethodGet, "/api/admin/news"+categoryQuery("Спорт"), "")
 
@@ -488,7 +495,7 @@ func TestList_CombinedStatusAndCategoryFiltersBoth(t *testing.T) {
 	router, _ := setupRouter(t)
 	createAdminArticle(t, router, "Спорт", "Спортивна чернетка", "draft")
 	createAdminArticle(t, router, "Спорт", "Спортивна опублікована", "published")
-	createAdminArticle(t, router, "Новини", "Звичайна опублікована", "published")
+	createAdminArticle(t, router, "Економіка", "Звичайна опублікована", "published")
 
 	query := "?status=published&category=" + url.QueryEscape("Спорт")
 	rec := doRequest(t, router, http.MethodGet, "/api/admin/news"+query, "")
@@ -576,7 +583,7 @@ func TestPublicSearch_RepoErrorMapsTo500(t *testing.T) {
 func TestPublicSearch_LimitClampedOverMax(t *testing.T) {
 	router, repo := setupPublicRouter(t)
 	seedSearchNews(t, repo, "search-limit", "Тестова стаття про ліміт",
-		models.CategoryNews, models.StatusPublished, time.Now())
+		models.CategoryEconomics, models.StatusPublished, time.Now())
 
 	rec := doRequest(t, router, http.MethodGet,
 		"/api/news/search?q="+url.QueryEscape("тестова")+"&limit=99", "")
@@ -593,7 +600,7 @@ func TestPublicSearch_LimitClampedOverMax(t *testing.T) {
 func TestPublicSearch_SetsNoViewerCookie(t *testing.T) {
 	router, repo := setupPublicRouterWithViewer(t)
 	seedSearchNews(t, repo, "search-no-cookie", "Тестова стаття без cookie",
-		models.CategoryNews, models.StatusPublished, time.Now())
+		models.CategoryEconomics, models.StatusPublished, time.Now())
 
 	search := doRequest(t, router, http.MethodGet,
 		"/api/news/search?q="+url.QueryEscape("тестова"), "")
@@ -615,11 +622,11 @@ func TestPublicSearch_ReturnsEnvelope(t *testing.T) {
 	base := time.Date(2026, time.November, 3, 10, 0, 0, 0, time.UTC)
 
 	seedSearchNews(t, repo, "search-older", "Перша пошукова стаття",
-		models.CategoryNews, models.StatusPublished, base)
+		models.CategoryEconomics, models.StatusPublished, base)
 	seedSearchNews(t, repo, "search-newer", "Друга пошукова стаття",
 		models.CategoryAnalytics, models.StatusPublished, base.Add(time.Hour))
 	seedSearchNews(t, repo, "search-unrelated", "Зовсім інший матеріал",
-		models.CategoryNews, models.StatusPublished, base.Add(2*time.Hour))
+		models.CategoryEconomics, models.StatusPublished, base.Add(2*time.Hour))
 
 	rec := doRequest(t, router, http.MethodGet,
 		"/api/news/search?q="+url.QueryEscape("пошукова"), "")
@@ -655,7 +662,7 @@ func TestPublicSearch_ReturnsEnvelope(t *testing.T) {
 func TestPublicSearch_EmptyQueryReturnsEmptyItems(t *testing.T) {
 	router, repo := setupPublicRouter(t)
 	seedSearchNews(t, repo, "search-published", "Пошукова стаття",
-		models.CategoryNews, models.StatusPublished, time.Now())
+		models.CategoryEconomics, models.StatusPublished, time.Now())
 
 	rec := doRequest(t, router, http.MethodGet, "/api/news/search?q=%20%20", "")
 
@@ -704,9 +711,9 @@ func TestPublicSearch_ExcludesDrafts(t *testing.T) {
 	base := time.Date(2026, time.November, 3, 12, 0, 0, 0, time.UTC)
 
 	seedSearchNews(t, repo, "search-published", "Опублікована пошукова стаття",
-		models.CategoryNews, models.StatusPublished, base)
+		models.CategoryEconomics, models.StatusPublished, base)
 	seedSearchNews(t, repo, "search-draft", "Чернеткова пошукова стаття",
-		models.CategoryNews, models.StatusDraft, base.Add(time.Hour))
+		models.CategoryEconomics, models.StatusDraft, base.Add(time.Hour))
 
 	rec := doRequest(t, router, http.MethodGet,
 		"/api/news/search?q="+url.QueryEscape("пошукова"), "")
@@ -721,7 +728,7 @@ func TestPublicSearch_ExcludesDrafts(t *testing.T) {
 func TestPublicSearch_SearchRouteBeatsSlug(t *testing.T) {
 	router, repo := setupPublicRouter(t)
 	seedSearchNews(t, repo, "search", "Пошукова стаття зі слагом search",
-		models.CategoryNews, models.StatusPublished, time.Now())
+		models.CategoryEconomics, models.StatusPublished, time.Now())
 
 	rec := doRequest(t, router, http.MethodGet,
 		"/api/news/search?q="+url.QueryEscape("пошукова"), "")
@@ -734,4 +741,374 @@ func TestPublicSearch_SearchRouteBeatsSlug(t *testing.T) {
 	assert.Contains(t, payload, "limit")
 	assert.NotContains(t, payload, "text",
 		"the article detail payload must not be served for /api/news/search")
+}
+
+// --- Hero: the site-wide «Головна подія» flag in public list items and detail ---
+// The public API exposes "hero" on both cards and the detail payload.
+
+const publishedHeroBody = `{"category":"Міжнародні новини","title":"Головна подія дня",` +
+	`"description":"Стислий опис","text":"Повний текст","status":"published",` +
+	`"hero":true,"image_url":"https://example.com/hero.jpg"}`
+
+func TestPublicList_ReturnsHero(t *testing.T) {
+	router, _ := setupPublicRouter(t)
+	slug := createArticle(t, router, publishedHeroBody)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	payload := decodePublicList(t, rec.Body.Bytes())
+	require.Len(t, payload.Items, 1)
+	assert.Equal(t, slug, payload.Items[0]["slug"])
+	assert.Equal(t, true, payload.Items[0]["hero"])
+}
+
+func TestPublicList_ExposesExactFields(t *testing.T) {
+	router, _ := setupPublicRouter(t)
+	createArticle(t, router, publishedHeroBody)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	payload := decodePublicList(t, rec.Body.Bytes())
+	require.Len(t, payload.Items, 1)
+	require.Len(t, payload.Items[0], len(publicListFields), "unexpected fields in %v", payload.Items[0])
+	for _, field := range publicListFields {
+		assert.Contains(t, payload.Items[0], field)
+	}
+}
+
+func TestPublicDetail_ReturnsHero(t *testing.T) {
+	router, _ := setupPublicRouter(t)
+	slug := createArticle(t, router, publishedHeroBody)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/"+slug, "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	detail := decodePublicDetail(t, rec.Body.Bytes())
+	assert.Equal(t, slug, detail["slug"])
+	assert.Equal(t, true, detail["hero"])
+}
+
+// --- Home feed: GET /api/news/home without "featured" ---
+// The hero article is excluded; the newest main event of any category leads
+// when it is not the hero pick, otherwise there is no lead. Other main events
+// get no special place: the rest is newest first. Pagination mirrors /api/news
+// (page/limit, has_more).
+
+// storeHomePublished inserts a deterministic published article with an
+// explicit category and home flags.
+func storeHomePublished(
+	t *testing.T,
+	repo *testsupport.StubRepo,
+	slug string,
+	publishedAt time.Time,
+	category models.Category,
+	hero bool,
+	mainEvent bool,
+) {
+	t.Helper()
+
+	publishedAtCopy := publishedAt
+	id := uuid.New()
+	repo.Items[id] = &models.News{
+		ID:          id,
+		Slug:        slug,
+		Category:    category,
+		Title:       slug,
+		Description: "Стислий опис",
+		Text:        "Повний текст",
+		Status:      models.StatusPublished,
+		Hero:        hero,
+		MainEvent:   mainEvent,
+		PublishedAt: &publishedAtCopy,
+		CreatedAt:   publishedAt,
+		UpdatedAt:   publishedAt,
+	}
+}
+
+func decodeHomeList(t *testing.T, body []byte) hasMoreListPayload {
+	t.Helper()
+
+	var payload hasMoreListPayload
+	require.NoError(t, json.Unmarshal(body, &payload))
+
+	return payload
+}
+
+func TestPublicHome_ReturnsEnvelopeWithoutHero(t *testing.T) {
+	router, repo := setupPublicRouter(t)
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	storeHomePublished(t, repo, "home-hero", base, models.CategoryAnalytics, true, false)
+	storeHomePublished(t, repo, "home-analytics-main", base.Add(time.Hour), models.CategoryAnalytics, false, true)
+	storeHomePublished(t, repo, "home-older-regular", base.Add(2*time.Hour), models.CategoryEconomics, false, false)
+	storeHomePublished(t, repo, "home-sport-main", base.Add(3*time.Hour), models.CategoryInsides, false, true)
+	storeHomePublished(t, repo, "home-newest-regular", base.Add(4*time.Hour), models.CategoryEconomics, false, false)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/home", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	payload := decodeHomeList(t, rec.Body.Bytes())
+	assert.Equal(t, 1, payload.Page)
+	assert.Equal(t, 20, payload.Limit)
+	require.Len(t, payload.Items, 4, "the hero must be excluded from its own feed")
+	assert.Equal(t, "home-sport-main", payload.Items[0]["slug"],
+		"the newest main event must lead the home feed")
+	assert.Equal(t, "home-newest-regular", payload.Items[1]["slug"])
+	assert.Equal(t, "home-older-regular", payload.Items[2]["slug"])
+	assert.Equal(t, "home-analytics-main", payload.Items[3]["slug"],
+		"the other main event is a regular card ordered by date")
+	assert.NotContains(t, rec.Body.String(), `"featured"`,
+		"the home feed must not expose the removed featured flag")
+	for _, item := range payload.Items {
+		assert.NotContains(t, item, "featured")
+		assert.NotEqual(t, "home-hero", item["slug"])
+	}
+}
+
+func TestPublicHome_WithoutHeroNewestMainExcludedSecondLeads(t *testing.T) {
+	router, repo := setupPublicRouter(t)
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	storeHomePublished(t, repo, "home-analytics-main", base.Add(2*time.Hour), models.CategoryAnalytics, false, true)
+	storeHomePublished(t, repo, "home-sport-main", base.Add(3*time.Hour), models.CategoryInsides, false, true)
+	storeHomePublished(t, repo, "home-regular", base.Add(4*time.Hour), models.CategoryEconomics, false, false)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/home", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	payload := decodeHomeList(t, rec.Body.Bytes())
+	require.Len(t, payload.Items, 2)
+	assert.Equal(t, "home-analytics-main", payload.Items[0]["slug"],
+		"without an assigned hero the newest main is the hero pick and is excluded: the second-newest main leads")
+	assert.Equal(t, "home-regular", payload.Items[1]["slug"])
+}
+
+func TestPublicHome_InvalidPaginationReturns400(t *testing.T) {
+	router, _ := setupPublicRouter(t)
+
+	for _, query := range []string{"?page=abc", "?page=0", "?page=-1", "?limit=abc", "?limit=0", "?limit=-1"} {
+		rec := doRequest(t, router, http.MethodGet, "/api/news/home"+query, "")
+
+		require.Equal(t, http.StatusBadRequest, rec.Code, query)
+		assert.Equal(t, "Invalid input", decodeError(t, rec.Body.Bytes()).Error.Message, query)
+	}
+}
+
+func TestPublicHome_HasMoreReflectsNextPage(t *testing.T) {
+	router, repo := setupPublicRouter(t)
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	for i := 1; i <= 3; i++ {
+		storeHomePublished(t, repo, fmt.Sprintf("home-page-%02d", i),
+			base.Add(time.Duration(i)*time.Hour), models.CategoryEconomics, false, false)
+	}
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/home?limit=2", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	payload := decodeHomeList(t, rec.Body.Bytes())
+	require.Len(t, payload.Items, 2, "the extra probe row must be trimmed from the response")
+	assert.True(t, payload.HasMore, "three rows with limit 2 must report a next page")
+	assert.Contains(t, rec.Body.String(), `"has_more":true`)
+}
+
+func TestPublicHome_HomeRouteBeatsSlug(t *testing.T) {
+	router, repo := setupPublicRouter(t)
+	storeHomePublished(t, repo, "home", time.Now(), models.CategoryEconomics, false, false)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/home", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), `"items"`,
+		"the static /home route must beat the /:slug detail route")
+	assert.Contains(t, rec.Body.String(), `"has_more"`)
+	assert.NotContains(t, rec.Body.String(), `"text"`,
+		"the article detail payload must not be served for /api/news/home")
+}
+
+// --- Hero: GET /api/news/hero without "featured" ---
+// {"item": <card> | null}; service failures map through WriteError.
+
+func TestPublicHero_ReturnsAssignedHero(t *testing.T) {
+	router, repo := setupPublicRouter(t)
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	storeHomePublished(t, repo, "hero-assigned", base, models.CategoryAnalytics, true, false)
+	storeHomePublished(t, repo, "hero-analytics-main", base.Add(time.Hour), models.CategoryAnalytics, false, true)
+	storeHomePublished(t, repo, "hero-sport-main", base.Add(2*time.Hour), models.CategoryInsides, false, true)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/hero", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	require.Contains(t, payload, "item")
+	item, ok := payload["item"].(map[string]any)
+	require.True(t, ok, "an assigned hero must be returned as an object, got %v", payload["item"])
+	assert.Equal(t, "hero-assigned", item["slug"], "the assigned hero must win over any main event")
+	assert.Equal(t, true, item["hero"])
+	assert.NotContains(t, item, "featured", "the hero card must not expose featured")
+	assert.NotContains(t, rec.Body.String(), `"featured"`)
+}
+
+func TestPublicHero_FallsBackToNewestMain(t *testing.T) {
+	router, repo := setupPublicRouter(t)
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	storeHomePublished(t, repo, "hero-analytics-main", base, models.CategoryAnalytics, false, true)
+	storeHomePublished(t, repo, "hero-sport-main", base.Add(time.Hour), models.CategoryInsides, false, true)
+	storeHomePublished(t, repo, "hero-plain-newest", base.Add(2*time.Hour), models.CategoryEconomics, false, false)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/hero", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	item, ok := payload["item"].(map[string]any)
+	require.True(t, ok, "without an assigned hero the newest main event must be returned, got %v", payload["item"])
+	assert.Equal(t, "hero-sport-main", item["slug"],
+		"the newest main event of any category is the hero fallback")
+}
+
+func TestPublicHero_ReturnsNullWhenNone(t *testing.T) {
+	router, repo := setupPublicRouter(t)
+	storeHomePublished(t, repo, "hero-plain", time.Now(), models.CategoryEconomics, false, false)
+	storeHomePublished(t, repo, "hero-plain-newer", time.Now(), models.CategoryInsides, false, false)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/hero", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	require.Contains(t, payload, "item")
+	assert.Nil(t, payload["item"], "no hero and no main events must return {\"item\": null}")
+	assert.NotContains(t, rec.Body.String(), `"featured"`)
+}
+
+func TestPublicHero_HeroRouteBeatsSlug(t *testing.T) {
+	router, repo := setupPublicRouter(t)
+	storeHomePublished(t, repo, "hero", time.Now(), models.CategoryEconomics, false, false)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/hero", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), `"item"`,
+		"the static /hero route must beat the /:slug detail route")
+}
+
+// homeHeroErrorService fails the new home/hero service calls for 503 mapping.
+type homeHeroErrorService struct {
+	homeErr error
+	heroErr error
+}
+
+func (s *homeHeroErrorService) GetPublishedBySlug(_ context.Context, slug string) (*models.News, error) {
+	return nil, errs.ErrNewsNotFound
+}
+
+func (s *homeHeroErrorService) ListPublished(
+	_ context.Context,
+	page int,
+	limit int,
+	category string,
+) (*service.ListResult, error) {
+	return &service.ListResult{Page: page, Limit: limit, Items: []*models.News{}}, nil
+}
+
+func (s *homeHeroErrorService) SearchPublished(
+	_ context.Context,
+	query string,
+	limit int,
+) (*service.ListResult, error) {
+	return &service.ListResult{Page: 1, Limit: limit, Items: []*models.News{}}, nil
+}
+
+func (s *homeHeroErrorService) ListHomeFeed(
+	_ context.Context,
+	page int,
+	limit int,
+) (*service.ListResult, error) {
+	if s.homeErr != nil {
+		return nil, s.homeErr
+	}
+
+	return &service.ListResult{Page: page, Limit: limit, Items: []*models.News{}}, nil
+}
+
+func (s *homeHeroErrorService) GetHero(_ context.Context) (*models.News, error) {
+	if s.heroErr != nil {
+		return nil, s.heroErr
+	}
+
+	return nil, nil
+}
+
+func setupHomeHeroErrorRouter(t *testing.T, svc *homeHeroErrorService) http.Handler {
+	t.Helper()
+
+	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
+		AllowedOrigins: []string{allowedOrigin},
+	}, nil, handler.NewPublicNewsHandler(svc))
+	require.NoError(t, err)
+
+	return httpSrv.Handler()
+}
+
+func TestPublicHome_ServiceErrorReturns503(t *testing.T) {
+	router := setupHomeHeroErrorRouter(t, &homeHeroErrorService{homeErr: errs.ErrServiceUnavailable})
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/home", "")
+
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	assert.Equal(t, "Service unavailable", decodeError(t, rec.Body.Bytes()).Error.Message)
+}
+
+func TestPublicHero_ServiceErrorReturns503(t *testing.T) {
+	router := setupHomeHeroErrorRouter(t, &homeHeroErrorService{heroErr: errs.ErrServiceUnavailable})
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/hero", "")
+
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	assert.Equal(t, "Service unavailable", decodeError(t, rec.Body.Bytes()).Error.Message)
+}
+
+// --- Featured removal: no "featured" key anywhere in public JSON ---
+
+func TestPublicResponses_OmitFeatured(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+	}{
+		{"list", "/api/news"},
+		{"home", "/api/news/home"},
+		{"hero", "/api/news/hero"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			router, _ := setupPublicRouter(t)
+			createArticle(t, router, publishedBody)
+
+			rec := doRequest(t, router, http.MethodGet, tt.path, "")
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.NotContains(t, rec.Body.String(), `"featured"`,
+				"public %s must not expose the removed featured flag", tt.path)
+		})
+	}
+}
+
+func TestPublicDetail_OmitsFeatured(t *testing.T) {
+	router, _ := setupPublicRouter(t)
+	slug := createArticle(t, router, publishedDetailBody)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/"+slug, "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), `"featured"`,
+		"public detail must not expose the removed featured flag")
+	detail := decodePublicDetail(t, rec.Body.Bytes())
+	assert.NotContains(t, detail, "featured")
 }

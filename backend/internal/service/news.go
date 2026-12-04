@@ -52,6 +52,8 @@ type NewsRepository interface {
 	GetBySlug(ctx context.Context, slug string) (*models.News, error)
 	List(ctx context.Context, filter models.ListFilter) ([]*models.News, error)
 	ListPublished(ctx context.Context, filter models.ListFilter) ([]*models.News, error)
+	ListHomeFeed(ctx context.Context, filter models.ListFilter) ([]*models.News, error)
+	GetHero(ctx context.Context) (*models.News, error)
 	SearchPublished(ctx context.Context, query string, limit int) ([]*models.News, error)
 	Update(ctx context.Context, news *models.News) error
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -137,11 +139,12 @@ type NewsInput struct {
 	Text        string
 	Language    string
 	Status      models.Status
-	Featured    bool
 	MainEvent   bool
-	ImageURL    string
-	Source      string
-	SourceURL   string
+	// Hero assigns the site-wide «Головна подія».
+	Hero      bool
+	ImageURL  string
+	Source    string
+	SourceURL string
 	// Cover, when non-nil, uploads a new cover image and replaces ImageURL.
 	Cover *CoverUpload
 	// VideoKey names a finished direct upload; it wins over VideoURL.
@@ -360,6 +363,50 @@ func (s *NewsService) ListPublished(ctx context.Context, page int, limit int, ca
 	}
 
 	return &ListResult{Items: items, Page: page, Limit: limit, HasMore: hasMore}, nil
+}
+
+// ListHomeFeed returns a page of the home-page cards: no hero article, the newest
+// other category main event first, then newest first.
+func (s *NewsService) ListHomeFeed(ctx context.Context, page int, limit int) (*ListResult, error) {
+	const fc = "newsService_ListHomeFeed"
+
+	limit, err := normalizePage(page, limit)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	// One extra row reveals whether a next page exists.
+	items, err := s.repo.ListHomeFeed(ctx, models.ListFilter{Limit: limit + 1, Offset: (page - 1) * limit})
+	if err != nil {
+		s.logFailure(ctx, "failed to list home news feed", fc, err)
+
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+
+	return &ListResult{Items: items, Page: page, Limit: limit, HasMore: hasMore}, nil
+}
+
+// GetHero returns the article for the home-page hero: the assigned «Головна подія»,
+// else the newest category main event. Nil means the site shows its static hero.
+func (s *NewsService) GetHero(ctx context.Context) (*models.News, error) {
+	const fc = "newsService_GetHero"
+
+	news, err := s.repo.GetHero(ctx)
+	if errors.Is(err, errs.ErrNewsNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		s.logFailure(ctx, "failed to load home hero", fc, err)
+
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return news, nil
 }
 
 // SearchPublished returns up to limit published articles whose title contains query.
@@ -761,8 +808,8 @@ func buildNews(input NewsInput) *models.News {
 		Text:        input.Text,
 		Language:    input.Language,
 		Status:      status,
-		Featured:    input.Featured,
 		MainEvent:   input.MainEvent,
+		Hero:        input.Hero,
 		ImageURL:    input.ImageURL,
 		Source:      input.Source,
 		SourceURL:   input.SourceURL,

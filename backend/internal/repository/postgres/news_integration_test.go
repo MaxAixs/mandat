@@ -14,13 +14,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
 	newsrepo "github.com/maxaixs/mandat/backend/internal/repository/postgres"
 	"github.com/maxaixs/mandat/backend/migrations"
 	pgdb "github.com/maxaixs/mandat/backend/pkg/database/postgres"
-	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -90,7 +88,7 @@ func draftNews(slug string) *models.News {
 	return &models.News{
 		ID:          uuid.New(),
 		Slug:        slug,
-		Category:    models.CategoryNews,
+		Category:    models.CategoryRegional,
 		Title:       "Тестовий заголовок",
 		Description: "Короткий опис",
 		Text:        "Повний текст",
@@ -115,30 +113,6 @@ func newsFixture(slug string, status models.Status, timestamp time.Time) *models
 
 func publishedNews(slug string, publishedAt time.Time) *models.News {
 	return newsFixture(slug, models.StatusPublished, publishedAt)
-}
-
-func publishedFeaturedIDs(t *testing.T, repo *newsrepo.NewsRepo) []uuid.UUID {
-	t.Helper()
-
-	items, err := repo.ListPublished(context.Background(), models.ListFilter{Limit: 100})
-	require.NoError(t, err)
-
-	var ids []uuid.UUID
-	for _, item := range items {
-		if item.Featured {
-			ids = append(ids, item.ID)
-		}
-	}
-
-	return ids
-}
-
-func requireSinglePublishedFeatured(t *testing.T, repo *newsrepo.NewsRepo, wantID uuid.UUID) {
-	t.Helper()
-
-	ids := publishedFeaturedIDs(t, repo)
-	require.Len(t, ids, 1, "exactly one published article may remain featured")
-	assert.Equal(t, wantID, ids[0])
 }
 
 func publishedMainEventIDs(t *testing.T, repo *newsrepo.NewsRepo) []uuid.UUID {
@@ -227,7 +201,6 @@ func TestNewsRepo_CreateAndGetByID(t *testing.T) {
 	ctx := context.Background()
 
 	news := draftNews("uryad-skhalyv-biudzhet")
-	news.Featured = true
 	news.ImageURL = "https://example.com/cover.jpg"
 	require.NoError(t, repo.Create(ctx, news))
 
@@ -243,14 +216,13 @@ func TestNewsRepo_CreateAndGetByID(t *testing.T) {
 	bySlug, err := repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
 	assert.Equal(t, news.ID, bySlug.ID)
-	assert.Equal(t, models.CategoryNews, got.Category)
+	assert.Equal(t, models.CategoryRegional, got.Category)
 	assert.Equal(t, "Тестовий заголовок", got.Title)
 	assert.Equal(t, "Короткий опис", got.Description)
 	assert.Equal(t, "Повний текст", got.Text)
 	assert.Equal(t, "uk", got.Language)
 	assert.Equal(t, models.StatusDraft, got.Status)
 	assert.Equal(t, int64(0), got.Views)
-	assert.True(t, got.Featured)
 	assert.Equal(t, "https://example.com/cover.jpg", got.ImageURL)
 	assert.Nil(t, got.PublishedAt)
 }
@@ -305,6 +277,27 @@ func TestNewsRepo_Create_UnknownRubricViolatesCategoryCheck(t *testing.T) {
 		"the rejected insert must not leave a row behind, got %v", err)
 }
 
+func TestNewsRepo_Create_RemovedNewsRubricViolatesCategoryCheck(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+
+	news := draftNews("category-news-removed")
+	news.Category = models.Category("Новини")
+
+	err := repo.Create(ctx, news)
+	require.Error(t, err, "the 00019 CHECK must reject the removed «Новини» rubric")
+
+	var pgErr *pgconn.PgError
+	require.True(t, errors.As(err, &pgErr), "expected a PostgreSQL error, got %v", err)
+	assert.Equal(t, pgCheckViolationCode, pgErr.Code)
+	assert.Equal(t, newsCategoryCheckConstraint, pgErr.ConstraintName,
+		"the removed rubric must be rejected by news_category_check")
+
+	_, err = repo.GetBySlug(ctx, news.Slug)
+	assert.True(t, errors.Is(err, errs.ErrNewsNotFound),
+		"the rejected insert must not leave a row behind, got %v", err)
+}
+
 func TestNewsRepo_MainEventRoundTrip(t *testing.T) {
 	repo := setupRepo(t)
 	ctx := context.Background()
@@ -341,22 +334,6 @@ func TestNewsRepo_Create_DuplicateSlug(t *testing.T) {
 	assert.True(t, errors.Is(err, errs.ErrConflict), "expected ErrConflict, got %v", err)
 }
 
-func TestNewsRepo_Create_PublishedFeaturedReplacesPrevious(t *testing.T) {
-	repo := setupRepo(t)
-	ctx := context.Background()
-	base := time.Date(2026, time.October, 26, 12, 0, 0, 0, time.UTC)
-
-	previous := publishedNews("previous-featured", base)
-	previous.Featured = true
-	require.NoError(t, repo.Create(ctx, previous))
-
-	replacement := publishedNews("replacement-featured", base.Add(time.Hour))
-	replacement.Featured = true
-	require.NoError(t, repo.Create(ctx, replacement))
-
-	requireSinglePublishedFeatured(t, repo, replacement.ID)
-}
-
 func TestNewsRepo_Create_PublishedMainEventReplacesPrevious(t *testing.T) {
 	repo := setupRepo(t)
 	ctx := context.Background()
@@ -371,41 +348,6 @@ func TestNewsRepo_Create_PublishedMainEventReplacesPrevious(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, replacement))
 
 	requireSinglePublishedMainEvent(t, repo, replacement.ID)
-}
-
-func TestNewsRepo_Create_ConcurrentPublishedFeatured(t *testing.T) {
-	repo := setupRepo(t)
-	base := time.Date(2026, time.October, 26, 12, 0, 0, 0, time.UTC)
-
-	first := publishedNews("concurrent-featured-a", base)
-	first.Featured = true
-	second := publishedNews("concurrent-featured-b", base.Add(time.Minute))
-	second.Featured = true
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	for _, news := range []*models.News{first, second} {
-		go func(news *models.News) {
-			<-start
-			results <- repo.Create(ctx, news)
-		}(news)
-	}
-	close(start)
-
-	var createErrors []error
-	for i := 0; i < 2; i++ {
-		createErrors = append(createErrors, <-results)
-	}
-	for i, err := range createErrors {
-		require.NoError(t, err, "concurrent published-featured create %d", i+1)
-	}
-
-	ids := publishedFeaturedIDs(t, repo)
-	require.Len(t, ids, 1, "concurrent transfers must leave exactly one published-featured row")
-	assert.Contains(t, []uuid.UUID{first.ID, second.ID}, ids[0])
 }
 
 func requireConcurrentMainEventWrites(
@@ -463,53 +405,6 @@ func TestNewsRepo_Update_ConcurrentPublishedMainEvent(t *testing.T) {
 	first.MainEvent = true
 	second.MainEvent = true
 	requireConcurrentMainEventWrites(t, repo, repo.Update, first, second)
-}
-
-func TestNewsRepo_PublishedFeatured_DuplicateSlugRollsBack(t *testing.T) {
-	tests := []struct {
-		name string
-		run  func(context.Context, *newsrepo.NewsRepo, *models.News, string) error
-	}{
-		{
-			name: "create",
-			run: func(ctx context.Context, repo *newsrepo.NewsRepo, candidate *models.News, conflictSlug string) error {
-				attempted := publishedNews(conflictSlug, *candidate.PublishedAt)
-				attempted.Featured = true
-				return repo.Create(ctx, attempted)
-			},
-		},
-		{
-			name: "update",
-			run: func(ctx context.Context, repo *newsrepo.NewsRepo, candidate *models.News, conflictSlug string) error {
-				candidate.Slug = conflictSlug
-				candidate.Featured = true
-				return repo.Update(ctx, candidate)
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := setupRepo(t)
-			ctx := context.Background()
-			base := time.Date(2026, time.October, 26, 12, 0, 0, 0, time.UTC)
-
-			previous := publishedNews("previous-featured", base)
-			previous.Featured = true
-			require.NoError(t, repo.Create(ctx, previous))
-
-			conflict := newsFixture("occupied-slug", models.StatusDraft, base.Add(time.Hour))
-			require.NoError(t, repo.Create(ctx, conflict))
-
-			candidate := publishedNews("candidate-slug", base.Add(2*time.Hour))
-			require.NoError(t, repo.Create(ctx, candidate))
-
-			err := tt.run(ctx, repo, candidate, conflict.Slug)
-			require.Error(t, err)
-			assert.True(t, errors.Is(err, errs.ErrConflict), "expected ErrConflict, got %v", err)
-			requireSinglePublishedFeatured(t, repo, previous.ID)
-		})
-	}
 }
 
 func TestNewsRepo_PublishedMainEvent_DuplicateSlugRollsBack(t *testing.T) {
@@ -640,7 +535,7 @@ func TestNewsRepo_List_CategoryFilterAppliesBeforePagination(t *testing.T) {
 			fmt.Sprintf("list-category-other-%02d", i),
 			base.Add(time.Duration(i+2)*time.Hour),
 		)
-		other.Category = models.CategoryNews
+		other.Category = models.CategoryRegional
 		require.NoError(t, repo.Create(ctx, other))
 	}
 	require.NoError(t, repo.Create(ctx, sportDraft))
@@ -749,100 +644,100 @@ func TestNewsRepo_ListPublished_Pagination(t *testing.T) {
 	assert.Empty(t, emptyPage)
 }
 
-func TestNewsRepo_ListPublished_OldFeaturedLeadsFirstPage(t *testing.T) {
-	repo := setupRepo(t)
-	ctx := context.Background()
-	base := time.Date(2026, time.October, 26, 12, 0, 0, 0, time.UTC)
-
-	featured := publishedNews("old-featured", base.Add(-time.Hour))
-	featured.Featured = true
-	require.NoError(t, repo.Create(ctx, featured))
-
-	for i := 1; i <= 21; i++ {
-		news := publishedNews(fmt.Sprintf("regular-%02d", i), base.Add(time.Duration(i)*time.Minute))
-		require.NoError(t, repo.Create(ctx, news))
-	}
-
-	items, err := repo.ListPublished(ctx, models.ListFilter{Limit: 20})
-	require.NoError(t, err)
-	require.Len(t, items, 20)
-
-	actualSlugs := make([]string, 0, len(items))
-	for _, item := range items {
-		actualSlugs = append(actualSlugs, item.Slug)
-	}
-	assert.Equal(t, []string{
-		"old-featured",
-		"regular-21",
-		"regular-20",
-		"regular-19",
-		"regular-18",
-		"regular-17",
-		"regular-16",
-		"regular-15",
-		"regular-14",
-		"regular-13",
-		"regular-12",
-		"regular-11",
-		"regular-10",
-		"regular-09",
-		"regular-08",
-		"regular-07",
-		"regular-06",
-		"regular-05",
-		"regular-04",
-		"regular-03",
-	}, actualSlugs, "featured must lead page one and all remaining items must stay chronological")
-}
-
-func TestNewsRepo_ListPublished_OldMainEventLeadsFirstPage(t *testing.T) {
+func TestNewsRepo_ListPublished_PlainOrderIsChronological(t *testing.T) {
 	repo := setupRepo(t)
 	ctx := context.Background()
 	base := time.Date(2026, time.October, 30, 12, 0, 0, 0, time.UTC)
 
-	mainEvent := publishedNews("old-main-event", base.Add(-time.Hour))
-	mainEvent.MainEvent = true
-	require.NoError(t, repo.Create(ctx, mainEvent))
+	oldMain := publishedNews("plain-old-main", base.Add(-time.Hour))
+	oldMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, oldMain))
 
-	featured := publishedNews("newer-featured", base)
-	featured.Featured = true
-	require.NoError(t, repo.Create(ctx, featured))
+	oldHero := publishedNews("plain-old-hero", base)
+	oldHero.Hero = true
+	require.NoError(t, repo.Create(ctx, oldHero))
 
-	for i := 1; i <= 21; i++ {
-		news := publishedNews(fmt.Sprintf("main-event-regular-%02d", i), base.Add(time.Duration(i)*time.Minute))
+	for i := 1; i <= 5; i++ {
+		news := publishedNews(fmt.Sprintf("plain-regular-%02d", i), base.Add(time.Duration(i)*time.Minute))
 		require.NoError(t, repo.Create(ctx, news))
 	}
 
 	items, err := repo.ListPublished(ctx, models.ListFilter{Limit: 20})
 	require.NoError(t, err)
-	require.Len(t, items, 20)
+	require.Len(t, items, 7)
 
 	actualSlugs := make([]string, 0, len(items))
 	for _, item := range items {
 		actualSlugs = append(actualSlugs, item.Slug)
 	}
 	assert.Equal(t, []string{
-		"old-main-event",
-		"newer-featured",
-		"main-event-regular-21",
-		"main-event-regular-20",
-		"main-event-regular-19",
-		"main-event-regular-18",
-		"main-event-regular-17",
-		"main-event-regular-16",
-		"main-event-regular-15",
-		"main-event-regular-14",
-		"main-event-regular-13",
-		"main-event-regular-12",
-		"main-event-regular-11",
-		"main-event-regular-10",
-		"main-event-regular-09",
-		"main-event-regular-08",
-		"main-event-regular-07",
-		"main-event-regular-06",
-		"main-event-regular-05",
-		"main-event-regular-04",
-	}, actualSlugs, "main event must lead page one, ahead of featured and newer chronological items")
+		"plain-regular-05",
+		"plain-regular-04",
+		"plain-regular-03",
+		"plain-regular-02",
+		"plain-regular-01",
+		"plain-old-hero",
+		"plain-old-main",
+	}, actualSlugs, "without a category ListPublished must stay newest-first, ignoring hero and main event")
+}
+
+func TestNewsRepo_ListPublished_CategoryPutsMainEventFirst(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.October, 30, 12, 0, 0, 0, time.UTC)
+
+	oldMain := publishedNews("category-old-main", base.Add(-time.Hour))
+	oldMain.Category = models.CategoryInsides
+	oldMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, oldMain))
+
+	for i := 1; i <= 3; i++ {
+		news := publishedNews(fmt.Sprintf("category-regular-%02d", i), base.Add(time.Duration(i)*time.Minute))
+		news.Category = models.CategoryInsides
+		require.NoError(t, repo.Create(ctx, news))
+	}
+
+	other := publishedNews("category-other-newest", base.Add(10*time.Hour))
+	other.Category = models.CategoryRegional
+	require.NoError(t, repo.Create(ctx, other))
+
+	sport := models.CategoryInsides
+	items, err := repo.ListPublished(ctx, models.ListFilter{Category: &sport, Limit: 20})
+	require.NoError(t, err)
+	require.Len(t, items, 4)
+
+	actualSlugs := make([]string, 0, len(items))
+	for _, item := range items {
+		actualSlugs = append(actualSlugs, item.Slug)
+	}
+	assert.Equal(t, []string{
+		"category-old-main",
+		"category-regular-03",
+		"category-regular-02",
+		"category-regular-01",
+	}, actualSlugs, "with a category the main event must lead, then newest first")
+}
+
+func TestNewsRepo_ListPublished_CategoryIgnoresHero(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.October, 30, 12, 0, 0, 0, time.UTC)
+
+	oldHero := publishedNews("category-old-hero", base)
+	oldHero.Category = models.CategoryInsides
+	oldHero.Hero = true
+	require.NoError(t, repo.Create(ctx, oldHero))
+
+	newer := publishedNews("category-newer", base.Add(time.Hour))
+	newer.Category = models.CategoryInsides
+	require.NoError(t, repo.Create(ctx, newer))
+
+	sport := models.CategoryInsides
+	items, err := repo.ListPublished(ctx, models.ListFilter{Category: &sport, Limit: 20})
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	assert.Equal(t, "category-newer", items[0].Slug, "hero must not affect ListPublished ordering")
+	assert.Equal(t, "category-old-hero", items[1].Slug)
 }
 
 func TestNewsRepo_Update(t *testing.T) {
@@ -869,52 +764,6 @@ func TestNewsRepo_Update(t *testing.T) {
 	require.NotNil(t, got.PublishedAt)
 	assert.WithinDuration(t, createdAt, got.CreatedAt, time.Second, "CreatedAt must not change")
 	assert.True(t, got.UpdatedAt.After(createdAt), "UpdatedAt must advance")
-}
-
-func TestNewsRepo_Update_PublishedFeaturedReplacesPrevious(t *testing.T) {
-	tests := []struct {
-		name            string
-		initialStatus   models.Status
-		initialFeatured bool
-	}{
-		{
-			name:          "published article becomes featured",
-			initialStatus: models.StatusPublished,
-		},
-		{
-			name:            "featured draft is published",
-			initialStatus:   models.StatusDraft,
-			initialFeatured: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := setupRepo(t)
-			ctx := context.Background()
-			base := time.Date(2026, time.October, 26, 12, 0, 0, 0, time.UTC)
-
-			previous := publishedNews("previous-featured", base)
-			previous.Featured = true
-			require.NoError(t, repo.Create(ctx, previous))
-
-			target := newsFixture("update-featured-target", tt.initialStatus, base.Add(time.Hour))
-			target.Featured = tt.initialFeatured
-			require.NoError(t, repo.Create(ctx, target))
-			requireSinglePublishedFeatured(t, repo, previous.ID)
-
-			target.Status = models.StatusPublished
-			target.Featured = true
-			target.UpdatedAt = base.Add(2 * time.Hour)
-			if target.PublishedAt == nil {
-				publishedAt := base.Add(2 * time.Hour)
-				target.PublishedAt = &publishedAt
-			}
-			require.NoError(t, repo.Update(ctx, target))
-
-			requireSinglePublishedFeatured(t, repo, target.ID)
-		})
-	}
 }
 
 func TestNewsRepo_Update_PublishedMainEventReplacesPrevious(t *testing.T) {
@@ -1018,81 +867,6 @@ func TestNewsRepo_Delete_NotFound(t *testing.T) {
 	assert.True(t, errors.Is(err, errs.ErrNewsNotFound), "expected ErrNewsNotFound, got %v", err)
 }
 
-func TestNewsRepo_Migration_DeduplicatesPublishedFeatured(t *testing.T) {
-	pool := setupPool(t)
-	ctx := context.Background()
-
-	t.Cleanup(func() {
-		cleanupCtx := context.Background()
-		if err := pgdb.Migrate(cleanupCtx, pool, migrations.FS); err != nil {
-			t.Errorf("restore migrated state: %v", err)
-			return
-		}
-		_, err := pool.Exec(cleanupCtx, "TRUNCATE news CASCADE")
-		assert.NoError(t, err, "clean up migration fixtures")
-	})
-
-	migrationDB := stdlib.OpenDBFromPool(pool)
-	t.Cleanup(func() { _ = migrationDB.Close() })
-
-	goose.SetBaseFS(migrations.FS)
-	require.NoError(t, goose.SetDialect("postgres"))
-	require.NoError(t, goose.DownToContext(ctx, migrationDB, ".", 1))
-
-	base := time.Date(2026, time.October, 26, 12, 0, 0, 0, time.UTC)
-	latestPublication := base.Add(2 * time.Hour)
-	latestCreation := base.Add(2 * time.Hour)
-	winnerID := uuid.MustParse("00000000-0000-0000-0000-000000000002")
-	legacyRows := []struct {
-		id          uuid.UUID
-		slug        string
-		publishedAt time.Time
-		createdAt   time.Time
-	}{
-		{
-			id:          uuid.MustParse("00000000-0000-0000-0000-000000000004"),
-			slug:        "legacy-older-publication",
-			publishedAt: base,
-			createdAt:   base.Add(3 * time.Hour),
-		},
-		{
-			id:          uuid.MustParse("00000000-0000-0000-0000-000000000003"),
-			slug:        "legacy-latest-older-creation",
-			publishedAt: latestPublication,
-			createdAt:   base.Add(time.Hour),
-		},
-		{
-			id:          uuid.MustParse("00000000-0000-0000-0000-000000000001"),
-			slug:        "legacy-latest-tie-low-id",
-			publishedAt: latestPublication,
-			createdAt:   latestCreation,
-		},
-		{
-			id:          winnerID,
-			slug:        "legacy-latest-tie-high-id",
-			publishedAt: latestPublication,
-			createdAt:   latestCreation,
-		},
-	}
-
-	for _, row := range legacyRows {
-		_, err := pool.Exec(ctx, `INSERT INTO news
-			(id, slug, category, title, status, featured, published_at, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, $7)`,
-			row.id, row.slug, models.CategoryNews, "Legacy duplicate", models.StatusPublished,
-			row.publishedAt, row.createdAt,
-		)
-		require.NoError(t, err, "insert legacy duplicate %s", row.slug)
-	}
-
-	require.NoError(t, goose.UpContext(ctx, migrationDB, "."))
-
-	repo := newsrepo.NewNewsRepo(pool)
-	ids := publishedFeaturedIDs(t, repo)
-	require.Len(t, ids, 1, "migration must deduplicate published-featured rows")
-	assert.Equal(t, winnerID, ids[0], "latest publication, creation time, and ID must determine the retained row")
-}
-
 func TestNewsRepo_ListPublished_CategoryFilterAppliesBeforePagination(t *testing.T) {
 	repo := setupRepo(t)
 	ctx := context.Background()
@@ -1143,7 +917,7 @@ func TestMainEventPerCategory(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, sportMain))
 
 	newsMain := publishedNews("main-event-news-"+suffix, base.Add(time.Minute))
-	newsMain.Category = models.CategoryNews
+	newsMain.Category = models.CategoryRegional
 	newsMain.MainEvent = true
 	require.NoError(t, repo.Create(ctx, newsMain))
 
@@ -1157,7 +931,7 @@ func TestMainEventPerCategory(t *testing.T) {
 	gotNews, err := repo.GetByID(ctx, newsMain.ID)
 	require.NoError(t, err)
 	assert.True(t, gotNews.MainEvent,
-		"a main event in category %q must survive a main event in another category", models.CategoryNews)
+		"a main event in category %q must survive a main event in another category", models.CategoryRegional)
 
 	// Step 2: a second main event in the same category replaces the previous
 	// one, and only within that category.
@@ -1179,7 +953,7 @@ func TestMainEventPerCategory(t *testing.T) {
 	gotNews, err = repo.GetBySlug(ctx, newsMain.Slug)
 	require.NoError(t, err)
 	assert.True(t, gotNews.MainEvent,
-		"the main event of category %q must not be touched by a rotation in another category", models.CategoryNews)
+		"the main event of category %q must not be touched by a rotation in another category", models.CategoryRegional)
 }
 
 func TestNewsRepo_ListPublished_CategoryFilterPaginatesMatchingRows(t *testing.T) {
@@ -1232,7 +1006,7 @@ func TestMainEventRotationOnCategoryChange(t *testing.T) {
 
 	// A main event of the destination category, set up before the move.
 	newsMain := publishedNews("rotation-news-main", base.Add(time.Minute))
-	newsMain.Category = models.CategoryNews
+	newsMain.Category = models.CategoryRegional
 	newsMain.MainEvent = true
 	require.NoError(t, repo.Create(ctx, newsMain))
 
@@ -1242,15 +1016,15 @@ func TestMainEventRotationOnCategoryChange(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, gotSportMain.MainEvent,
 		"the main event of %q must survive a main event in %q",
-		models.CategoryInsides, models.CategoryNews)
+		models.CategoryInsides, models.CategoryRegional)
 
 	gotNewsMain, err := repo.GetByID(ctx, newsMain.ID)
 	require.NoError(t, err)
 	require.True(t, gotNewsMain.MainEvent,
-		"the main event of %q must be set", models.CategoryNews)
+		"the main event of %q must be set", models.CategoryRegional)
 
-	// Move the Sport main event into Новини in a single save, keeping the flag.
-	sportMain.Category = models.CategoryNews
+	// Move the Sport main event into Регіональні новини in a single save, keeping the flag.
+	sportMain.Category = models.CategoryRegional
 	sportMain.MainEvent = true
 	sportMain.UpdatedAt = base.Add(2 * time.Hour)
 	require.NoError(t, repo.Update(ctx, sportMain))
@@ -1258,17 +1032,17 @@ func TestMainEventRotationOnCategoryChange(t *testing.T) {
 	assert.Empty(t, publishedMainEventIDsInCategory(t, repo, models.CategoryInsides),
 		"the source category %q must be left without a published main event", models.CategoryInsides)
 	assert.Equal(t, []uuid.UUID{sportMain.ID},
-		publishedMainEventIDsInCategory(t, repo, models.CategoryNews),
-		"the moved article must be the only main event of %q", models.CategoryNews)
+		publishedMainEventIDsInCategory(t, repo, models.CategoryRegional),
+		"the moved article must be the only main event of %q", models.CategoryRegional)
 
 	gotPreviousNewsMain, err := repo.GetByID(ctx, newsMain.ID)
 	require.NoError(t, err)
 	assert.False(t, gotPreviousNewsMain.MainEvent,
-		"the previous main event of the destination category %q must be cleared", models.CategoryNews)
+		"the previous main event of the destination category %q must be cleared", models.CategoryRegional)
 
 	gotMoved, err := repo.GetByID(ctx, sportMain.ID)
 	require.NoError(t, err)
-	assert.Equal(t, models.CategoryNews, gotMoved.Category)
+	assert.Equal(t, models.CategoryRegional, gotMoved.Category)
 	assert.True(t, gotMoved.MainEvent, "the moved article must stay the main event")
 }
 
@@ -1288,7 +1062,7 @@ func TestMainEventDraftUpdateClearsNothing(t *testing.T) {
 	require.NoError(t, insertPublishedMainEventRaw(ctx, pool, sportMain))
 
 	newsMain := publishedNews("draft-update-news-main", base.Add(time.Minute))
-	newsMain.Category = models.CategoryNews
+	newsMain.Category = models.CategoryRegional
 	newsMain.MainEvent = true
 	require.NoError(t, insertPublishedMainEventRaw(ctx, pool, newsMain))
 
@@ -1307,7 +1081,7 @@ func TestMainEventDraftUpdateClearsNothing(t *testing.T) {
 	gotNewsMain, err := repo.GetByID(ctx, newsMain.ID)
 	require.NoError(t, err)
 	assert.True(t, gotNewsMain.MainEvent,
-		"a draft update must not clear the published main event of %q", models.CategoryNews)
+		"a draft update must not clear the published main event of %q", models.CategoryRegional)
 
 	gotDraft, err := repo.GetByID(ctx, draft.ID)
 	require.NoError(t, err)
@@ -1316,7 +1090,7 @@ func TestMainEventDraftUpdateClearsNothing(t *testing.T) {
 	assert.Equal(t, []uuid.UUID{sportMain.ID},
 		publishedMainEventIDsInCategory(t, repo, models.CategoryInsides))
 	assert.Equal(t, []uuid.UUID{newsMain.ID},
-		publishedMainEventIDsInCategory(t, repo, models.CategoryNews))
+		publishedMainEventIDsInCategory(t, repo, models.CategoryRegional))
 }
 
 // TestMainEventIndexBackstop checks the database-level invariant behind the
@@ -1336,7 +1110,7 @@ func TestMainEventIndexBackstop(t *testing.T) {
 		},
 		{
 			name:           "second published main event in another category",
-			secondCategory: models.CategoryNews,
+			secondCategory: models.CategoryRegional,
 			wantConflict:   false,
 		},
 	}
@@ -1381,36 +1155,6 @@ func TestMainEventIndexBackstop(t *testing.T) {
 				publishedMainEventIDsInCategory(t, repo, models.CategoryInsides))
 		})
 	}
-}
-
-// TestFeaturedRotationStaysGlobal pins that featured stays a single global slot
-// even when the competing article carries main_event = FALSE.
-func TestFeaturedRotationStaysGlobal(t *testing.T) {
-	repo := setupRepo(t)
-	ctx := context.Background()
-	base := time.Date(2026, time.November, 2, 12, 0, 0, 0, time.UTC)
-
-	first := publishedNews("featured-global-first", base)
-	first.Category = models.CategoryInsides
-	first.Featured = true
-	require.NoError(t, repo.Create(ctx, first))
-
-	second := publishedNews("featured-global-second", base.Add(time.Minute))
-	second.Category = models.CategoryNews
-	second.Featured = true
-	second.MainEvent = false
-	require.NoError(t, repo.Create(ctx, second))
-
-	gotFirst, err := repo.GetByID(ctx, first.ID)
-	require.NoError(t, err)
-	assert.False(t, gotFirst.Featured,
-		"featured must stay global: a featured article in another category takes the slot")
-
-	gotSecond, err := repo.GetByID(ctx, second.ID)
-	require.NoError(t, err)
-	assert.True(t, gotSecond.Featured)
-
-	requireSinglePublishedFeatured(t, repo, second.ID)
 }
 
 func TestNewsRepo_Video_CreateGetBySlug_RoundTrip(t *testing.T) {
@@ -1572,7 +1316,7 @@ func TestNewsRepo_Video_CheckConstraintRejectsKindWithoutURL(t *testing.T) {
 		_, err := pool.Exec(ctx, `INSERT INTO news
 			(id, slug, category, title, status, video_kind, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, 'file', now(), now())`,
-			uuid.New(), "video-check-insert", models.CategoryNews, "Video check", models.StatusDraft,
+			uuid.New(), "video-check-insert", models.CategoryRegional, "Video check", models.StatusDraft,
 		)
 		require.Error(t, err, "video_kind without video_url must violate the consistency check")
 
@@ -1805,4 +1549,334 @@ func TestNewsRepo_ImageURLs_VideoAndImagesCoexist(t *testing.T) {
 	assert.Nil(t, got.Video, "clearing the video must be possible with images present")
 	assert.Equal(t, []string{images[1]}, got.ImageURLs,
 		"clearing the video must keep the images")
+}
+
+// --- Hero: site-wide home-page flag ---
+// The published hero is a single global slot; a draft hero never displaces it.
+// ListPublished ignores the hero flag; the home feed and GetHero resolve it.
+
+func publishedHeroIDs(t *testing.T, repo *newsrepo.NewsRepo) []uuid.UUID {
+	t.Helper()
+
+	items, err := repo.ListPublished(context.Background(), models.ListFilter{Limit: 100})
+	require.NoError(t, err)
+
+	var ids []uuid.UUID
+	for _, item := range items {
+		if item.Hero {
+			ids = append(ids, item.ID)
+		}
+	}
+
+	return ids
+}
+
+func requireSinglePublishedHero(t *testing.T, repo *newsrepo.NewsRepo, wantID uuid.UUID) {
+	t.Helper()
+
+	ids := publishedHeroIDs(t, repo)
+	require.Len(t, ids, 1, "exactly one published article may remain the hero")
+	assert.Equal(t, wantID, ids[0])
+}
+
+func TestNewsRepo_HeroRoundTrip(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+
+	news := draftNews("hero-round-trip")
+	news.Hero = true
+	require.NoError(t, repo.Create(ctx, news))
+
+	got, err := repo.GetByID(ctx, news.ID)
+	require.NoError(t, err)
+	assert.True(t, got.Hero, "create must persist hero")
+
+	bySlug, err := repo.GetBySlug(ctx, news.Slug)
+	require.NoError(t, err)
+	assert.True(t, bySlug.Hero, "GetBySlug must return the stored hero flag")
+
+	news.Hero = false
+	require.NoError(t, repo.Update(ctx, news))
+	got, err = repo.GetByID(ctx, news.ID)
+	require.NoError(t, err)
+	assert.False(t, got.Hero, "update must persist clearing hero")
+
+	news.Hero = true
+	require.NoError(t, repo.Update(ctx, news))
+	got, err = repo.GetBySlug(ctx, news.Slug)
+	require.NoError(t, err)
+	assert.True(t, got.Hero, "update must persist setting hero")
+}
+
+func TestNewsRepo_Create_PublishedHeroReplacesPrevious(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	previous := publishedNews("previous-hero", base)
+	previous.Hero = true
+	require.NoError(t, repo.Create(ctx, previous))
+
+	replacement := publishedNews("replacement-hero", base.Add(time.Hour))
+	replacement.Hero = true
+	require.NoError(t, repo.Create(ctx, replacement))
+
+	requireSinglePublishedHero(t, repo, replacement.ID)
+
+	gotPrevious, err := repo.GetByID(ctx, previous.ID)
+	require.NoError(t, err)
+	assert.False(t, gotPrevious.Hero, "the previous published hero must be cleared")
+}
+
+func TestNewsRepo_Update_PublishedHeroReplacesPrevious(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	previous := publishedNews("previous-hero-update", base)
+	previous.Hero = true
+	require.NoError(t, repo.Create(ctx, previous))
+
+	target := publishedNews("replacement-hero-update", base.Add(time.Hour))
+	require.NoError(t, repo.Create(ctx, target))
+	requireSinglePublishedHero(t, repo, previous.ID)
+
+	target.Hero = true
+	target.UpdatedAt = base.Add(2 * time.Hour)
+	require.NoError(t, repo.Update(ctx, target))
+
+	requireSinglePublishedHero(t, repo, target.ID)
+}
+
+func TestNewsRepo_DraftHeroKeepsPublishedHero(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	published := publishedNews("published-hero", base)
+	published.Hero = true
+	require.NoError(t, repo.Create(ctx, published))
+
+	draft := newsFixture("draft-hero", models.StatusDraft, base.Add(time.Hour))
+	draft.Hero = true
+	require.NoError(t, repo.Create(ctx, draft))
+
+	requireSinglePublishedHero(t, repo, published.ID)
+
+	gotDraft, err := repo.GetByID(ctx, draft.ID)
+	require.NoError(t, err)
+	assert.True(t, gotDraft.Hero, "a draft keeps its hero flag until published")
+}
+
+// --- Home feed and hero pick: the newest-main rule ---
+// The hero pick (the assigned hero, else the newest published main event of any
+// category) is excluded from the feed. The lead is the newest main event other
+// than the hero pick. The rest is newest first; other main events get no special
+// place. Limit/Offset apply after ordering. GetHero resolves the pick.
+
+func homeSlugs(items []*models.News) []string {
+	slugs := make([]string, 0, len(items))
+	for _, item := range items {
+		slugs = append(slugs, item.Slug)
+	}
+
+	return slugs
+}
+
+func TestNewsRepo_ListHomeFeed_WithAssignedHero(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	hero := publishedNews("home-hero", base)
+	hero.Category = models.CategoryAnalytics
+	hero.Hero = true
+	require.NoError(t, repo.Create(ctx, hero))
+
+	newsMain := publishedNews("home-regional-main", base.Add(time.Hour))
+	newsMain.Category = models.CategoryRegional
+	newsMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, newsMain))
+
+	olderRegular := publishedNews("home-older-regular", base.Add(2*time.Hour))
+	olderRegular.Category = models.CategoryRegional
+	require.NoError(t, repo.Create(ctx, olderRegular))
+
+	sportMain := publishedNews("home-sport-main", base.Add(3*time.Hour))
+	sportMain.Category = models.CategoryInsides
+	sportMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, sportMain))
+
+	newestRegular := publishedNews("home-newest-regular", base.Add(4*time.Hour))
+	newestRegular.Category = models.CategoryRegional
+	require.NoError(t, repo.Create(ctx, newestRegular))
+
+	draft := newsFixture("home-draft", models.StatusDraft, base.Add(5*time.Hour))
+	require.NoError(t, repo.Create(ctx, draft))
+
+	items, err := repo.ListHomeFeed(ctx, models.ListFilter{Limit: 20})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"home-sport-main",
+		"home-newest-regular",
+		"home-older-regular",
+		"home-regional-main",
+	}, homeSlugs(items), "the hero must be excluded, the newest main must lead, the other main is a regular card by date")
+	for _, item := range items {
+		assert.NotEqual(t, "home-hero", item.Slug, "the assigned hero must never appear in its own feed")
+		assert.NotEqual(t, "home-draft", item.Slug, "drafts must not appear in the home feed")
+	}
+}
+
+func TestNewsRepo_ListHomeFeed_PaginatesAfterOrdering(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	hero := publishedNews("home-page-hero", base)
+	hero.Category = models.CategoryRegional
+	hero.Hero = true
+	require.NoError(t, repo.Create(ctx, hero))
+
+	regularOld := publishedNews("home-page-01", base.Add(time.Hour))
+	regularOld.Category = models.CategoryRegional
+	require.NoError(t, repo.Create(ctx, regularOld))
+
+	newsMain := publishedNews("home-page-02", base.Add(2*time.Hour))
+	newsMain.Category = models.CategoryRegional
+	newsMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, newsMain))
+
+	sportMain := publishedNews("home-page-03", base.Add(3*time.Hour))
+	sportMain.Category = models.CategoryInsides
+	sportMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, sportMain))
+
+	regularNew := publishedNews("home-page-04", base.Add(4*time.Hour))
+	regularNew.Category = models.CategoryRegional
+	require.NoError(t, repo.Create(ctx, regularNew))
+
+	// Lead first (newest main), then the rest newest first; the older main
+	// is an ordinary card ordered by date.
+	wantOrder := []string{"home-page-03", "home-page-04", "home-page-02", "home-page-01"}
+
+	first, err := repo.ListHomeFeed(ctx, models.ListFilter{Limit: 2})
+	require.NoError(t, err)
+	require.Len(t, first, 2)
+	assert.Equal(t, wantOrder[:2], homeSlugs(first))
+
+	second, err := repo.ListHomeFeed(ctx, models.ListFilter{Limit: 2, Offset: 2})
+	require.NoError(t, err)
+	require.Len(t, second, 2, "offset must apply after the hero exclusion and lead promotion")
+	assert.Equal(t, wantOrder[2:], homeSlugs(second))
+
+	seen := map[string]bool{}
+	for _, item := range append(first, second...) {
+		assert.False(t, seen[item.Slug], "pages must not repeat %q", item.Slug)
+		seen[item.Slug] = true
+		assert.NotEqual(t, "home-page-hero", item.Slug)
+	}
+
+	empty, err := repo.ListHomeFeed(ctx, models.ListFilter{Limit: 2, Offset: 4})
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+}
+
+func TestNewsRepo_ListHomeFeed_WithoutHeroNewestMainExcludedSecondLeads(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	newsMain := publishedNews("home-fallback-regional-main", base.Add(2*time.Hour))
+	newsMain.Category = models.CategoryRegional
+	newsMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, newsMain))
+
+	sportMain := publishedNews("home-fallback-sport-main", base.Add(3*time.Hour))
+	sportMain.Category = models.CategoryInsides
+	sportMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, sportMain))
+
+	regular := publishedNews("home-fallback-regular", base.Add(4*time.Hour))
+	regular.Category = models.CategoryRegional
+	require.NoError(t, repo.Create(ctx, regular))
+
+	items, err := repo.ListHomeFeed(ctx, models.ListFilter{Limit: 20})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"home-fallback-regional-main",
+		"home-fallback-regular",
+	}, homeSlugs(items), "without an assigned hero the newest main is the hero pick and is excluded: the second-newest main leads")
+}
+
+func TestNewsRepo_GetHero_PrefersAssignedOverNewestMain(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	hero := publishedNews("hero-pick-assigned", base)
+	hero.Category = models.CategoryAnalytics
+	hero.Hero = true
+	require.NoError(t, repo.Create(ctx, hero))
+
+	newsMain := publishedNews("hero-pick-regional-main", base.Add(time.Hour))
+	newsMain.Category = models.CategoryRegional
+	newsMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, newsMain))
+
+	sportMain := publishedNews("hero-pick-sport-main", base.Add(2*time.Hour))
+	sportMain.Category = models.CategoryInsides
+	sportMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, sportMain))
+
+	got, err := repo.GetHero(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, "hero-pick-assigned", got.Slug, "the assigned hero must win over any main event")
+}
+
+func TestNewsRepo_GetHero_FallsBackToNewestMain(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	newsMain := publishedNews("hero-fallback-regional-main", base)
+	newsMain.Category = models.CategoryRegional
+	newsMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, newsMain))
+
+	sportMain := publishedNews("hero-fallback-sport-main", base.Add(time.Hour))
+	sportMain.Category = models.CategoryInsides
+	sportMain.MainEvent = true
+	require.NoError(t, repo.Create(ctx, sportMain))
+
+	plain := publishedNews("hero-fallback-plain", base.Add(2*time.Hour))
+	plain.Category = models.CategoryRegional
+	require.NoError(t, repo.Create(ctx, plain))
+
+	got, err := repo.GetHero(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, "hero-fallback-sport-main", got.Slug, "without an assigned hero the newest main of any category is the hero")
+}
+
+func TestNewsRepo_GetHero_NotFoundWhenNone(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
+
+	plain := publishedNews("hero-none-plain", base)
+	plain.Category = models.CategoryRegional
+	require.NoError(t, repo.Create(ctx, plain))
+
+	plainNewer := publishedNews("hero-none-plain-newer", base.Add(time.Hour))
+	plainNewer.Category = models.CategoryInsides
+	require.NoError(t, repo.Create(ctx, plainNewer))
+
+	draftHero := newsFixture("hero-none-draft", models.StatusDraft, base.Add(2*time.Hour))
+	draftHero.Hero = true
+	require.NoError(t, repo.Create(ctx, draftHero))
+
+	_, err := repo.GetHero(ctx)
+	assert.True(t, errors.Is(err, errs.ErrNewsNotFound), "with no hero and no mains the hero pick must be missing, expected ErrNewsNotFound, got %v", err)
 }

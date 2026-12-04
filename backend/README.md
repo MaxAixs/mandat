@@ -128,7 +128,16 @@ one of:
 A missing `images` field keeps the current images; `[]` removes them. Duplicates, more than 10
 items and foreign storage URLs are rejected. Removed images are deleted from storage after the save.
 
-`status` accepts `draft` or `published`. `category` accepts `Новини`,
+Two flags select articles for special places; a published article that takes a flag
+removes it from the previous holder:
+
+- `main_event` («Головна новина категорії»): one per category, first on its category page;
+- `hero` («Головна подія»): one article for the home-page hero.
+
+The home page shows the hero article (else the newest main event) in its hero; its cards start
+with the newest other main event and never repeat the hero article.
+
+`status` accepts `draft` or `published`. `category` accepts
 `Міжнародні новини`, `Спорт`, `Інтерв'ю`, `Економіка`, `Політика`, or
 `Регіональні новини`; an unknown value returns `400 Invalid input`.
 
@@ -164,7 +173,9 @@ their own host and store the bare handle. Responses add the server-built `displa
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/news?page=&limit=&category=` | Paginated published articles for the public site (same `category` values as the admin API) |
+| `GET` | `/api/news?page=&limit=&category=` | Paginated published articles, newest first; with `category` its main event comes first |
+| `GET` | `/api/news/home?page=&limit=` | Home-page cards: without the hero article, the newest other main event first, then newest first |
+| `GET` | `/api/news/hero` | Home-page hero `{ "item": card \| null }`: the assigned hero, else the newest main event |
 | `GET` | `/api/news/search?q=&limit=` | Live title suggestions over published articles, newest first (default limit 7, max 20; empty `q` returns an empty list) |
 | `GET` | `/api/ad-formats` | Ad format cards of the advertising page in display order, `{ "items" }` |
 | `GET` | `/api/contacts` | Contacts of the contacts page in display order, `{ "items" }` with `display` and `href` |
