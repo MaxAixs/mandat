@@ -12,7 +12,7 @@ import (
 
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
-	"github.com/maxaixs/mandat/backend/internal/translator"
+	"github.com/maxaixs/mandat/backend/pkg/translator"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
