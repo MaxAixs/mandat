@@ -122,7 +122,7 @@ export function listPublicNews(
   page = 1,
   limit = 20,
   category?: Category,
-  lang: Lang = 'uk',
+  lang: Lang = 'ua',
 ): Promise<PublicNewsListResponse> {
   const query = new URLSearchParams({
     page: page.toString(),
@@ -135,7 +135,7 @@ export function listPublicNews(
 }
 
 // listHomeNews loads a page of the home-page cards (without the hero article).
-export function listHomeNews(page = 1, limit = 20, lang: Lang = 'uk'): Promise<PublicNewsListResponse> {
+export function listHomeNews(page = 1, limit = 20, lang: Lang = 'ua'): Promise<PublicNewsListResponse> {
   const query = new URLSearchParams({
     page: page.toString(),
     limit: limit.toString(),
@@ -146,11 +146,11 @@ export function listHomeNews(page = 1, limit = 20, lang: Lang = 'uk'): Promise<P
 }
 
 // getPublicHero loads the home-page hero article; item is null when there is none.
-export function getPublicHero(lang: Lang = 'uk'): Promise<{ item: PublicNews | null }> {
+export function getPublicHero(lang: Lang = 'ua'): Promise<{ item: PublicNews | null }> {
   return request<{ item: PublicNews | null }>(PUBLIC_NEWS_API_URL, `/hero${langQuery(lang)}`)
 }
 
-export function getPublicNews(slug: string, lang: Lang = 'uk'): Promise<PublicNewsDetail> {
+export function getPublicNews(slug: string, lang: Lang = 'ua'): Promise<PublicNewsDetail> {
   return request<PublicNewsDetail>(PUBLIC_NEWS_API_URL, `/${encodeURIComponent(slug)}${langQuery(lang)}`)
 }
 
@@ -163,7 +163,7 @@ export function searchPublicNews(
     q: query,
     limit: limit.toString(),
   })
-  setLang(params, opts?.lang ?? 'uk')
+  setLang(params, opts?.lang ?? 'ua')
 
   return request<PublicNewsListResponse>(PUBLIC_NEWS_API_URL, `/search?${params.toString()}`, {
     signal: opts?.signal,
@@ -280,10 +280,10 @@ export function getNewsErrorMessage(error: unknown): string {
 
 // setLang adds lang= for ru and en; Ukrainian is the API default.
 function setLang(query: URLSearchParams, lang: Lang): void {
-  if (lang !== 'uk') query.set('lang', lang)
+  if (lang !== 'ua') query.set('lang', lang)
 }
 
 // langQuery is the ?lang= suffix of a path without other parameters.
 function langQuery(lang: Lang): string {
-  return lang === 'uk' ? '' : `?lang=${lang}`
+  return lang === 'ua' ? '' : `?lang=${lang}`
 }

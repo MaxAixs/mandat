@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { CATEGORIES } from '@/constants'
 import useCategoryNews from '@/hooks/use-category-news'
 import { useLang, useLocalizedPath, useT } from '@/i18n/hooks'
+import { LANG_HTML } from '@/i18n/langs'
 import { cn } from '@/lib/utils'
 import Footer from '@/sections/Footer'
 import Header from '@/sections/Header'
@@ -98,7 +99,7 @@ export default function Feed() {
                   <span> — {t.categories[article.category]}</span>
                 </div>
                 <div
-                  lang={article.lang && article.lang !== pageLang ? article.lang : undefined}
+                  lang={article.lang && article.lang !== pageLang ? LANG_HTML[article.lang] : undefined}
                   className="mt-1.5 text-[15px] font-semibold leading-snug text-mandat-text group-hover:text-mandat-red-bright transition-colors"
                 >
                   {article.title}

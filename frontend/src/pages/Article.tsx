@@ -7,6 +7,7 @@ import ArticleImage from '@/components/ArticleImage'
 import ArticleVideo from '@/components/ArticleVideo'
 import usePublicArticle from '@/hooks/use-public-article'
 import { useLang, useT } from '@/i18n/hooks'
+import { LANG_HTML } from '@/i18n/langs'
 import { placeMedia } from '@/lib/media-placement'
 import Footer from '@/sections/Footer'
 import Header from '@/sections/Header'
@@ -20,7 +21,7 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
   const t = useT()
   // An article not yet translated into the page language keeps its own lang attribute.
   const pageLang = useLang()
-  const textLang = article.lang && article.lang !== pageLang ? article.lang : undefined
+  const textLang = article.lang && article.lang !== pageLang ? LANG_HTML[article.lang] : undefined
 
   return (
     <article className="w-full pb-8 md:pb-12">

@@ -4,4 +4,4 @@ import type { Lang } from './langs'
 import { ru } from './ru'
 import { uk } from './uk'
 
-export const DICTIONARIES: Record<Lang, Dictionary> = { uk, ru, en }
+export const DICTIONARIES: Record<Lang, Dictionary> = { ua: uk, ru, en }

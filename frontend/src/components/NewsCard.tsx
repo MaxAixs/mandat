@@ -2,6 +2,7 @@
 import { Link } from 'react-router'
 
 import { useLang, useLocalizedPath, useT } from '@/i18n/hooks'
+import { LANG_HTML } from '@/i18n/langs'
 import type { Article } from '@/types'
 
 export default function NewsCard({
@@ -18,7 +19,7 @@ export default function NewsCard({
   const localize = useLocalizedPath()
   // Texts not yet translated into the page language keep their own lang attribute.
   const pageLang = useLang()
-  const textLang = article.lang && article.lang !== pageLang ? article.lang : undefined
+  const textLang = article.lang && article.lang !== pageLang ? LANG_HTML[article.lang] : undefined
 
   return (
     <Link

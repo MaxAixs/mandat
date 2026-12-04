@@ -38,7 +38,7 @@ const emptyNews: NewsFormValues = {
   title: '',
   description: '',
   text: '',
-  language: 'uk',
+  language: 'ua',
   status: 'published',
   main_event: false,
   hero: false,

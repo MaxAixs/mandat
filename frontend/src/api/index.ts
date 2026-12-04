@@ -99,7 +99,7 @@ export async function searchNews(query: string, opts?: { signal?: AbortSignal; l
 }
 
 // getPublicNewsArticle loads and maps one complete public article in lang.
-export async function getPublicNewsArticle(slug: string, lang: Lang = 'uk'): Promise<ArticleDetail> {
+export async function getPublicNewsArticle(slug: string, lang: Lang = 'ua'): Promise<ArticleDetail> {
   const news = await getPublicNews(slug, lang)
 
   const article: ArticleDetail = { ...toArticle(news, lang), text: news.text }
@@ -116,7 +116,7 @@ export async function getCategoryNews(
   category: Category,
   page = 1,
   limit = 20,
-  lang: Lang = 'uk',
+  lang: Lang = 'ua',
 ): Promise<CategoryNewsData> {
   return getFeedNews(category, page, limit, lang)
 }
@@ -126,7 +126,7 @@ export async function getFeedNews(
   category: Category | null,
   page = 1,
   limit = 20,
-  lang: Lang = 'uk',
+  lang: Lang = 'ua',
 ): Promise<CategoryNewsData> {
   const response = await listPublicNews(page, limit, category ?? undefined, lang)
 
@@ -137,7 +137,7 @@ export async function getFeedNews(
 // «Останні новини» strip on the category page.
 const CATEGORY_LATEST_LIMIT = 5
 
-export async function getCategoryLatestNews(category: Category, lang: Lang = 'uk'): Promise<LatestNewsItem[]> {
+export async function getCategoryLatestNews(category: Category, lang: Lang = 'ua'): Promise<LatestNewsItem[]> {
   const response = await listPublicNews(1, CATEGORY_LATEST_LIMIT, category, lang)
 
   return response.items.map((news) => toLatestNewsItem(news, lang))
@@ -145,7 +145,7 @@ export async function getCategoryLatestNews(category: Category, lang: Lang = 'uk
 
 // getHomeNews loads the home-page hero and the chronological strips. The hero is the
 // assigned «Головна подія», else the newest category main event (chosen by the API).
-export async function getHomeNews(lang: Lang = 'uk'): Promise<HomeNewsData> {
+export async function getHomeNews(lang: Lang = 'ua'): Promise<HomeNewsData> {
   const [hero, response] = await Promise.all([getPublicHero(lang), listPublicNews(1, 20, undefined, lang)])
   const chronologicalItems = [...response.items].sort(
     (first, second) => publicationTimestamp(second.published_at) - publicationTimestamp(first.published_at),
@@ -160,7 +160,7 @@ export async function getHomeNews(lang: Lang = 'uk'): Promise<HomeNewsData> {
 
 // getHomeFeedNews loads one page of the home-page cards: no hero article, the newest
 // other category main event first.
-export async function getHomeFeedNews(page = 1, limit = 20, lang: Lang = 'uk'): Promise<CategoryNewsData> {
+export async function getHomeFeedNews(page = 1, limit = 20, lang: Lang = 'ua'): Promise<CategoryNewsData> {
   const response = await listHomeNews(page, limit, lang)
 
   return { articles: response.items.map((news) => toArticle(news, lang)), page: response.page, limit: response.limit }
