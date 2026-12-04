@@ -1,4 +1,5 @@
-import type { AdminNews, Category, NewsFormValues, NewsStatus, NewsVideo } from '@/types'
+import type { Lang } from '@/i18n/langs'
+import type { AdminNews, Category, NewsFormValues, NewsStatus, NewsVideo, TranslationFormValues } from '@/types'
 
 const NEWS_API_URL = '/api/admin/news'
 const PUBLIC_NEWS_API_URL = '/api/news'
@@ -36,6 +37,8 @@ export interface PublicNews {
   hero?: boolean
   views: number
   published_at: string | null
+  /** Language of the texts: the requested one, or the original as a fallback. */
+  lang?: Lang
 }
 
 export interface PublicNewsDetail extends PublicNews {
@@ -114,44 +117,53 @@ export function listNews(
   return request<NewsListResponse>(NEWS_API_URL, `?${query.toString()}`)
 }
 
-export function listPublicNews(page = 1, limit = 20, category?: Category): Promise<PublicNewsListResponse> {
+// Public reads send lang= for ru and en; Ukrainian is the API default and is not sent.
+export function listPublicNews(
+  page = 1,
+  limit = 20,
+  category?: Category,
+  lang: Lang = 'uk',
+): Promise<PublicNewsListResponse> {
   const query = new URLSearchParams({
     page: page.toString(),
     limit: limit.toString(),
   })
   if (category) query.set('category', category)
+  setLang(query, lang)
 
   return request<PublicNewsListResponse>(PUBLIC_NEWS_API_URL, `?${query.toString()}`)
 }
 
 // listHomeNews loads a page of the home-page cards (without the hero article).
-export function listHomeNews(page = 1, limit = 20): Promise<PublicNewsListResponse> {
+export function listHomeNews(page = 1, limit = 20, lang: Lang = 'uk'): Promise<PublicNewsListResponse> {
   const query = new URLSearchParams({
     page: page.toString(),
     limit: limit.toString(),
   })
+  setLang(query, lang)
 
   return request<PublicNewsListResponse>(PUBLIC_NEWS_API_URL, `/home?${query.toString()}`)
 }
 
 // getPublicHero loads the home-page hero article; item is null when there is none.
-export function getPublicHero(): Promise<{ item: PublicNews | null }> {
-  return request<{ item: PublicNews | null }>(PUBLIC_NEWS_API_URL, '/hero')
+export function getPublicHero(lang: Lang = 'uk'): Promise<{ item: PublicNews | null }> {
+  return request<{ item: PublicNews | null }>(PUBLIC_NEWS_API_URL, `/hero${langQuery(lang)}`)
 }
 
-export function getPublicNews(slug: string): Promise<PublicNewsDetail> {
-  return request<PublicNewsDetail>(PUBLIC_NEWS_API_URL, `/${encodeURIComponent(slug)}`)
+export function getPublicNews(slug: string, lang: Lang = 'uk'): Promise<PublicNewsDetail> {
+  return request<PublicNewsDetail>(PUBLIC_NEWS_API_URL, `/${encodeURIComponent(slug)}${langQuery(lang)}`)
 }
 
 export function searchPublicNews(
   query: string,
   limit = DEFAULT_SEARCH_LIMIT,
-  opts?: { signal?: AbortSignal },
+  opts?: { signal?: AbortSignal; lang?: Lang },
 ): Promise<PublicNewsListResponse> {
   const params = new URLSearchParams({
     q: query,
     limit: limit.toString(),
   })
+  setLang(params, opts?.lang ?? 'uk')
 
   return request<PublicNewsListResponse>(PUBLIC_NEWS_API_URL, `/search?${params.toString()}`, {
     signal: opts?.signal,
@@ -237,10 +249,41 @@ export function uploadFile(
   })
 }
 
+// getAdminNews loads one article with its translations for the editor.
+export function getAdminNews(slug: string): Promise<AdminNews> {
+  return request<AdminNews>(NEWS_API_URL, `/${encodeURIComponent(slug)}`)
+}
+
+// saveNewsTranslation stores a hand-edited translation and returns the updated article.
+export function saveNewsTranslation(slug: string, lang: Lang, values: TranslationFormValues): Promise<AdminNews> {
+  return request<AdminNews>(NEWS_API_URL, `/${encodeURIComponent(slug)}/translations/${lang}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(values),
+  })
+}
+
+// retranslateNews queues the automatic translation again and returns the updated article.
+export function retranslateNews(slug: string, lang: Lang): Promise<AdminNews> {
+  return request<AdminNews>(NEWS_API_URL, `/${encodeURIComponent(slug)}/translations/${lang}/retranslate`, {
+    method: 'POST',
+  })
+}
+
 export function deleteNews(slug: string): Promise<void> {
   return request<void>(NEWS_API_URL, `/${encodeURIComponent(slug)}`, { method: 'DELETE' })
 }
 
 export function getNewsErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Сталася невідома помилка. Спробуйте ще раз.'
+}
+
+// setLang adds lang= for ru and en; Ukrainian is the API default.
+function setLang(query: URLSearchParams, lang: Lang): void {
+  if (lang !== 'uk') query.set('lang', lang)
+}
+
+// langQuery is the ?lang= suffix of a path without other parameters.
+function langQuery(lang: Lang): string {
+  return lang === 'uk' ? '' : `?lang=${lang}`
 }

@@ -1,11 +1,11 @@
 import { Link } from 'react-router'
 
 import heroBg from '@/assets/hero-bg.jpg'
+import { useLang, useLocalizedPath, useT } from '@/i18n/hooks'
 import type { Article } from '@/types'
 
 const headingClassName = 'text-[clamp(34px,4.8vw,68px)] font-bold leading-[1.05] tracking-[0.5px]'
 const mainEventHeadingClassName = 'text-[clamp(28px,3.8vw,52px)] font-bold leading-[1.05] tracking-[0.5px] text-balance'
-const fallbackDescription = 'Факти без емоцій. Аналітика без шуму. Новини та інсайди, яким довіряють — у зручному форматі сайту.'
 
 interface HeroProps {
   mainEvent?: Article | null
@@ -13,6 +13,11 @@ interface HeroProps {
 
 export default function Hero({ mainEvent }: HeroProps) {
   const backgroundImage = mainEvent?.imageUrl || heroBg
+  const t = useT()
+  const localize = useLocalizedPath()
+  // A main event not yet translated into the page language keeps its own lang attribute.
+  const pageLang = useLang()
+  const textLang = mainEvent?.lang && mainEvent.lang !== pageLang ? mainEvent.lang : undefined
 
   return (
     <section className="relative flex min-h-[280px] items-center overflow-hidden isolate border-b border-mandat-line py-[72px] pb-14 sm:min-h-[420px] lg:min-h-[560px]">
@@ -31,20 +36,20 @@ export default function Hero({ mainEvent }: HeroProps) {
           <div>
             {mainEvent ? (
               <Link
-                to={`/news/${encodeURIComponent(mainEvent.id)}`}
+                to={localize(`/news/${encodeURIComponent(mainEvent.id)}`)}
                 className="inline-block origin-left text-inherit no-underline transition-transform duration-300 hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mandat-red-bright"
               >
-                <h1 className={mainEventHeadingClassName}>{mainEvent.title}</h1>
+                <h1 lang={textLang} className={mainEventHeadingClassName}>{mainEvent.title}</h1>
               </Link>
             ) : (
               <h1 className={headingClassName}>
-                Про владу, рішення,
+                {t.home.heroTitleStart}
                 <br />
-                гроші та <span className="text-mandat-red-bright">вплив.</span>
+                {t.home.heroTitleEnd} <span className="text-mandat-red-bright">{t.home.heroTitleAccent}</span>
               </h1>
             )}
-            <p className="max-w-[520px] text-mandat-muted text-[17px] mt-7">
-              {mainEvent?.excerpt ?? fallbackDescription}
+            <p lang={mainEvent ? textLang : undefined} className="max-w-[520px] text-mandat-muted text-[17px] mt-7">
+              {mainEvent?.excerpt ?? t.home.heroDescription}
             </p>
           </div>
         </div>

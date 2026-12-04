@@ -210,10 +210,22 @@ test('validation requires text for published news', () => {
   assert.equal(errors.text, 'Додайте текст перед публікацією.')
 })
 
-test('validation limits the language code to ten characters', () => {
-  const errors = validateNewsPayload({ ...payload, language: '12345678901' })
+test('validation accepts only the three original-language codes', () => {
+  for (const language of ['uk', 'ru', 'en']) {
+    assert.equal(
+      validateNewsPayload({ ...payload, language }).language,
+      undefined,
+      `${language} must be accepted`,
+    )
+  }
 
-  assert.equal(errors.language, 'Код мови не може бути довшим за 10 символів.')
+  for (const language of ['fr', 'ua', '12345678901']) {
+    assert.equal(
+      validateNewsPayload({ ...payload, language }).language,
+      'Оберіть мову оригіналу.',
+      `${language} must be rejected`,
+    )
+  }
 })
 
 test('validation rejects an invalid cover URL', () => {

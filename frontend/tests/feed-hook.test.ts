@@ -4,6 +4,7 @@ import Module from 'node:module'
 import path from 'node:path'
 
 import type { PublicNews } from '../src/api/news'
+import type { Lang } from '../src/i18n/langs'
 import type { Article, Category } from '../src/types'
 
 // src/hooks/use-category-news.ts imports '@/api' and '@/api/news'; Node needs
@@ -98,6 +99,7 @@ class HookDriver {
   private pendingEffects: number[] = []
   private dirty = false
   private filter: FeedFilter
+  private lang: Lang = 'uk'
   result: unknown
 
   constructor(
@@ -105,6 +107,16 @@ class HookDriver {
     filter: FeedFilter,
   ) {
     this.filter = filter
+  }
+
+  /** Simulates a different LanguageLayout value without a DOM renderer. */
+  setLang(lang: Lang): void {
+    this.lang = lang
+    this.dirty = true
+  }
+
+  useContext(): Lang {
+    return this.lang
   }
 
   get needsRender(): boolean {
@@ -289,6 +301,7 @@ const hookRuntime = {
     requireDriver().useEffect(effect, deps),
   useLayoutEffect: (effect: () => void | (() => void), deps?: readonly unknown[]): void =>
     requireDriver().useEffect(effect, deps),
+  useContext: () => requireDriver().useContext(),
 }
 
 interface ModuleLoader {
@@ -354,7 +367,7 @@ after(() => {
   moduleLoader._load = originalLoad
 })
 
-const PUBLIC_NEWS_URL = 'http://localhost:8080/api/news'
+const PUBLIC_NEWS_URL = '/api/news'
 const originalFetch = globalThis.fetch
 
 interface PendingRequest {
@@ -436,7 +449,7 @@ async function mount(filter: FeedFilter): Promise<HookDriver> {
 }
 
 function requestParams(request: PendingRequest): URLSearchParams {
-  return new URL(request.url).searchParams
+  return new URL(request.url, 'http://localhost').searchParams
 }
 
 function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
@@ -497,6 +510,34 @@ test('useCategoryNews without a filter requests the unfiltered first page', asyn
   assert.deepEqual(
     state.articles.map((article) => article.id),
     ['all-1'],
+  )
+})
+
+test('useHomeFeed refetches with lang when the page language changes', async () => {
+  const requests = installDeferredFetch()
+  const driver = await mount(null)
+
+  assert.equal(requests.length, 1)
+  assert.equal(requestParams(requests[0]).has('lang'), false)
+  requests[0].respond({ items: [], page: 1, limit: 20 })
+  await settle(driver)
+
+  driver.setLang('en')
+  await settle(driver)
+
+  const localized = requests.find((request) => requestParams(request).get('lang') === 'en')
+  assert.ok(localized, `expected a refetch with lang=en, got ${requests.map((request) => request.url)}`)
+  assert.equal(requestParams(localized).get('page'), '1')
+
+  localized.respond({
+    items: [makeItem({ slug: 'en-1', title: 'English news' })],
+    page: 1,
+    limit: 20,
+  })
+  await settle(driver)
+  assert.deepEqual(
+    stateOf(driver).articles.map((article) => article.id),
+    ['en-1'],
   )
 })
 

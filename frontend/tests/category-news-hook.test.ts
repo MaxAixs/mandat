@@ -4,6 +4,7 @@ import Module from 'node:module'
 import path from 'node:path'
 
 import type { PublicNews } from '../src/api/news'
+import type { Lang } from '../src/i18n/langs'
 import type { Article, Category } from '../src/types'
 
 // src/hooks/use-category-news.ts imports '@/api' and '@/api/news'; Node needs
@@ -98,6 +99,7 @@ class HookDriver {
   private pendingEffects: number[] = []
   private dirty = false
   private category: Category
+  private lang: Lang = 'uk'
   result: unknown
 
   constructor(
@@ -105,6 +107,16 @@ class HookDriver {
     category: Category,
   ) {
     this.category = category
+  }
+
+  /** Simulates a different LanguageLayout value without a DOM renderer. */
+  setLang(lang: Lang): void {
+    this.lang = lang
+    this.dirty = true
+  }
+
+  useContext(): Lang {
+    return this.lang
   }
 
   get needsRender(): boolean {
@@ -289,6 +301,7 @@ const hookRuntime = {
     requireDriver().useEffect(effect, deps),
   useLayoutEffect: (effect: () => void | (() => void), deps?: readonly unknown[]): void =>
     requireDriver().useEffect(effect, deps),
+  useContext: () => requireDriver().useContext(),
 }
 
 // The compiled tests live outside the repository, where Node cannot resolve
@@ -357,7 +370,7 @@ after(() => {
   moduleLoader._load = originalLoad
 })
 
-const PUBLIC_NEWS_URL = 'http://localhost:8080/api/news'
+const PUBLIC_NEWS_URL = '/api/news'
 const originalFetch = globalThis.fetch
 
 interface PendingRequest {
@@ -439,7 +452,7 @@ async function mount(category: Category): Promise<HookDriver> {
 }
 
 function requestParams(request: PendingRequest): URLSearchParams {
-  return new URL(request.url).searchParams
+  return new URL(request.url, 'http://localhost').searchParams
 }
 
 function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
@@ -657,6 +670,32 @@ test('useCategoryNews resets to the first page when the category changes', async
   )
   assert.ok(firstPageRequest, 'expected the category change to reset the page to 1')
   assert.equal(stateOf(driver).page, 1)
+})
+
+test('useCategoryNews requests lang only for translations and refetches on a language change', async () => {
+  const requests = installDeferredFetch()
+  const driver = await mount('Спорт')
+
+  assert.equal(requests.length, 1)
+  assert.equal(
+    requestParams(requests[0]).has('lang'),
+    false,
+    'uk is the API default and must not be sent',
+  )
+  requests[0].respond({ items: [], page: 1, limit: 20 })
+  await settle(driver)
+
+  driver.setLang('ru')
+  await settle(driver)
+
+  const localized = requests.find((request) => requestParams(request).get('lang') === 'ru')
+  assert.ok(localized, `expected a refetch with lang=ru, got ${requests.map((request) => request.url)}`)
+  assert.equal(requestParams(localized).get('category'), 'Спорт')
+  assert.equal(requestParams(localized).get('page'), '1')
+
+  localized.respond({ items: [makeItem({ slug: 'ru-1', title: 'Новина RU' })], page: 1, limit: 20 })
+  await settle(driver)
+  assert.deepEqual(stateOf(driver).articles.map((article) => article.id), ['ru-1'])
 })
 
 test('useCategoryNews never moves before the first page', async () => {

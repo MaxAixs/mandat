@@ -1,0 +1,66 @@
+import type { Category } from '@/types'
+
+/** Interface strings of the public site; every language provides every key. */
+export interface Dictionary {
+  nav: {
+    home: string
+    rubricsLabel: string
+    /** Full and short header labels keyed by the route path. */
+    links: Record<string, { label: string; shortLabel?: string }>
+  }
+  categories: Record<Category, string>
+  footer: {
+    aboutTitle: string
+    sectionsTitle: string
+    rules: string
+    editorialPolicy: string
+    advertising: string
+    about: string
+    contacts: string
+    copyright: (year: number) => string
+  }
+  languageSwitcher: string
+  search: {
+    label: string
+    placeholder: string
+    title: string
+    searching: string
+    nothingFound: string
+    failed: string
+  }
+  news: {
+    mainNews: string
+    latestNews: string
+    allNews: string
+    allNewsLink: string
+    important: string
+    filterLabel: string
+    loading: string
+    empty: string
+    retry: string
+    previous: string
+    next: string
+    page: (page: number) => string
+    readArticle: (title: string) => string
+  }
+  article: {
+    source: string
+    loading: string
+    notFound: string
+    openPhoto: string
+    close: string
+    video: (title: string) => string
+  }
+  home: {
+    heroTitleStart: string
+    heroTitleEnd: string
+    heroTitleAccent: string
+    heroDescription: string
+    currencies: string
+    fuel: string
+    currencyNames: Record<'EUR' | 'USD' | 'GBP' | 'PLN', string>
+    fuelNames: Record<'A95' | 'A92' | 'A98' | 'DIESEL' | 'LPG', string>
+    perLitre: string
+    hryvnias: string
+  }
+}

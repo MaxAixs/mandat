@@ -2,12 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { formatViews, getPublicNewsArticle } from '@/api'
 import { getNewsErrorMessage, recordPublicNewsView } from '@/api/news'
+import { useLang, useT } from '@/i18n/hooks'
 import type { ArticleDetail } from '@/types'
 
+// usePublicArticle loads one article in the page language and records a view.
 export default function usePublicArticle(slug: string | undefined) {
+  const lang = useLang()
+  const notFound = useT().article.notFound
   const [article, setArticle] = useState<ArticleDetail | null>(null)
   const [loading, setLoading] = useState(Boolean(slug))
-  const [error, setError] = useState<string | null>(slug ? null : 'Новину не знайдено.')
+  const [error, setError] = useState<string | null>(slug ? null : notFound)
   const requestId = useRef(0)
 
   const loadArticle = useCallback(async () => {
@@ -16,7 +20,7 @@ export default function usePublicArticle(slug: string | undefined) {
     if (!slug) {
       setArticle(null)
       setLoading(false)
-      setError('Новину не знайдено.')
+      setError(notFound)
       return
     }
 
@@ -25,7 +29,7 @@ export default function usePublicArticle(slug: string | undefined) {
     setError(null)
 
     try {
-      const result = await getPublicNewsArticle(slug)
+      const result = await getPublicNewsArticle(slug, lang)
       if (currentRequest === requestId.current) {
         setArticle(result)
 
@@ -49,7 +53,7 @@ export default function usePublicArticle(slug: string | undefined) {
     } finally {
       if (currentRequest === requestId.current) setLoading(false)
     }
-  }, [slug])
+  }, [slug, lang, notFound])
 
   useEffect(() => {
     void loadArticle()

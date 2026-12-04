@@ -6,6 +6,7 @@ import { useParams } from 'react-router'
 import ArticleImage from '@/components/ArticleImage'
 import ArticleVideo from '@/components/ArticleVideo'
 import usePublicArticle from '@/hooks/use-public-article'
+import { useLang, useT } from '@/i18n/hooks'
 import { placeMedia } from '@/lib/media-placement'
 import Footer from '@/sections/Footer'
 import Header from '@/sections/Header'
@@ -16,6 +17,10 @@ const textClassName = 'whitespace-pre-line text-[17px] leading-8 text-mandat-tex
 export function ArticleContent({ article }: { article: ArticleDetail }) {
   const images = article.images ?? []
   const segments = placeMedia(article.text, { hasVideo: Boolean(article.video), imageCount: images.length })
+  const t = useT()
+  // An article not yet translated into the page language keeps its own lang attribute.
+  const pageLang = useLang()
+  const textLang = article.lang && article.lang !== pageLang ? article.lang : undefined
 
   return (
     <article className="w-full pb-8 md:pb-12">
@@ -46,14 +51,14 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
           )}
         </div>
 
-        <h1 className="mt-6 text-left text-[30px] font-bold leading-tight tracking-[0.01em] md:mt-8 md:text-[40px]">
+        <h1 lang={textLang} className="mt-6 text-left text-[30px] font-bold leading-tight tracking-[0.01em] md:mt-8 md:text-[40px]">
           {article.title}
         </h1>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-mandat-line pb-2 text-[13px] uppercase tracking-wider text-mandat-muted">
           {article.source && (
             <span>
-              Джерело:{' '}
+              {t.article.source}{' '}
               {article.sourceUrl ? (
                 <a
                   href={article.sourceUrl}
@@ -82,7 +87,7 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
           </div>
         </div>
         {article.video || images.length > 0 ? (
-          <div className="mt-8 space-y-8">
+          <div lang={textLang} className="mt-8 space-y-8">
             {segments.map((segment, position) => {
               switch (segment.type) {
                 case 'text':
@@ -101,7 +106,7 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
             })}
           </div>
         ) : (
-          <div className={`mt-8 ${textClassName}`}>{article.text}</div>
+          <div lang={textLang} className={`mt-8 ${textClassName}`}>{article.text}</div>
         )}
       </div>
     </article>
@@ -111,6 +116,7 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
 export default function Article() {
   const { slug } = useParams<{ slug: string }>()
   const { article, loading, error, retry } = usePublicArticle(slug)
+  const t = useT()
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
@@ -123,7 +129,7 @@ export default function Article() {
         {loading ? (
           <div role="status" aria-live="polite" className="flex min-h-[50vh] items-center justify-center gap-3 px-6 text-mandat-muted">
             <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
-            <span>Завантаження новини…</span>
+            <span>{t.article.loading}</span>
           </div>
         ) : error ? (
           <div className="mx-auto flex min-h-[50vh] max-w-[900px] flex-col items-center justify-center gap-5 px-6 text-center">
@@ -135,7 +141,7 @@ export default function Article() {
               className="inline-flex items-center gap-2 border border-mandat-line px-4 py-2 text-mandat-text transition-colors hover:border-mandat-red-bright disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RefreshCw className="size-4" aria-hidden="true" />
-              Спробувати ще раз
+              {t.news.retry}
             </button>
           </div>
         ) : article ? (

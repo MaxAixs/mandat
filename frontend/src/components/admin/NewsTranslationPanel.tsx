@@ -1,0 +1,156 @@
+import { useEffect, useState } from 'react'
+import { LoaderCircle, RefreshCw } from 'lucide-react'
+
+import { getAdminNews, getNewsErrorMessage, retranslateNews, saveNewsTranslation } from '@/api/news'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import type { Lang } from '@/i18n/langs'
+import type { AdminNews, NewsTranslation, TranslationFormValues } from '@/types'
+
+// A pending translation is re-read this often until the worker finishes it.
+const POLL_INTERVAL_MS = 5000
+
+const inputClassName =
+  'h-11 rounded-none border-mandat-line bg-mandat-bg text-mandat-text placeholder:text-mandat-muted focus-visible:ring-mandat-red-bright/30'
+const labelClassName = 'text-xs font-medium tracking-wide text-mandat-muted'
+
+interface NewsTranslationPanelProps {
+  article: AdminNews
+  lang: Lang
+  /** Receives the article returned by a save, a retranslate or a status poll. */
+  onArticleChange: (article: AdminNews) => void
+}
+
+/**
+ * NewsTranslationPanel edits one translation of a saved article: its status, the title,
+ * description and text fields, «Зберегти переклад» and «Перекласти знову». While the
+ * translation is pending it re-fetches the article every 5 seconds.
+ */
+export default function NewsTranslationPanel({ article, lang, onArticleChange }: NewsTranslationPanelProps) {
+  const translation = article.translations?.[lang]
+  const [values, setValues] = useState<TranslationFormValues>(() => formValues(translation))
+  // The fields follow the stored translation until the editor changes them.
+  const [source, setSource] = useState(translation)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const pending = translation?.status === 'pending'
+  const slug = article.slug
+
+  if (source !== translation) {
+    setSource(translation)
+    setValues(formValues(translation))
+  }
+
+  useEffect(() => {
+    if (!pending) return
+
+    const timer = setInterval(() => {
+      getAdminNews(slug).then(onArticleChange, () => undefined)
+    }, POLL_INTERVAL_MS)
+
+    return () => clearInterval(timer)
+  }, [pending, slug, onArticleChange])
+
+  const run = (action: () => Promise<AdminNews>) => {
+    setBusy(true)
+    setError(null)
+    action().then(
+      (updated) => {
+        setBusy(false)
+        onArticleChange(updated)
+      },
+      (actionError: unknown) => {
+        setBusy(false)
+        setError(getNewsErrorMessage(actionError))
+      },
+    )
+  }
+
+  const save = () => {
+    if (values.title.trim() === '') {
+      setError('Введіть заголовок перекладу.')
+      return
+    }
+    run(() => saveNewsTranslation(slug, lang, values))
+  }
+
+  const fieldId = (name: string) => `translation-${lang}-${name}`
+
+  return (
+    <div className="grid gap-5">
+      <p role="status" className="text-sm text-mandat-muted">
+        {statusText(translation)}
+      </p>
+
+      <div className="space-y-2">
+        <label htmlFor={fieldId('title')} className={labelClassName}>ЗАГОЛОВОК</label>
+        <Input
+          id={fieldId('title')}
+          value={values.title}
+          onChange={(event) => setValues((current) => ({ ...current, title: event.target.value }))}
+          className={inputClassName}
+        />
+      </div>
+
+      <div className="space-y-2">
+        <label htmlFor={fieldId('description')} className={labelClassName}>ОПИС</label>
+        <Textarea
+          id={fieldId('description')}
+          value={values.description}
+          onChange={(event) => setValues((current) => ({ ...current, description: event.target.value }))}
+          className="min-h-20 rounded-none border-mandat-line bg-mandat-bg text-mandat-text"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <label htmlFor={fieldId('text')} className={labelClassName}>ТЕКСТ</label>
+        <Textarea
+          id={fieldId('text')}
+          value={values.text}
+          onChange={(event) => setValues((current) => ({ ...current, text: event.target.value }))}
+          className="min-h-64 rounded-none border-mandat-line bg-mandat-bg text-mandat-text"
+        />
+      </div>
+
+      {error && <p role="alert" className="text-sm text-mandat-red-bright">{error}</p>}
+
+      <div className="flex flex-wrap justify-end gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => run(() => retranslateNews(slug, lang))}
+          className="rounded-none border-mandat-line bg-mandat-bg text-mandat-text hover:bg-mandat-surface-2"
+        >
+          <RefreshCw className="size-4" aria-hidden="true" />
+          Перекласти знову
+        </Button>
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={save}
+          className="rounded-none bg-mandat-red px-6 text-white hover:bg-mandat-red-bright"
+        >
+          {busy && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
+          Зберегти переклад
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function formValues(translation: NewsTranslation | undefined): TranslationFormValues {
+  return {
+    title: translation?.title ?? '',
+    description: translation?.description ?? '',
+    text: translation?.text ?? '',
+  }
+}
+
+function statusText(translation: NewsTranslation | undefined): string {
+  if (!translation || translation.status === 'pending') return 'Перекладається…'
+  if (translation.status === 'failed') return `Помилка: ${translation.error || 'невідома'}`
+
+  return translation.manual ? 'Відредаговано вручну' : 'Готово'
+}

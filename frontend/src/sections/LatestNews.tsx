@@ -1,9 +1,13 @@
 import { Link } from 'react-router'
 
+import { useLang, useLocalizedPath, useT } from '@/i18n/hooks'
 import { cn } from '@/lib/utils'
 import type { LatestNewsItem } from '@/types'
 
 export default function LatestNews({ items }: { items: LatestNewsItem[] }) {
+  const t = useT()
+  const localize = useLocalizedPath()
+  const pageLang = useLang()
   if (items.length === 0) return null
 
   return (
@@ -12,13 +16,13 @@ export default function LatestNews({ items }: { items: LatestNewsItem[] }) {
         <div className="flex items-baseline justify-between mb-6">
           <h2 className="text-[20px] sm:text-[30px] tracking-[1px] font-semibold">
             <span className="inline-block w-2 h-[1cap] bg-mandat-red-bright mr-3.5 align-baseline" />
-            Останні новини
+            {t.news.latestNews}
           </h2>
           <Link
-            to="/news"
+            to={localize('/news')}
             className="font-display shrink-0 whitespace-nowrap text-[11px] sm:text-[14px] tracking-[0.5px] sm:tracking-[2px] uppercase text-mandat-muted hover:text-mandat-red-bright transition-colors no-underline"
           >
-            Всі новини →
+            {t.news.allNewsLink}
           </Link>
         </div>
 
@@ -26,17 +30,17 @@ export default function LatestNews({ items }: { items: LatestNewsItem[] }) {
           {items.map((item) => (
             <Link
               key={item.id}
-              to={`/news/${encodeURIComponent(item.id)}`}
+              to={localize(`/news/${encodeURIComponent(item.id)}`)}
               className="group block px-6 py-4 no-underline transition-colors hover:bg-mandat-surface-2"
             >
               <div className="text-[12px] tracking-[1px] text-mandat-muted uppercase">
                 <span>{item.time}</span>
-                {item.source && <span> — {item.source}</span>}
+                {item.source && <span> — {t.categories[item.source as keyof typeof t.categories] ?? item.source}</span>}
               </div>
               <div className="mt-1.5 text-[15px] font-semibold leading-snug text-mandat-text group-hover:text-mandat-red-bright transition-colors">
                 {item.important && (
                   <span className="inline-block align-middle mr-2 px-2 py-0.5 rounded-full bg-mandat-red-bright text-mandat-text text-[10px] font-display uppercase tracking-[1px]">
-                    Важливо
+                    {t.news.important}
                   </span>
                 )}
                 {item.badge && (
@@ -50,7 +54,7 @@ export default function LatestNews({ items }: { items: LatestNewsItem[] }) {
                     {item.badge}
                   </span>
                 )}
-                {item.title}
+                <span lang={item.lang && item.lang !== pageLang ? item.lang : undefined}>{item.title}</span>
               </div>
             </Link>
           ))}

@@ -36,6 +36,7 @@ import {
 import AdFormatsPanel from '@/components/admin/AdFormatsPanel'
 import ContactsPanel from '@/components/admin/ContactsPanel'
 import NewsEditorDialog from '@/components/admin/NewsEditorDialog'
+import TranslationBadges from '@/components/admin/TranslationBadges'
 import { CATEGORIES } from '@/constants'
 import { ADVERTISING_ADMIN_SECTION } from '@/constants/advertising'
 import { CONTACTS_ADMIN_SECTION } from '@/constants/contacts'
@@ -168,6 +169,10 @@ export default function Admin() {
   const [saving, setSaving] = useState(false)
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [deletingArticle, setDeletingArticle] = useState<AdminNews | null>(null)
+  // A translation saved or polled in the editor refreshes its row in the list.
+  const replaceArticle = useCallback((next: AdminNews) => {
+    setArticles((current) => current.map((item) => (item.id === next.id ? next : item)))
+  }, [])
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const requestId = useRef(0)
@@ -471,6 +476,7 @@ export default function Admin() {
                               <div className="min-w-0">
                                 <div className="line-clamp-1 font-medium text-mandat-text">{article.title}</div>
                                 <div className="mt-1 truncate font-mono text-[11px] text-mandat-muted">/{article.slug}</div>
+                                <TranslationBadges translations={article.translations} />
                               </div>
                               {article.main_event && (
                                 <MainEventBadge category={article.category} />
@@ -616,6 +622,7 @@ export default function Admin() {
           error={mutationError}
           onClose={() => setEditorOpen(false)}
           onSave={saveArticle}
+          onArticleChange={replaceArticle}
         />
       )}
 

@@ -9,6 +9,8 @@ import type { ReactElement, ReactNode } from 'react'
 
 import NewsCard from '../src/components/NewsCard'
 import type { PublicNews } from '../src/api/news'
+import { DICTIONARIES } from '../src/i18n/dictionaries'
+import type { Lang } from '../src/i18n/langs'
 import type { Article } from '../src/types'
 
 // Compiled src modules import through the '@/...' alias; Node needs it resolved
@@ -90,6 +92,7 @@ class Driver {
   dirty = true
   result: ReactElement | null = null
   params: URLSearchParams
+  lang: Lang = 'uk'
   replaceCalls: Array<{ params: URLSearchParams; replace: boolean | undefined }> = []
 
   constructor(
@@ -101,6 +104,16 @@ class Driver {
 
   get hasPendingEffects(): boolean {
     return this.pendingEffects.length > 0
+  }
+
+  /** Simulates a different LanguageLayout value without a DOM renderer. */
+  setLang(lang: Lang): void {
+    this.lang = lang
+    this.dirty = true
+  }
+
+  useContext(): Lang {
+    return this.lang
   }
 
   render(): void {
@@ -202,6 +215,7 @@ moduleLoader._load = function loadIntercepted(request, parent, isMain) {
       requireDriver().useState(initial)
     runtime.useEffect = (effect: () => void | (() => void), deps?: readonly unknown[]) =>
       requireDriver().useEffect(effect, deps)
+    runtime.useContext = () => requireDriver().useContext()
   } else {
     runtime.useSearchParams = () => requireDriver().useSearchParams()
   }
@@ -540,6 +554,34 @@ test('A failed search shows Не вдалося виконати пошук', as
   assert.ok(
     resultsText(driver).includes('Не вдалося виконати пошук'),
     `expected the failure text, got: ${resultsText(driver)}`,
+  )
+})
+
+test('Search sends lang for a translated page and uses its dictionary messages', async () => {
+  installFetch()
+  assert.notEqual(
+    DICTIONARIES.ru.search.nothingFound,
+    DICTIONARIES.uk.search.nothingFound,
+    'the Russian dictionary must be a real translation',
+  )
+  const driver = await mount('Київ')
+
+  driver.setLang('ru')
+  await settle(driver)
+  await waitFor(() => requests.length >= 2, 'the search request after the language change')
+
+  const localized = requests.find((request) => request.url.includes('lang=ru'))
+  assert.ok(
+    localized,
+    `expected a lang=ru search request, got ${requests.map((request) => request.url)}`,
+  )
+  assert.ok(localized.url.includes('/api/news/search?q='), localized.url)
+
+  localized.respond(listResponse([]))
+  await settle(driver)
+  assert.ok(
+    resultsText(driver).includes(DICTIONARIES.ru.search.nothingFound),
+    `expected the Russian empty-state message, got: ${resultsText(driver)}`,
   )
 })
 

@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-site-chrome-tests"
+  },
+  "include": ["../site-chrome.test.tsx", "assets.d.ts"]
+}

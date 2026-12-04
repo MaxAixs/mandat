@@ -1,6 +1,7 @@
 // TODO: restore `import { Eye } from 'lucide-react'` when view counts are shown again.
 import { Link } from 'react-router'
 
+import { useLang, useLocalizedPath, useT } from '@/i18n/hooks'
 import type { Article } from '@/types'
 
 export default function NewsCard({
@@ -13,11 +14,16 @@ export default function NewsCard({
   showCategory?: boolean
 }) {
   const prominent = large ?? false
+  const t = useT()
+  const localize = useLocalizedPath()
+  // Texts not yet translated into the page language keep their own lang attribute.
+  const pageLang = useLang()
+  const textLang = article.lang && article.lang !== pageLang ? article.lang : undefined
 
   return (
     <Link
-      to={`/news/${encodeURIComponent(article.id)}`}
-      aria-label={`Читати новину: ${article.title}`}
+      to={localize(`/news/${encodeURIComponent(article.id)}`)}
+      aria-label={t.news.readArticle(article.title)}
       className={`flex no-underline text-mandat-text focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mandat-red-bright ${
         prominent ? 'lg:col-span-2 lg:row-span-2' : ''
       }`}
@@ -56,15 +62,15 @@ export default function NewsCard({
           )}
           {showCategory && (
             <span className="absolute top-3.5 left-3.5 z-10 font-display text-[11px] tracking-[2px] uppercase px-3 py-1 bg-mandat-red text-mandat-text">
-              {article.category}
+              {t.categories[article.category] ?? article.category}
             </span>
           )}
         </div>
         <div className={prominent ? 'p-5 pb-4 flex flex-col' : 'p-5 pb-4 flex flex-col flex-1'}>
-          <h3 className={`font-semibold leading-[1.15] tracking-[0.01em] ${prominent ? 'text-[24px]' : 'text-[17px]'}`}>
+          <h3 lang={textLang} className={`font-semibold leading-[1.15] tracking-[0.01em] ${prominent ? 'text-[24px]' : 'text-[17px]'}`}>
             {article.title}
           </h3>
-          <p className={`text-mandat-muted mt-2.5 ${prominent ? 'text-[15px]' : 'text-[14px]'}`}>{article.excerpt}</p>
+          <p lang={textLang} className={`text-mandat-muted mt-2.5 ${prominent ? 'text-[15px]' : 'text-[14px]'}`}>{article.excerpt}</p>
           <div className="mt-6 flex gap-4 border-t border-mandat-line pt-3.5 text-[12.5px] uppercase tracking-wider text-mandat-muted">
             {/* TODO: uncomment to show view counts again when the time comes.
             <span className="inline-flex items-center gap-1.5 text-mandat-red-bright">

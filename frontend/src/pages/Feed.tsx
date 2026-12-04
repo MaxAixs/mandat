@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { CATEGORIES } from '@/constants'
 import useCategoryNews from '@/hooks/use-category-news'
+import { useLang, useLocalizedPath, useT } from '@/i18n/hooks'
 import { cn } from '@/lib/utils'
 import Footer from '@/sections/Footer'
 import Header from '@/sections/Header'
@@ -12,12 +13,9 @@ import type { Category } from '@/types'
 
 type FeedFilter = Category | null
 
-// Rubric filter buttons: every news rubric. Single source is CATEGORIES,
+// Rubric filter buttons: «all news» and every rubric of CATEGORIES,
 // so the next rubric appears here automatically.
-const FILTERS: { label: string; value: FeedFilter }[] = [
-  { label: 'Всі новини', value: null },
-  ...CATEGORIES.map((c) => ({ label: c, value: c })),
-]
+const FILTERS: FeedFilter[] = [null, ...CATEGORIES]
 
 export default function Feed() {
   const [filter, setFilter] = useState<FeedFilter>(null)
@@ -31,6 +29,10 @@ export default function Feed() {
     nextPage,
     previousPage,
   } = useCategoryNews(filter)
+  const t = useT()
+  const localize = useLocalizedPath()
+  const pageLang = useLang()
+  const filterLabel = (value: FeedFilter) => (value ? t.categories[value] : t.news.allNews)
 
   return (
     <div className="min-h-screen bg-mandat-bg text-mandat-text">
@@ -39,25 +41,25 @@ export default function Feed() {
         <div className="mb-10">
           <h1 className="text-[30px] font-bold tracking-[1px] md:text-[42px]">
             <span className="inline-block w-2 h-[1cap] bg-mandat-red-bright mr-3.5 align-baseline" />
-            {filter ?? 'Всі новини'}
+            {filterLabel(filter)}
           </h1>
         </div>
 
-        <div className="mb-10 flex flex-wrap gap-2.5" role="group" aria-label="Фільтр новин">
+        <div className="mb-10 flex flex-wrap gap-2.5" role="group" aria-label={t.news.filterLabel}>
           {FILTERS.map((option) => (
             <button
-              key={option.label}
+              key={option ?? 'all'}
               type="button"
-              aria-pressed={filter === option.value}
-              onClick={() => setFilter(option.value)}
+              aria-pressed={filter === option}
+              onClick={() => setFilter(option)}
               className={cn(
                 'border px-4 py-2 font-display text-[13px] uppercase tracking-[1px] transition-colors',
-                filter === option.value
+                filter === option
                   ? 'border-mandat-red-bright text-mandat-text'
                   : 'border-mandat-line text-mandat-muted hover:border-mandat-red-bright hover:text-mandat-text',
               )}
             >
-              {option.label}
+              {filterLabel(option)}
             </button>
           ))}
         </div>
@@ -65,7 +67,7 @@ export default function Feed() {
         {loading ? (
           <div role="status" aria-live="polite" className="flex min-h-40 items-center justify-center gap-3 border border-mandat-line bg-mandat-surface text-mandat-muted">
             <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
-            <span>Завантаження новин…</span>
+            <span>{t.news.loading}</span>
           </div>
         ) : error ? (
           <div className="flex min-h-40 flex-col items-center justify-center gap-4 border border-mandat-line bg-mandat-surface px-6 text-center">
@@ -76,26 +78,29 @@ export default function Feed() {
               className="rounded-none border-mandat-line bg-mandat-bg text-mandat-text hover:bg-mandat-surface-2"
             >
               <RefreshCw className="size-4" aria-hidden="true" />
-              Спробувати ще раз
+              {t.news.retry}
             </Button>
           </div>
         ) : articles.length === 0 ? (
           <div className="flex min-h-40 items-center justify-center border border-mandat-line bg-mandat-surface px-6 text-center text-mandat-muted">
-            Опублікованих новин поки немає.
+            {t.news.empty}
           </div>
         ) : (
           <div className="bg-mandat-surface border border-mandat-line divide-y divide-mandat-line">
             {articles.map((article) => (
               <Link
                 key={article.id}
-                to={`/news/${encodeURIComponent(article.id)}`}
+                to={localize(`/news/${encodeURIComponent(article.id)}`)}
                 className="group block px-6 py-4 no-underline transition-colors hover:bg-mandat-surface-2"
               >
                 <div className="text-[12px] tracking-[1px] text-mandat-muted uppercase">
                   <span>{article.publishedAt}</span>
-                  <span> — {article.category}</span>
+                  <span> — {t.categories[article.category]}</span>
                 </div>
-                <div className="mt-1.5 text-[15px] font-semibold leading-snug text-mandat-text group-hover:text-mandat-red-bright transition-colors">
+                <div
+                  lang={article.lang && article.lang !== pageLang ? article.lang : undefined}
+                  className="mt-1.5 text-[15px] font-semibold leading-snug text-mandat-text group-hover:text-mandat-red-bright transition-colors"
+                >
                   {article.title}
                 </div>
               </Link>
@@ -112,9 +117,9 @@ export default function Feed() {
             className="rounded-none border-mandat-line bg-mandat-bg text-mandat-muted hover:bg-mandat-surface-2 hover:text-mandat-text"
           >
             <ChevronLeft className="size-4" />
-            Назад
+            {t.news.previous}
           </Button>
-          <span>Сторінка {page}</span>
+          <span>{t.news.page(page)}</span>
           <Button
             variant="outline"
             size="sm"
@@ -122,7 +127,7 @@ export default function Feed() {
             onClick={nextPage}
             className="rounded-none border-mandat-line bg-mandat-bg text-mandat-muted hover:bg-mandat-surface-2 hover:text-mandat-text"
           >
-            Далі
+            {t.news.next}
             <ChevronRight className="size-4" />
           </Button>
         </div>

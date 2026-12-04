@@ -4,13 +4,7 @@ import { useSearchParams } from 'react-router'
 
 import { searchNews } from '@/api'
 import NewsCard from '@/components/NewsCard'
-import {
-  SEARCH_FAILED,
-  SEARCH_LABEL,
-  SEARCH_NOTHING_FOUND,
-  SEARCH_PLACEHOLDER,
-  SEARCH_TITLE,
-} from '@/constants/search'
+import { useLang, useT } from '@/i18n/hooks'
 import Footer from '@/sections/Footer'
 import Header from '@/sections/Header'
 import type { Article } from '@/types'
@@ -19,9 +13,9 @@ const DEBOUNCE_MS = 250
 // Mirrors the backend cap on a search query.
 const MAX_QUERY_LENGTH = 20
 
-// The results belong to the query they were loaded for, so a stale answer is never shown.
+// The results belong to the query and language they were loaded for, so a stale answer is never shown.
 interface SearchState {
-  query: string
+  key: string
   articles: Article[]
   failed: boolean
 }
@@ -30,22 +24,28 @@ export default function Search() {
   const [searchParams, setSearchParams] = useSearchParams()
   const value = searchParams.get('q') ?? ''
   const query = value.trim()
+  const lang = useLang()
+  const t = useT()
+  const key = `${lang}|${query}`
   const [result, setResult] = useState<SearchState | null>(null)
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
-    document.title = SEARCH_TITLE
   }, [])
+
+  useEffect(() => {
+    document.title = t.search.title
+  }, [t])
 
   useEffect(() => {
     if (query === '') return
 
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      searchNews(query, { signal: controller.signal }).then(
-        (articles) => setResult({ query, articles, failed: false }),
+      searchNews(query, { signal: controller.signal, lang }).then(
+        (articles) => setResult({ key, articles, failed: false }),
         () => {
-          if (!controller.signal.aborted) setResult({ query, articles: [], failed: true })
+          if (!controller.signal.aborted) setResult({ key, articles: [], failed: true })
         },
       )
     }, DEBOUNCE_MS)
@@ -54,9 +54,9 @@ export default function Search() {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [query])
+  }, [query, lang, key])
 
-  const current = query !== '' && result?.query === query ? result : null
+  const current = query !== '' && result?.key === key ? result : null
   const loading = query !== '' && current === null
 
   return (
@@ -66,8 +66,8 @@ export default function Search() {
         <div className="mx-auto max-w-[680px]">
           <input
             type="search"
-            aria-label={SEARCH_LABEL}
-            placeholder={SEARCH_PLACEHOLDER}
+            aria-label={t.search.label}
+            placeholder={t.search.placeholder}
             maxLength={MAX_QUERY_LENGTH}
             autoFocus
             value={value}
@@ -82,12 +82,12 @@ export default function Search() {
         <div className="mt-10 md:mt-14" aria-live="polite">
           {loading ? (
             <div role="status" className="flex justify-center text-mandat-muted">
-              <LoaderCircle className="size-6 animate-spin" aria-label="Пошук…" />
+              <LoaderCircle className="size-6 animate-spin" aria-label={t.search.searching} />
             </div>
           ) : current?.failed ? (
-            <p role="alert" className="text-center text-mandat-muted">{SEARCH_FAILED}</p>
+            <p role="alert" className="text-center text-mandat-muted">{t.search.failed}</p>
           ) : current && current.articles.length === 0 ? (
-            <p className="text-center text-mandat-muted">{SEARCH_NOTHING_FOUND}</p>
+            <p className="text-center text-mandat-muted">{t.search.nothingFound}</p>
           ) : current ? (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {current.articles.map((article) => (

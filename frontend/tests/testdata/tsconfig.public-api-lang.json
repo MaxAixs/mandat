@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "outDir": "/tmp/opencode/mandat-public-api-lang-tests"
+  },
+  "include": ["../public-api-lang.test.ts"]
+}

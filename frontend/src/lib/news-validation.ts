@@ -1,5 +1,6 @@
 // Relative imports keep this module loadable by the node:test suites without the alias.
 import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, IMAGE_TYPES, VIDEO_TYPES } from '../api/news'
+import { isLang } from '../i18n/langs'
 import type { NewsFormValues } from '@/types'
 
 export type NewsValidationErrors = Partial<Record<keyof NewsFormValues, string>>
@@ -16,8 +17,8 @@ export function validateNewsPayload(values: NewsFormValues): NewsValidationError
   if (values.status === 'published' && !values.text.trim()) {
     errors.text = 'Додайте текст перед публікацією.'
   }
-  if ([...values.language].length > 10) {
-    errors.language = 'Код мови не може бути довшим за 10 символів.'
+  if (!isLang(values.language)) {
+    errors.language = 'Оберіть мову оригіналу.'
   }
   if (values.image_url && !isHttpUrl(values.image_url)) {
     errors.image_url = 'Введіть коректне посилання, яке починається з http:// або https://.'

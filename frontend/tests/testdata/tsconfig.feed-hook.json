@@ -1,10 +1,8 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
+    "jsx": "react-jsx",
     "outDir": "/tmp/opencode/mandat-feed-hook-tests"
   },
-  "include": [
-    "../feed-hook.test.ts",
-    "../../src/**/*.ts"
-  ]
+  "include": ["../feed-hook.test.ts", "../../src/**/*.ts", "assets.d.ts", "lucide-react.d.ts"]
 }

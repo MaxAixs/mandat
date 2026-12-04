@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 
+import { useT } from '@/i18n/hooks'
+
 interface ArticleImageProps {
   src: string
   alt: string
@@ -9,6 +11,7 @@ interface ArticleImageProps {
 // ArticleImage shows an article image inline; a click opens it full screen.
 export default function ArticleImage({ src, alt }: ArticleImageProps) {
   const [open, setOpen] = useState(false)
+  const t = useT()
 
   useEffect(() => {
     if (!open) return
@@ -31,7 +34,7 @@ export default function ArticleImage({ src, alt }: ArticleImageProps) {
     <>
       <button
         type="button"
-        aria-label="Відкрити фото"
+        aria-label={t.article.openPhoto}
         onClick={() => setOpen(true)}
         className="block w-full cursor-zoom-in border border-mandat-line bg-mandat-surface-2"
       >
@@ -49,7 +52,7 @@ export default function ArticleImage({ src, alt }: ArticleImageProps) {
           <img src={src} alt={alt} className="max-h-full max-w-full object-contain" />
           <button
             type="button"
-            aria-label="Закрити"
+            aria-label={t.article.close}
             autoFocus
             onClick={() => setOpen(false)}
             className="absolute right-4 top-4 p-2 text-white/80 transition-colors hover:text-white"

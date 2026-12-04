@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router'
 import type { ComponentType } from 'react'
 
 import { AuthContext } from '../src/context/auth-context'
-import type { AdminNews } from '../src/types'
+import type { AdminNews, NewsTranslation, TranslationStatus } from '../src/types'
 
 interface ModuleInternals {
   _resolveFilename: (
@@ -202,5 +202,75 @@ test('Admin keeps the main-event badge visible for a draft article', async () =>
   assert.ok(
     visibleText(cell).includes('Подія дня'),
     `expected the badge to follow main_event regardless of status in:\n${cell}`,
+  )
+})
+
+function translation(
+  status: TranslationStatus,
+  overrides: Partial<NewsTranslation> = {},
+): NewsTranslation {
+  return {
+    title: 'Переклад',
+    description: 'Опис',
+    text: 'Текст',
+    status,
+    manual: false,
+    error: '',
+    updated_at: '2026-10-25T11:35:00Z',
+    ...overrides,
+  }
+}
+
+test('Admin shows a status badge for every translated language of a row', async () => {
+  const html = await renderAdmin([
+    makeArticle({
+      title: 'Новина з перекладами',
+      translations: {
+        ru: translation('done'),
+        en: translation('pending'),
+      },
+    }),
+  ])
+  const cell = titleCellFor(html, 'Новина з перекладами')
+
+  for (const label of ['РОС', 'ENG']) {
+    assert.ok(visibleText(cell).includes(label), `expected the ${label} badge in:\n${cell}`)
+  }
+  assert.ok(cell.includes('aria-label="РОС: Готово"'), `expected the Russian status badge in:\n${cell}`)
+  assert.ok(
+    cell.includes('aria-label="ENG: Перекладається…"'),
+    `expected the English pending badge in:\n${cell}`,
+  )
+})
+
+test('Admin badges distinguish failed, manual and single-language translations', async () => {
+  const html = await renderAdmin([
+    makeArticle({
+      title: 'Помилка перекладу',
+      translations: { ru: translation('failed', { error: 'Сервіс недоступний' }) },
+    }),
+    makeArticle({
+      title: 'Вручну виправлений',
+      translations: { en: translation('done', { manual: true }) },
+    }),
+    makeArticle({ title: 'Без перекладів' }),
+  ])
+
+  const failed = titleCellFor(html, 'Помилка перекладу')
+  const manual = titleCellFor(html, 'Вручну виправлений')
+  const none = titleCellFor(html, 'Без перекладів')
+
+  assert.ok(failed.includes('aria-label="РОС: Помилка"'), `expected the failure badge in:\n${failed}`)
+  assert.ok(
+    failed.includes('Сервіс недоступний'),
+    `expected the failure reason on the badge in:\n${failed}`,
+  )
+  assert.ok(
+    manual.includes('aria-label="ENG: Відредаговано вручну"'),
+    `expected the manual badge in:\n${manual}`,
+  )
+  assert.ok(
+    !visibleText(none).includes('РОС') && !visibleText(none).includes('ENG'),
+    `an article without translations needs no badges:\n${none}`,
   )
 })

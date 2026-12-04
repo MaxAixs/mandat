@@ -8,6 +8,7 @@ import useCategoryNews from '@/hooks/use-category-news'
 import Footer from '@/sections/Footer'
 import Header from '@/sections/Header'
 import LatestNews from '@/sections/LatestNews'
+import { useLang, useT } from '@/i18n/hooks'
 import type { Category, LatestNewsItem } from '@/types'
 
 // A rubric shows six cards: one prominent plus five regular ones.
@@ -25,14 +26,16 @@ export default function CategoryPage({ category }: { category: Category }) {
     nextPage,
     previousPage,
   } = useCategoryNews(category, CATEGORY_PAGE_LIMIT)
-  const [latest, setLatest] = useState<{ category: Category; items: LatestNewsItem[] } | null>(null)
+  const t = useT()
+  const lang = useLang()
+  const [latest, setLatest] = useState<{ category: Category; lang: string; items: LatestNewsItem[] } | null>(null)
 
   useEffect(() => {
     let cancelled = false
 
-    getCategoryLatestNews(category).then(
+    getCategoryLatestNews(category, lang).then(
       (items) => {
-        if (!cancelled) setLatest({ category, items })
+        if (!cancelled) setLatest({ category, lang, items })
       },
       () => {
         // The strip stays hidden when the feed is unavailable.
@@ -42,7 +45,7 @@ export default function CategoryPage({ category }: { category: Category }) {
     return () => {
       cancelled = true
     }
-  }, [category])
+  }, [category, lang])
 
   const main = articles.find((article) => article.mainEvent)
   const rest = main ? articles.filter((article) => article.id !== main.id) : articles
@@ -54,14 +57,14 @@ export default function CategoryPage({ category }: { category: Category }) {
         <div className="mb-6">
           <h1 className="text-[30px] font-bold tracking-[1px] md:text-[42px]">
             <span className="inline-block w-2 h-[1cap] bg-mandat-red-bright mr-3.5 align-baseline" />
-            {category}
+            {t.categories[category]}
           </h1>
         </div>
 
         {loading ? (
           <div role="status" aria-live="polite" className="flex min-h-40 items-center justify-center gap-3 border border-mandat-line bg-mandat-surface text-mandat-muted">
             <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
-            <span>Завантаження новин…</span>
+            <span>{t.news.loading}</span>
           </div>
         ) : error ? (
           <div className="flex min-h-40 flex-col items-center justify-center gap-4 border border-mandat-line bg-mandat-surface px-6 text-center">
@@ -72,12 +75,12 @@ export default function CategoryPage({ category }: { category: Category }) {
               className="rounded-none border-mandat-line bg-mandat-bg text-mandat-text hover:bg-mandat-surface-2"
             >
               <RefreshCw className="size-4" aria-hidden="true" />
-              Спробувати ще раз
+              {t.news.retry}
             </Button>
           </div>
         ) : articles.length === 0 ? (
           <div className="flex min-h-40 items-center justify-center border border-mandat-line bg-mandat-surface px-6 text-center text-mandat-muted">
-            Опублікованих новин поки немає.
+            {t.news.empty}
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -97,9 +100,9 @@ export default function CategoryPage({ category }: { category: Category }) {
             className="rounded-none border-mandat-line bg-mandat-bg text-mandat-muted hover:bg-mandat-surface-2 hover:text-mandat-text"
           >
             <ChevronLeft className="size-4" />
-            Назад
+            {t.news.previous}
           </Button>
-          <span>Сторінка {page}</span>
+          <span>{t.news.page(page)}</span>
           <Button
             variant="outline"
             size="sm"
@@ -107,12 +110,12 @@ export default function CategoryPage({ category }: { category: Category }) {
             onClick={nextPage}
             className="rounded-none border-mandat-line bg-mandat-bg text-mandat-muted hover:bg-mandat-surface-2 hover:text-mandat-text"
           >
-            Далі
+            {t.news.next}
             <ChevronRight className="size-4" />
           </Button>
         </div>
       </main>
-      <LatestNews items={latest !== null && latest.category === category ? latest.items : []} />
+      <LatestNews items={latest !== null && latest.category === category && latest.lang === lang ? latest.items : []} />
       <Footer />
     </div>
   )

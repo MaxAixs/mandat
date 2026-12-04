@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-admin-translation-panel-tests"
+  },
+  "include": ["../admin-translation-panel.test.tsx"]
+}

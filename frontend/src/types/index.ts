@@ -1,4 +1,5 @@
 // Shared TypeScript types — domain model of the site.
+import type { Lang } from '@/i18n/langs'
 // These mirror what the Go backend will eventually serve.
 
 /** Content rubric shown as a badge on cards. */
@@ -22,6 +23,8 @@ export interface Article {
   hero?: boolean
   /** Cover image served by the backend; a pattern is used when absent. */
   imageUrl?: string
+  /** Language of title and excerpt: the page language, or the original as a fallback. */
+  lang?: Lang
 }
 
 /** How an article video is delivered: a stored file or a YouTube/Vimeo player. */
@@ -58,6 +61,8 @@ export interface LatestNewsItem {
   /** Renders the red "Важливо" pill before the title. */
   important?: boolean
   title: string
+  /** Language of the title: the page language, or the original as a fallback. */
+  lang?: Lang
 }
 
 /** A single "Цифра дня" statistic. */
@@ -122,6 +127,31 @@ export interface AdminNews extends NewsFormValues {
   published_at: string | null
   created_at: string
   updated_at: string
+  /** Translations into the two non-original languages, keyed by language. */
+  translations?: Partial<Record<Lang, NewsTranslation>>
+}
+
+/** State of one article translation: queued, ready (or hand-edited) or given up. */
+export type TranslationStatus = 'pending' | 'done' | 'failed'
+
+/** An article translation shown in the admin editor. */
+export interface NewsTranslation {
+  title: string
+  description: string
+  text: string
+  status: TranslationStatus
+  /** Hand-edited: automatic translation never overwrites it. */
+  manual: boolean
+  /** Reason of the last failure; empty otherwise. */
+  error: string
+  updated_at: string
+}
+
+/** The hand-editable part of a translation. */
+export interface TranslationFormValues {
+  title: string
+  description: string
+  text: string
 }
 
 /** An ad format card of the advertising page, managed from the admin panel. */
