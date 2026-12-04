@@ -174,8 +174,8 @@ their own host and store the bare handle. Responses add the server-built `displa
 
 ## Translations
 
-The site speaks `uk`, `ru` and `en`. An article is written in one of them (`language`,
-default `uk`); the other two are translated in the background by OpenAI
+The site speaks `ua`, `ru` and `en`. An article is written in one of them (`language`,
+default `ua`); the other two are translated in the background by OpenAI
 (`config.yaml` `translation.*`, key from `OPENAI_API_KEY`) and stored in
 `news_translations`. Saving an article never waits for OpenAI:
 
@@ -191,7 +191,7 @@ manual, error, updated_at } }` for the two non-original languages.
 
 ## Public API
 
-Every news endpoint below takes `lang=uk|ru|en` (default `uk`, anything else is `400`).
+Every news endpoint below takes `lang=ua|ru|en` (default `ua`, anything else is `400`).
 Texts come in that language when its translation is done, else in the original; each
 card and article carries `lang`, the language its texts are actually in. Search matches
 the title in the requested language the same way.

@@ -205,7 +205,7 @@ type coverImage struct {
 	contentType string
 }
 
-// Create derives a slug from the title and stores the article; an empty language means uk.
+// Create derives a slug from the title and stores the article; an empty language means ua.
 // The translations into the other languages are queued and the translator is notified.
 // Cover, video and images are validated before the row is written; if storing them
 // fails afterwards, the row is removed so no half-created article survives.
@@ -288,7 +288,7 @@ func (s *NewsService) GetBySlug(ctx context.Context, slug string) (*models.News,
 	return news, nil
 }
 
-// GetPublishedBySlug returns one published article in lang ("" means uk; the original
+// GetPublishedBySlug returns one published article in lang ("" means ua; the original
 // when no translation is done) or errs.ErrNewsNotFound; an unknown lang is invalid input.
 func (s *NewsService) GetPublishedBySlug(ctx context.Context, slug string, lang string) (*models.News, error) {
 	const fc = "newsService_GetPublishedBySlug"

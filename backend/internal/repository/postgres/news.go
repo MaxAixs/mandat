@@ -396,7 +396,7 @@ func syncTranslations(ctx context.Context, tx pgx.Tx, newsID uuid.UUID) error {
 			WHERE n.id = $1 AND t.news_id = n.id AND t.lang = n.language`,
 		`INSERT INTO news_translations (news_id, lang, status, source_hash)
 			SELECT n.id, l.lang, 'pending', ` + sourceHashSQL + `
-			FROM news n CROSS JOIN (VALUES ('uk'), ('ru'), ('en')) AS l (lang)
+			FROM news n CROSS JOIN (VALUES ('ua'), ('ru'), ('en')) AS l (lang)
 			WHERE n.id = $1 AND l.lang <> n.language
 			ON CONFLICT (news_id, lang) DO NOTHING`,
 		`UPDATE news_translations t SET status = 'pending', attempts = 0, next_try_at = now(),
