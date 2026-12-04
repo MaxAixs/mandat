@@ -1,0 +1,195 @@
+// Package translator translates article texts with the OpenAI Responses API.
+// It is an infrastructure adapter: the service layer sees only domain values.
+package translator
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/maxaixs/mandat/backend/internal/errs"
+	"github.com/maxaixs/mandat/backend/internal/models"
+	"github.com/openai/openai-go"
+	"github.com/openai/openai-go/option"
+	"github.com/openai/openai-go/responses"
+)
+
+// defaultRequestTimeout bounds a request when the config leaves the timeout unset.
+const defaultRequestTimeout = time.Minute
+
+// languageNames are the English names the instructions use for the site languages.
+var languageNames = map[models.Lang]string{
+	models.LangUA: "Ukrainian",
+	models.LangRU: "Russian",
+	models.LangEN: "English",
+}
+
+// resultSchema is the strict JSON schema of a translation result.
+var resultSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"title":       map[string]any{"type": "string"},
+		"description": map[string]any{"type": "string"},
+		"text":        map[string]any{"type": "string"},
+	},
+	"required":             []string{"title", "description", "text"},
+	"additionalProperties": false,
+}
+
+// instructionsTemplate tells the model how to translate a news article; %s are language names.
+const instructionsTemplate = `You are a professional news translator. Translate the news article ` +
+	`from %s into %s. The input is a JSON object with "title", "description" and "text"; ` +
+	`return the same three fields translated. Translate faithfully: keep the meaning, names, ` +
+	`numbers, dates, quotes and paragraph breaks; add, omit or comment on nothing. Use the ` +
+	`standard %s spelling of people, places and organisations. Keep an empty field empty.`
+
+// Config selects the OpenAI model and bounds one translation request.
+type Config struct {
+	// APIKey comes only from the OPENAI_API_KEY environment variable.
+	APIKey string `mapstructure:"-"`
+	Model  string `mapstructure:"model"`
+	// BaseURL overrides the OpenAI endpoint; empty means the SDK default.
+	BaseURL string `mapstructure:"base_url"`
+	// RequestTimeout bounds one translation request.
+	RequestTimeout time.Duration `mapstructure:"request_timeout"`
+}
+
+// responseCreator is the part of the OpenAI client the translator needs.
+type responseCreator interface {
+	New(ctx context.Context, body responses.ResponseNewParams, opts ...option.RequestOption) (*responses.Response, error)
+}
+
+// OpenAI implements service.Translator.
+type OpenAI struct {
+	client  responseCreator
+	model   string
+	timeout time.Duration
+}
+
+// New creates an OpenAI translator; the API key and the model are required.
+// The SDK does not retry: the translation queue owns the retry policy.
+func New(cfg Config) (*OpenAI, error) {
+	apiKey := strings.TrimSpace(cfg.APIKey)
+	if apiKey == "" {
+		return nil, errors.New("openai api key is required")
+	}
+	model := strings.TrimSpace(cfg.Model)
+	if model == "" {
+		return nil, errors.New("openai model is required")
+	}
+
+	opts := []option.RequestOption{option.WithAPIKey(apiKey), option.WithMaxRetries(0)}
+	if cfg.BaseURL != "" {
+		opts = append(opts, option.WithBaseURL(cfg.BaseURL))
+	}
+	timeout := cfg.RequestTimeout
+	if timeout <= 0 {
+		timeout = defaultRequestTimeout
+	}
+	client := openai.NewClient(opts...)
+
+	return &OpenAI{client: &client.Responses, model: model, timeout: timeout}, nil
+}
+
+// translationJSON is the wire form of the translatable fields; nil marks a missing field.
+type translationJSON struct {
+	Title       *string `json:"title"`
+	Description *string `json:"description"`
+	Text        *string `json:"text"`
+}
+
+// Translate translates in from one site language into another.
+// 400, 401, 403, 404 and 422 answers wrap errs.ErrTranslationRejected; other failures,
+// an incomplete response and an empty or malformed result are plain (retryable) errors.
+func (t *OpenAI) Translate(
+	ctx context.Context,
+	from models.Lang,
+	to models.Lang,
+	in models.TranslationText,
+) (models.TranslationText, error) {
+	input, err := json.Marshal(translationJSON{Title: &in.Title, Description: &in.Description, Text: &in.Text})
+	if err != nil {
+		return models.TranslationText{}, fmt.Errorf("encode translation input: %w", err)
+	}
+
+	requestCtx, cancel := context.WithTimeout(ctx, t.timeout)
+	defer cancel()
+
+	response, err := t.client.New(requestCtx, responses.ResponseNewParams{
+		Model:        t.model,
+		Instructions: openai.String(fmt.Sprintf(instructionsTemplate, languageNames[from], languageNames[to], languageNames[to])),
+		Input:        responses.ResponseNewParamsInputUnion{OfString: openai.String(string(input))},
+		Text: responses.ResponseTextConfigParam{
+			Format: responses.ResponseFormatTextConfigUnionParam{
+				OfJSONSchema: &responses.ResponseFormatTextJSONSchemaConfigParam{
+					Name:        "news_translation",
+					Description: openai.String("The translated title, description and text of a news article"),
+					Schema:      resultSchema,
+					Strict:      openai.Bool(true),
+				},
+			},
+		},
+	})
+	if err != nil {
+		return models.TranslationText{}, classifyError(err)
+	}
+	if response.Status != responses.ResponseStatusCompleted {
+		return models.TranslationText{}, fmt.Errorf("openai response finished with status %q", response.Status)
+	}
+
+	result, err := decodeResult(response.OutputText(), in)
+	if err != nil {
+		return models.TranslationText{}, fmt.Errorf("decode openai translation: %w", err)
+	}
+
+	return result, nil
+}
+
+// classifyError maps an SDK error onto a rejected or a retryable error; provider
+// answers are reduced to their status code, so no payload reaches the logs.
+func classifyError(err error) error {
+	var apiErr *openai.Error
+	if !errors.As(err, &apiErr) {
+		return fmt.Errorf("openai request: %w", err)
+	}
+
+	switch apiErr.StatusCode {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden,
+		http.StatusNotFound, http.StatusUnprocessableEntity:
+		return fmt.Errorf("openai answered %d: %w", apiErr.StatusCode, errs.ErrTranslationRejected)
+	}
+
+	return fmt.Errorf("openai answered %d", apiErr.StatusCode)
+}
+
+// decodeResult parses the model output and checks every field is present and that
+// a non-empty source field did not come back empty.
+func decodeResult(output string, source models.TranslationText) (models.TranslationText, error) {
+	var result translationJSON
+	if err := json.Unmarshal([]byte(output), &result); err != nil {
+		return models.TranslationText{}, errors.New("output is not a JSON object")
+	}
+	if result.Title == nil || result.Description == nil || result.Text == nil {
+		return models.TranslationText{}, errors.New("output misses a field")
+	}
+
+	text := models.TranslationText{
+		Title:       strings.TrimSpace(*result.Title),
+		Description: strings.TrimSpace(*result.Description),
+		Text:        strings.TrimSpace(*result.Text),
+	}
+	if emptied(source.Title, text.Title) || emptied(source.Description, text.Description) || emptied(source.Text, text.Text) {
+		return models.TranslationText{}, errors.New("output emptied a non-empty field")
+	}
+
+	return text, nil
+}
+
+// emptied reports a translated field that came back empty for a non-empty source.
+func emptied(source string, translated string) bool {
+	return strings.TrimSpace(source) != "" && translated == ""
+}

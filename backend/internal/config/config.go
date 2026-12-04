@@ -16,6 +16,7 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/imgdownloader"
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/storage/r2"
+	"github.com/maxaixs/mandat/backend/pkg/translator"
 	"github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/pkg/database/postgres"
 	"github.com/maxaixs/mandat/backend/pkg/redis"
@@ -33,11 +34,16 @@ const (
 	r2PublicBaseEnvVar  = "R2_PUBLIC_BASE_URL"
 	secureCookiesEnvVar = "HTTP_SECURE_COOKIES"
 	allowedOriginsEnv   = "HTTP_ALLOWED_ORIGINS"
+	openAIKeyEnvVar     = "OPENAI_API_KEY"
 
 	// minRateLimitWindow is the shortest window that still makes sense for a limit.
 	minRateLimitWindow = time.Second
 	// minRatesRefreshInterval keeps the rate tickers from hammering the providers.
 	minRatesRefreshInterval = time.Minute
+	// minTranslationPollInterval keeps the translation queue from hammering the database.
+	minTranslationPollInterval = time.Second
+	// maxTranslationBatch bounds the translations claimed (and sent to OpenAI) at once.
+	maxTranslationBatch = 20
 )
 
 // localhostName is the loopback hostname that may run without secure cookies.
@@ -45,15 +51,17 @@ const localhostName = "localhost"
 
 // Config is the full application configuration.
 type Config struct {
-	LogLevel  string                   `mapstructure:"log_level"`
-	HTTP      httptransport.HTTPConfig `mapstructure:"http"`
-	DB        postgres.DBConfig        `mapstructure:"db"`
-	Redis     redis.Config             `mapstructure:"redis"`
-	Rates     RatesConfig              `mapstructure:"rates"`
-	Telegram  TelegramConfig           `mapstructure:"telegram"`
-	Storage   r2.Config                `mapstructure:"storage"`
-	Download  imgdownloader.Config     `mapstructure:"download"`
-	RateLimit service.RateLimitConfig  `mapstructure:"rate_limit"`
+	LogLevel string                   `mapstructure:"log_level"`
+	HTTP     httptransport.HTTPConfig `mapstructure:"http"`
+	DB       postgres.DBConfig        `mapstructure:"db"`
+	Redis    redis.Config             `mapstructure:"redis"`
+	Rates    RatesConfig              `mapstructure:"rates"`
+	Telegram TelegramConfig           `mapstructure:"telegram"`
+	Storage  r2.Config                `mapstructure:"storage"`
+	// Translation configures the background news translation; without OPENAI_API_KEY it is off.
+	Translation TranslationConfig       `mapstructure:"translation"`
+	Download    imgdownloader.Config    `mapstructure:"download"`
+	RateLimit   service.RateLimitConfig `mapstructure:"rate_limit"`
 	// LoginRateLimit throttles login attempts per client IP and per account.
 	LoginRateLimit service.RateLimitConfig `mapstructure:"login_rate_limit"`
 }
@@ -77,6 +85,17 @@ type TelegramConfig struct {
 	RefreshInterval time.Duration `mapstructure:"refresh_interval"`
 }
 
+// TranslationConfig is the translation section: the OpenAI request and the queue cadence.
+type TranslationConfig struct {
+	OpenAI translator.Config         `mapstructure:",squash"`
+	Queue  service.TranslationConfig `mapstructure:",squash"`
+}
+
+// Enabled reports whether an OpenAI API key is configured.
+func (t TranslationConfig) Enabled() bool {
+	return strings.TrimSpace(t.OpenAI.APIKey) != ""
+}
+
 // Load reads the YAML file at path and validates it.
 // The database password always comes from getenv("DB_PASSWORD").
 func Load(path string, getenv func(string) string) (*Config, error) {
@@ -95,6 +114,7 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 
 	cfg.DB.Password = getenv(passwordEnvVar)
 	cfg.Redis.Password = getenv(redisPasswordEnvVar)
+	cfg.Translation.OpenAI.APIKey = getenv(openAIKeyEnvVar)
 	cfg.Storage.AccessKeyID = getenv(r2AccessKeyEnvVar)
 	cfg.Storage.SecretAccessKey = getenv(r2SecretKeyEnvVar)
 	if value := getenv(r2EndpointEnvVar); value != "" {
@@ -144,6 +164,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("rates.http_timeout", 10*time.Second)
 	v.SetDefault("telegram.channel_url", "https://t.me/mandat_ua")
 	v.SetDefault("telegram.refresh_interval", time.Hour)
+	v.SetDefault("translation.model", "gpt-5.6-luna")
+	v.SetDefault("translation.request_timeout", time.Minute)
+	v.SetDefault("translation.poll_interval", 10*time.Second)
+	v.SetDefault("translation.batch", 4)
+	v.SetDefault("translation.lease", 5*time.Minute)
 	v.SetDefault("download.timeout", 15*time.Second)
 	v.SetDefault("download.max_bytes", 10<<20)
 	v.SetDefault("download.max_redirects", 3)
@@ -208,6 +233,10 @@ func (c *Config) validate() error {
 		return err
 	}
 
+	if err := c.Translation.validate(); err != nil {
+		return err
+	}
+
 	if err := c.validateHTTP(); err != nil {
 		return err
 	}
@@ -247,6 +276,25 @@ func (c *Config) validateHTTP() error {
 		if !loopback && !c.HTTP.SecureCookies {
 			return fmt.Errorf("http.secure_cookies must be true when http.allowed_origins includes %q", origin)
 		}
+	}
+
+	return nil
+}
+
+// validate checks the queue cadence and the OpenAI request bounds; the model is
+// required only when translation is enabled.
+func (t TranslationConfig) validate() error {
+	switch {
+	case t.Queue.PollInterval < minTranslationPollInterval:
+		return fmt.Errorf("translation.poll_interval must be at least %s", minTranslationPollInterval)
+	case t.Queue.Batch < 1 || t.Queue.Batch > maxTranslationBatch:
+		return fmt.Errorf("translation.batch must be between 1 and %d", maxTranslationBatch)
+	case t.OpenAI.RequestTimeout <= 0:
+		return fmt.Errorf("translation.request_timeout must be positive")
+	case t.Queue.Lease <= t.OpenAI.RequestTimeout:
+		return fmt.Errorf("translation.lease must be longer than translation.request_timeout")
+	case t.Enabled() && strings.TrimSpace(t.OpenAI.Model) == "":
+		return fmt.Errorf("translation.model is required when %s is set", openAIKeyEnvVar)
 	}
 
 	return nil

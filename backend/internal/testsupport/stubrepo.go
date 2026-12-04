@@ -30,6 +30,10 @@ type StubRepo struct {
 	LastHomeFeedFilter  models.ListFilter
 	LastSearchQuery     string
 	LastSearchLimit     int
+	// Last*Lang record the language of the localized reads; the stub returns originals.
+	LastHeroLang      models.Lang
+	LastSearchLang    models.Lang
+	LastLocalizedLang models.Lang
 }
 
 // NewStubRepo creates an empty StubRepo.
@@ -87,6 +91,13 @@ func (s *StubRepo) GetBySlug(_ context.Context, slug string) (*models.News, erro
 	}
 
 	return nil, errs.ErrNewsNotFound
+}
+
+// GetLocalizedBySlug returns the stored original as if no translation were done.
+func (s *StubRepo) GetLocalizedBySlug(ctx context.Context, slug string, lang models.Lang) (*models.News, error) {
+	s.LastLocalizedLang = lang
+
+	return s.GetBySlug(ctx, slug)
 }
 
 // GetByID returns a stored article or errs.ErrNewsNotFound.
@@ -198,7 +209,8 @@ func (s *StubRepo) ListHomeFeed(_ context.Context, filter models.ListFilter) ([]
 }
 
 // GetHero returns the hero pick or errs.ErrNewsNotFound.
-func (s *StubRepo) GetHero(_ context.Context) (*models.News, error) {
+func (s *StubRepo) GetHero(_ context.Context, lang models.Lang) (*models.News, error) {
+	s.LastHeroLang = lang
 	if s.GetHeroErr != nil {
 		return nil, s.GetHeroErr
 	}
@@ -225,7 +237,13 @@ func (s *StubRepo) publishedNewestFirst() []*models.News {
 }
 
 // SearchPublished returns published articles whose title contains query, newest first.
-func (s *StubRepo) SearchPublished(_ context.Context, query string, limit int) ([]*models.News, error) {
+func (s *StubRepo) SearchPublished(
+	_ context.Context,
+	query string,
+	lang models.Lang,
+	limit int,
+) ([]*models.News, error) {
+	s.LastSearchLang = lang
 	s.LastSearchQuery = query
 	s.LastSearchLimit = limit
 	if s.SearchErr != nil {

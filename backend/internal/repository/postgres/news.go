@@ -20,12 +20,26 @@ const newsColumns = `id, slug, category, title, description, text, language,
 	status, views, main_event, hero, image_url, source, source_url, video_kind, video_url,
 	image_urls, published_at, created_at, updated_at`
 
+// localizedColumns mirror newsColumns for `news n` joined with its done translation `t`:
+// the translated texts when there is one, else the original; language is the texts' language.
+const localizedColumns = `n.id, n.slug, n.category, COALESCE(t.title, n.title),
+	COALESCE(t.description, n.description), COALESCE(t.text, n.text), COALESCE(t.lang, n.language),
+	n.status, n.views, n.main_event, n.hero, n.image_url, n.source, n.source_url, n.video_kind,
+	n.video_url, n.image_urls, n.published_at, n.created_at, n.updated_at`
+
+// localizedFrom joins the done translation in the language bound to the given placeholder.
+const localizedFrom = ` FROM news n LEFT JOIN news_translations t
+	ON t.news_id = n.id AND t.lang = $%d AND t.status = 'done'`
+
+// sourceHashSQL identifies the original an automatic translation is made from.
+const sourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.description || chr(31) || n.text)`
+
 // heroPickCTE selects the hero article ($1 is the published status): the assigned
 // hero, else the newest category main event.
 const heroPickCTE = `hero_pick AS (
 	SELECT id FROM news
 	WHERE status = $1 AND (hero OR main_event)
-	ORDER BY hero DESC, published_at DESC NULLS LAST, id DESC
+	ORDER BY hero DESC, published_at DESC NULLS LASTб, id DESC
 	LIMIT 1
 )`
 
@@ -49,19 +63,18 @@ func NewNewsRepo(pool *pgxpool.Pool) *NewsRepo {
 	return &NewsRepo{pool: pool}
 }
 
-// Create inserts a news article with caller-assigned ID and timestamps.
+// Create inserts a news article with caller-assigned ID and timestamps, together with a
+// pending translation row for every non-original language.
 func (r *NewsRepo) Create(ctx context.Context, news *models.News) error {
 	const fc = "newsRepo_Create"
 
-	var err error
-	selectsFlags := news.MainEvent || news.Hero
-	if news.Status == models.StatusPublished && selectsFlags {
-		err = r.withPublishedFlagsLock(ctx, news, func(tx pgx.Tx) error {
-			return insertNews(ctx, tx, news)
-		})
-	} else {
-		err = insertNews(ctx, r.pool, news)
-	}
+	err := r.inTx(ctx, news, func(tx pgx.Tx) error {
+		if err := insertNews(ctx, tx, news); err != nil {
+			return err
+		}
+
+		return syncTranslations(ctx, tx, news.ID)
+	})
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
 	}
@@ -76,6 +89,22 @@ func (r *NewsRepo) GetBySlug(ctx context.Context, slug string) (*models.News, er
 	query := `SELECT ` + newsColumns + ` FROM news WHERE slug = $1`
 
 	news, err := scanNews(r.pool.QueryRow(ctx, query, slug))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
+	}
+
+	return news, nil
+}
+
+// GetLocalizedBySlug returns one article with its texts in lang: the done translation, else
+// the original; Language reports the language of the returned texts. errs.ErrNewsNotFound
+// when there is no such article.
+func (r *NewsRepo) GetLocalizedBySlug(ctx context.Context, slug string, lang models.Lang) (*models.News, error) {
+	const fc = "newsRepo_GetLocalizedBySlug"
+
+	query := `SELECT ` + localizedColumns + fmt.Sprintf(localizedFrom, 2) + ` WHERE n.slug = $1`
+
+	news, err := scanNews(r.pool.QueryRow(ctx, query, slug, lang))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
 	}
@@ -138,17 +167,17 @@ func (r *NewsRepo) List(ctx context.Context, filter models.ListFilter) ([]*model
 }
 
 // ListPublished returns a page of published articles, newest publication first.
-// A category page puts its main event first.
+// A category page puts its main event first. Texts follow filter.Lang (see GetLocalizedBySlug).
 func (r *NewsRepo) ListPublished(ctx context.Context, filter models.ListFilter) ([]*models.News, error) {
 	const fc = "newsRepo_ListPublished"
 
-	query := `SELECT ` + newsColumns + ` FROM news WHERE status = $1`
-	args := []any{models.StatusPublished}
-	order := ` ORDER BY published_at DESC NULLS LAST, id DESC`
+	query := `SELECT ` + localizedColumns + fmt.Sprintf(localizedFrom, 2) + ` WHERE n.status = $1`
+	args := []any{models.StatusPublished, filter.Lang}
+	order := ` ORDER BY n.published_at DESC NULLS LAST, n.id DESC`
 	if filter.Category != nil {
 		args = append(args, *filter.Category)
-		query += fmt.Sprintf(` AND category = $%d`, len(args))
-		order = ` ORDER BY main_event DESC, published_at DESC NULLS LAST, id DESC`
+		query += fmt.Sprintf(` AND n.category = $%d`, len(args))
+		order = ` ORDER BY n.main_event DESC, n.published_at DESC NULLS LAST, n.id DESC`
 	}
 
 	query += order + fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)+1, len(args)+2)
@@ -169,6 +198,7 @@ func (r *NewsRepo) ListPublished(ctx context.Context, filter models.ListFilter) 
 
 // ListHomeFeed returns a page of the home-page cards: published articles without
 // the hero pick, the newest other category main event first, then newest first.
+// Texts follow filter.Lang (see GetLocalizedBySlug).
 func (r *NewsRepo) ListHomeFeed(ctx context.Context, filter models.ListFilter) ([]*models.News, error) {
 	const fc = "newsRepo_ListHomeFeed"
 
@@ -179,12 +209,12 @@ func (r *NewsRepo) ListHomeFeed(ctx context.Context, filter models.ListFilter) (
 			ORDER BY published_at DESC NULLS LAST, id DESC
 			LIMIT 1
 		)
-		SELECT ` + newsColumns + ` FROM news
-		WHERE status = $1 AND id NOT IN (SELECT id FROM hero_pick)
-		ORDER BY id IN (SELECT id FROM lead_pick) DESC, published_at DESC NULLS LAST, id DESC
+		SELECT ` + localizedColumns + fmt.Sprintf(localizedFrom, 4) + `
+		WHERE n.status = $1 AND n.id NOT IN (SELECT id FROM hero_pick)
+		ORDER BY n.id IN (SELECT id FROM lead_pick) DESC, n.published_at DESC NULLS LAST, n.id DESC
 		LIMIT $2 OFFSET $3`
 
-	rows, err := r.pool.Query(ctx, query, models.StatusPublished, filter.Limit, filter.Offset)
+	rows, err := r.pool.Query(ctx, query, models.StatusPublished, filter.Limit, filter.Offset, filter.Lang)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
 	}
@@ -199,13 +229,14 @@ func (r *NewsRepo) ListHomeFeed(ctx context.Context, filter models.ListFilter) (
 
 // GetHero returns the article for the home-page hero: the assigned hero, else the
 // newest category main event; errs.ErrNewsNotFound when there is neither.
-func (r *NewsRepo) GetHero(ctx context.Context) (*models.News, error) {
+// Texts follow lang (see GetLocalizedBySlug).
+func (r *NewsRepo) GetHero(ctx context.Context, lang models.Lang) (*models.News, error) {
 	const fc = "newsRepo_GetHero"
 
 	query := `WITH ` + heroPickCTE + `
-		SELECT ` + newsColumns + ` FROM news WHERE id IN (SELECT id FROM hero_pick)`
+		SELECT ` + localizedColumns + fmt.Sprintf(localizedFrom, 2) + ` WHERE n.id IN (SELECT id FROM hero_pick)`
 
-	news, err := scanNews(r.pool.QueryRow(ctx, query, models.StatusPublished))
+	news, err := scanNews(r.pool.QueryRow(ctx, query, models.StatusPublished, lang))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
 	}
@@ -213,21 +244,28 @@ func (r *NewsRepo) GetHero(ctx context.Context) (*models.News, error) {
 	return news, nil
 }
 
-// SearchPublished returns up to limit published articles whose title contains query.
+// SearchPublished returns up to limit published articles whose title in lang (the done
+// translation, else the original) contains query; texts follow lang.
 // Title matching relies on ILIKE case folding, which follows the database
 // collation: the database must use a UTF-8 collation for Cyrillic search
 // to stay case-insensitive.
-func (r *NewsRepo) SearchPublished(ctx context.Context, query string, limit int) ([]*models.News, error) {
+func (r *NewsRepo) SearchPublished(
+	ctx context.Context,
+	query string,
+	lang models.Lang,
+	limit int,
+) ([]*models.News, error) {
 	const fc = "newsRepo_SearchPublished"
 
 	rows, err := r.pool.Query(
 		ctx,
-		`SELECT `+newsColumns+` FROM news
-		WHERE status = $1 AND title ILIKE '%' || $2 || '%' ESCAPE '\'
-		ORDER BY published_at DESC NULLS LAST, id DESC LIMIT $3`,
+		`SELECT `+localizedColumns+fmt.Sprintf(localizedFrom, 4)+`
+		WHERE n.status = $1 AND COALESCE(t.title, n.title) ILIKE '%' || $2 || '%' ESCAPE '\'
+		ORDER BY n.published_at DESC NULLS LAST, n.id DESC LIMIT $3`,
 		models.StatusPublished,
 		escapeLike(query),
 		limit,
+		lang,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
@@ -241,19 +279,19 @@ func (r *NewsRepo) SearchPublished(ctx context.Context, query string, limit int)
 	return items, nil
 }
 
-// Update overwrites all editable fields of the article with news.ID.
+// Update overwrites all editable fields of the article with news.ID. In the same transaction
+// it syncs the translations: the row of the original language is removed, missing rows are
+// added pending, and automatic rows made from a different original become pending again.
 func (r *NewsRepo) Update(ctx context.Context, news *models.News) error {
 	const fc = "newsRepo_Update"
 
-	var err error
-	selectsFlags := news.MainEvent || news.Hero
-	if news.Status == models.StatusPublished && selectsFlags {
-		err = r.withPublishedFlagsLock(ctx, news, func(tx pgx.Tx) error {
-			return updateNews(ctx, tx, news)
-		})
-	} else {
-		err = updateNews(ctx, r.pool, news)
-	}
+	err := r.inTx(ctx, news, func(tx pgx.Tx) error {
+		if err := updateNews(ctx, tx, news); err != nil {
+			return err
+		}
+
+		return syncTranslations(ctx, tx, news.ID)
+	})
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
 	}
@@ -261,14 +299,14 @@ func (r *NewsRepo) Update(ctx context.Context, news *models.News) error {
 	return nil
 }
 
-// withPublishedFlagsLock writes a published article that takes a unique flag
-// (category main event, site hero), clearing the previous holder first.
-func (r *NewsRepo) withPublishedFlagsLock(
+// inTx writes the article in one transaction. A published article that takes a unique
+// flag (category main event, site hero) locks the table and clears the previous holder first.
+func (r *NewsRepo) inTx(
 	ctx context.Context,
 	news *models.News,
 	write func(pgx.Tx) error,
 ) (err error) {
-	const fc = "newsRepo_withPublishedFlagsLock"
+	const fc = "newsRepo_inTx"
 
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -281,16 +319,19 @@ func (r *NewsRepo) withPublishedFlagsLock(
 		}
 	}()
 
-	if _, err = tx.Exec(ctx, `LOCK TABLE news IN SHARE ROW EXCLUSIVE MODE`); err != nil {
-		return fmt.Errorf("%s: lock: %w", fc, err)
+	takesFlag := news.Status == models.StatusPublished && (news.MainEvent || news.Hero)
+	if takesFlag {
+		if _, err = tx.Exec(ctx, `LOCK TABLE news IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+			return fmt.Errorf("%s: lock: %w", fc, err)
+		}
 	}
-	if news.MainEvent {
+	if takesFlag && news.MainEvent {
 		if _, err = tx.Exec(ctx, `UPDATE news SET main_event = FALSE
 			WHERE status = 'published' AND main_event = TRUE AND category = $1`, news.Category); err != nil {
 			return fmt.Errorf("%s: clear main event: %w", fc, err)
 		}
 	}
-	if news.Hero {
+	if takesFlag && news.Hero {
 		if _, err = tx.Exec(ctx, `UPDATE news SET hero = FALSE
 			WHERE status = 'published' AND hero = TRUE`); err != nil {
 			return fmt.Errorf("%s: clear hero: %w", fc, err)
@@ -339,6 +380,34 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return nil
+}
+
+// syncTranslations keeps the translation rows of the article in step with its original inside
+// the save transaction: no row for the original language, a row for every other one, and
+// automatic rows made from another original queued again.
+func syncTranslations(ctx context.Context, tx pgx.Tx, newsID uuid.UUID) error {
+	const fc = "newsRepo_syncTranslations"
+
+	statements := []string{
+		`DELETE FROM news_translations t USING news n
+			WHERE n.id = $1 AND t.news_id = n.id AND t.lang = n.language`,
+		`INSERT INTO news_translations (news_id, lang, status, source_hash)
+			SELECT n.id, l.lang, 'pending', ` + sourceHashSQL + `
+			FROM news n CROSS JOIN (VALUES ('uk'), ('ru'), ('en')) AS l (lang)
+			WHERE n.id = $1 AND l.lang <> n.language
+			ON CONFLICT (news_id, lang) DO NOTHING`,
+		`UPDATE news_translations t SET status = 'pending', attempts = 0, next_try_at = now(),
+			error = '', source_hash = ` + sourceHashSQL + `, updated_at = now()
+			FROM news n
+			WHERE n.id = $1 AND t.news_id = n.id AND NOT t.manual AND t.source_hash <> ` + sourceHashSQL,
+	}
+	for _, statement := range statements {
+		if _, err := tx.Exec(ctx, statement, newsID); err != nil {
+			return fmt.Errorf("%s: %w", fc, err)
+		}
 	}
 
 	return nil

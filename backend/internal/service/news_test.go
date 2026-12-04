@@ -71,7 +71,7 @@ func newTestService() (*NewsService, *testsupport.StubRepo) {
 	repo := testsupport.NewStubRepo()
 	handler := &captureHandler{}
 	logger := slog.New(handler)
-	return NewNewsService(repo, logger, nil, "", nil), repo
+	return NewNewsService(repo, logger, nil, nil, "", nil, nil, nil), repo
 }
 
 func validInput() NewsInput {
@@ -115,7 +115,7 @@ func newCoverLoggingService(
 	storage ImageStorage,
 	handler *captureHandler,
 ) *NewsService {
-	return NewNewsService(repo, slog.New(handler), storage, coverTestPublicBaseURL, nil)
+	return NewNewsService(repo, slog.New(handler), storage, nil, coverTestPublicBaseURL, nil, nil, nil)
 }
 
 // seedCoverArticle stores a draft with the given slug and image URL directly.
@@ -128,6 +128,7 @@ func seedCoverArticle(repo *testsupport.StubRepo, slug, imageURL string) *models
 		Category:  models.CategoryAnalytics,
 		Title:     slug,
 		Text:      "Повний текст",
+		Language:  string(models.LangUA),
 		ImageURL:  imageURL,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -158,6 +159,7 @@ func seedListNews(repo *testsupport.StubRepo, n int) {
 			Category:  models.CategoryAnalytics,
 			Title:     string(rune('a'+i)) + "-article",
 			Text:      "Повний текст",
+			Language:  string(models.LangUA),
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
@@ -178,7 +180,7 @@ func countErrorRecords(h *captureHandler) int {
 
 // loggingService builds a NewsService wired to handler for log assertions.
 func loggingService(repo *testsupport.StubRepo, handler *captureHandler) *NewsService {
-	return NewNewsService(repo, slog.New(handler), nil, "", nil)
+	return NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil)
 }
 
 // imageTestGIF is a minimal GIF89a header sniffed as image/gif.
@@ -191,7 +193,7 @@ func newImageTestService(
 	storage ImageStorage,
 	fetcher ImageFetcher,
 ) *NewsService {
-	return NewNewsService(repo, slog.New(&captureHandler{}), storage, coverTestPublicBaseURL, fetcher, WithMediaStorage(media))
+	return NewNewsService(repo, slog.New(&captureHandler{}), storage, media, coverTestPublicBaseURL, fetcher, nil, nil)
 }
 
 // imageTestPendingKey builds a valid pending image key with 32 lowercase hex digits.
@@ -227,6 +229,7 @@ func seedImageArticle(repo *testsupport.StubRepo, slug string, images []string) 
 		Category:  models.CategoryAnalytics,
 		Title:     slug,
 		Text:      "Повний текст",
+		Language:  string(models.LangUA),
 		ImageURLs: images,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -329,7 +332,7 @@ func newCoverTestServiceWithFetcher(
 ) *NewsService {
 	handler := &captureHandler{}
 
-	return NewNewsService(repo, slog.New(handler), storage, coverTestPublicBaseURL, fetcher)
+	return NewNewsService(repo, slog.New(handler), storage, nil, coverTestPublicBaseURL, fetcher, nil, nil)
 }
 
 // fetched image signatures used by the fetcher-backed service tests.
@@ -371,6 +374,7 @@ func seedSlugArticle(repo *testsupport.StubRepo, slug, title string) *models.New
 		Category:  models.CategoryAnalytics,
 		Title:     title,
 		Text:      "Повний текст",
+		Language:  string(models.LangUA),
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -481,7 +485,7 @@ func (f *fakeMediaStorage) Delete(_ context.Context, key string) error {
 
 // newVideoTestService builds a NewsService with media storage enabled.
 func newVideoTestService(repo NewsRepository, media MediaStorage) *NewsService {
-	return NewNewsService(repo, slog.New(&captureHandler{}), nil, coverTestPublicBaseURL, nil, WithMediaStorage(media))
+	return NewNewsService(repo, slog.New(&captureHandler{}), nil, media, coverTestPublicBaseURL, nil, nil, nil)
 }
 
 // videoTestMP4Head is a minimal ftyp header: size + "ftyp" at offset 4.
@@ -527,6 +531,7 @@ func seedVideoArticle(repo *testsupport.StubRepo, slug string, video *models.Vid
 		Category:  models.CategoryAnalytics,
 		Title:     slug,
 		Text:      "Повний текст",
+		Language:  string(models.LangUA),
 		Video:     video,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -556,7 +561,7 @@ func TestCreate_GeneratesSlugAndDefaults(t *testing.T) {
 	created, err := svc.Create(context.Background(), validInput())
 	require.NoError(t, err)
 	assert.Equal(t, "uriad-skhvalyv-novyi-biudzhet", created.Slug)
-	assert.Equal(t, "", created.Language, "language stays as provided, no default")
+	assert.Equal(t, string(models.LangUA), created.Language, "an empty language defaults to uk")
 	assert.Equal(t, models.StatusDraft, created.Status)
 	assert.NotZero(t, created.ID)
 	assert.Len(t, repo.Items, 1)
@@ -1131,7 +1136,7 @@ func TestCreate_LogsFailureWithFunctionContext(t *testing.T) {
 	repo := testsupport.NewStubRepo()
 	repo.CreateErr = errors.New("db is down")
 	handler := &captureHandler{}
-	svc := NewNewsService(repo, slog.New(handler), nil, "", nil)
+	svc := NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil)
 
 	_, err := svc.Create(context.Background(), validInput())
 	require.Error(t, err)
@@ -1155,7 +1160,7 @@ func TestListPublished_ValidCategoryReachesFilter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, repo := newTestService()
 
-			result, err := svc.ListPublished(context.Background(), 1, 10, string(tt.category))
+			result, err := svc.ListPublished(context.Background(), 1, 10, string(tt.category), "")
 			require.NoError(t, err)
 
 			require.NotNil(t, repo.LastPublishedFilter.Category,
@@ -1171,7 +1176,7 @@ func TestListPublished_ValidCategoryReachesFilter(t *testing.T) {
 func TestListPublished_EmptyCategoryLeavesFilterNil(t *testing.T) {
 	svc, repo := newTestService()
 
-	_, err := svc.ListPublished(context.Background(), 1, 10, "")
+	_, err := svc.ListPublished(context.Background(), 1, 10, "", "")
 	require.NoError(t, err)
 
 	assert.Nil(t, repo.LastPublishedFilter.Category,
@@ -1195,7 +1200,7 @@ func TestListPublished_RejectsUnknownCategory(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, repo := newTestService()
 
-			_, err := svc.ListPublished(context.Background(), 1, 10, tt.category)
+			_, err := svc.ListPublished(context.Background(), 1, 10, tt.category, "")
 
 			require.Error(t, err)
 			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
@@ -1210,7 +1215,7 @@ func TestListPublished_UnknownCategorySkipsRepositoryEvenOnFailure(t *testing.T)
 	svc, repo := newTestService()
 	repo.ListPublishedErr = cause
 
-	_, err := svc.ListPublished(context.Background(), 1, 10, "Фантастика")
+	_, err := svc.ListPublished(context.Background(), 1, 10, "Фантастика", "")
 
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
@@ -1420,7 +1425,7 @@ func TestListPublished_RequestsExtraRowForNextPage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, repo := newTestService()
 
-			result, err := svc.ListPublished(context.Background(), tt.page, tt.limit, "")
+			result, err := svc.ListPublished(context.Background(), tt.page, tt.limit, "", "")
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantLimit, repo.LastPublishedFilter.Limit,
@@ -1439,7 +1444,7 @@ func TestListPublished_TrimsExtraRowAndSetsHasMore(t *testing.T) {
 	createPublished(t, svc, "Second published")
 	createPublished(t, svc, "Third published")
 
-	result, err := svc.ListPublished(ctx, 1, 2, "")
+	result, err := svc.ListPublished(ctx, 1, 2, "", "")
 
 	require.NoError(t, err)
 	require.Len(t, result.Items, 2, "the extra probe row must be trimmed from the result")
@@ -1454,7 +1459,7 @@ func TestListPublished_HasMoreFalseWhenFittingInLimit(t *testing.T) {
 
 	createPublished(t, svc, "Only published")
 
-	result, err := svc.ListPublished(ctx, 1, 2, "")
+	result, err := svc.ListPublished(ctx, 1, 2, "", "")
 
 	require.NoError(t, err)
 	require.Len(t, result.Items, 1)
@@ -1470,7 +1475,7 @@ func TestSearchPublished_AlwaysHasMoreFalse(t *testing.T) {
 		repo.items = append(repo.items, &models.News{Title: title, Status: models.StatusPublished})
 	}
 
-	result, err := svc.SearchPublished(ctx, "уряд", 2)
+	result, err := svc.SearchPublished(ctx, "уряд", "", 2)
 
 	require.NoError(t, err)
 	assert.False(t, result.HasMore, "search is a single suggestion page and never reports a next page")
@@ -1559,7 +1564,7 @@ func TestGetPublishedBySlug_MissingEmitsNoErrorLog(t *testing.T) {
 	handler := &captureHandler{}
 	svc := loggingService(repo, handler)
 
-	_, err := svc.GetPublishedBySlug(context.Background(), "missing-article")
+	_, err := svc.GetPublishedBySlug(context.Background(), "missing-article", "")
 
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, errs.ErrNewsNotFound), "expected ErrNewsNotFound, got %v", err)
@@ -1575,7 +1580,7 @@ func TestGetPublishedBySlug_DraftEmitsNoErrorLog(t *testing.T) {
 	draft, err := svc.Create(context.Background(), validInput())
 	require.NoError(t, err)
 
-	_, err = svc.GetPublishedBySlug(context.Background(), draft.Slug)
+	_, err = svc.GetPublishedBySlug(context.Background(), draft.Slug, "")
 
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, errs.ErrNewsNotFound), "expected ErrNewsNotFound, got %v", err)
@@ -2527,7 +2532,7 @@ func TestService_Update_NewExternalURLFetchesCover(t *testing.T) {
 // with ErrServiceUnavailable before any row is written.
 func TestService_Create_NilStorageWithCoverFailsUnavailable(t *testing.T) {
 	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, coverTestPublicBaseURL, nil)
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil)
 
 	input := validInput()
 	input.Cover = &CoverUpload{
@@ -2551,13 +2556,13 @@ func TestService_Create_NilStorageWithCoverFailsUnavailable(t *testing.T) {
 // ErrServiceUnavailable before the repository is written.
 func TestService_Update_NilStorageWithCoverFailsUnavailable(t *testing.T) {
 	repo := &updateCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	plain := NewNewsService(repo.StubRepo, slog.New(&captureHandler{}), nil, "", nil)
+	plain := NewNewsService(repo.StubRepo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil)
 
 	seed, err := plain.Create(context.Background(), validInput())
 	require.NoError(t, err)
 	require.Zero(t, repo.updateCalls)
 
-	svc := NewNewsService(repo.StubRepo, slog.New(&captureHandler{}), nil, coverTestPublicBaseURL, nil)
+	svc := NewNewsService(repo.StubRepo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil)
 
 	input := validInput()
 	input.Cover = &CoverUpload{
@@ -2691,7 +2696,7 @@ func TestVideo_Presign_StorageErrorUnavailable(t *testing.T) {
 }
 
 func TestVideo_Presign_NoStorageUnavailable(t *testing.T) {
-	svc := NewNewsService(testsupport.NewStubRepo(), slog.New(&captureHandler{}), nil, coverTestPublicBaseURL, nil)
+	svc := NewNewsService(testsupport.NewStubRepo(), slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil)
 
 	upload, err := svc.PresignVideoUpload(context.Background(), UploadRequest{
 		ContentType: "video/mp4",
@@ -2793,7 +2798,7 @@ func TestVideo_Embed_RejectsInvalid(t *testing.T) {
 }
 
 func TestVideo_Embed_NeedsNoMediaStorage(t *testing.T) {
-	svc := NewNewsService(testsupport.NewStubRepo(), slog.New(&captureHandler{}), nil, coverTestPublicBaseURL, nil)
+	svc := NewNewsService(testsupport.NewStubRepo(), slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil)
 
 	input := validInput()
 	input.VideoURL = "https://youtu.be/dQw4w9WgXcQ"
@@ -3123,7 +3128,7 @@ func TestVideo_Create_VideoKeyWinsOverURL(t *testing.T) {
 
 func TestVideo_Create_VideoKeyNoStorageUnavailable(t *testing.T) {
 	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, coverTestPublicBaseURL, nil)
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil)
 
 	input := validInput()
 	input.VideoKey = videoTestPendingKey("mp4")
@@ -3430,7 +3435,7 @@ func TestVideo_Update_VideoKeyCopyErrorKeepsOld(t *testing.T) {
 
 func TestVideo_Delete_NoStorageWithFileVideoSucceeds(t *testing.T) {
 	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, coverTestPublicBaseURL, nil)
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil)
 	ctx := context.Background()
 
 	slug := "video-article"
@@ -3818,7 +3823,7 @@ func TestImage_Presign_StorageErrorUnavailable(t *testing.T) {
 }
 
 func TestImage_Presign_NoStorageUnavailable(t *testing.T) {
-	svc := NewNewsService(testsupport.NewStubRepo(), slog.New(&captureHandler{}), nil, coverTestPublicBaseURL, nil)
+	svc := NewNewsService(testsupport.NewStubRepo(), slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil)
 
 	upload, err := svc.PresignImageUpload(context.Background(), UploadRequest{
 		ContentType: "image/jpeg",
@@ -4220,7 +4225,7 @@ func TestImage_Create_FetchErrors(t *testing.T) {
 
 func TestImage_Create_NilMediaWithPendingUnavailable(t *testing.T) {
 	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), &fakeImageStorage{}, coverTestPublicBaseURL, nil)
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), &fakeImageStorage{}, nil, coverTestPublicBaseURL, nil, nil, nil)
 
 	input := validInput()
 	input.Images = []string{imageTestPendingKey("jpg")}
@@ -4237,8 +4242,7 @@ func TestImage_Create_NilMediaWithPendingUnavailable(t *testing.T) {
 
 func TestImage_Create_NilMediaWithLinkUnavailable(t *testing.T) {
 	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), &fakeImageStorage{}, coverTestPublicBaseURL,
-		&fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"})
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), &fakeImageStorage{}, nil, coverTestPublicBaseURL, &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}, nil, nil)
 
 	input := validInput()
 	input.Images = []string{"https://pics.example/image"}
@@ -4441,7 +4445,7 @@ func TestImage_Update_NilImagesKeepsExisting(t *testing.T) {
 
 func TestImage_Update_KeepNeedsNothing(t *testing.T) {
 	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, coverTestPublicBaseURL, nil)
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil)
 	ctx := context.Background()
 
 	slug := "image-article"
@@ -4922,7 +4926,7 @@ func TestImage_Delete_NoImagesNoStorageCall(t *testing.T) {
 
 func TestImage_Delete_NoMediaWithOwnedImagesSucceeds(t *testing.T) {
 	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, coverTestPublicBaseURL, nil)
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil)
 	ctx := context.Background()
 
 	slug := "image-article"
@@ -4952,6 +4956,7 @@ type homeFeedStub struct {
 	heroItem   *models.News
 	heroErr    error
 	heroCalled bool
+	heroLang   models.Lang
 }
 
 // ListHomeFeed records the filter and returns the scripted window.
@@ -4974,9 +4979,10 @@ func (r *homeFeedStub) ListHomeFeed(_ context.Context, filter models.ListFilter)
 	return items[offset:end], nil
 }
 
-// GetHero records the call and returns the scripted hero.
-func (r *homeFeedStub) GetHero(_ context.Context) (*models.News, error) {
+// GetHero records the call and the requested language, and returns the scripted hero.
+func (r *homeFeedStub) GetHero(_ context.Context, lang models.Lang) (*models.News, error) {
 	r.heroCalled = true
+	r.heroLang = lang
 	if r.heroErr != nil {
 		return nil, r.heroErr
 	}
@@ -4986,7 +4992,7 @@ func (r *homeFeedStub) GetHero(_ context.Context) (*models.News, error) {
 
 func newHomeFeedService(homeItems []*models.News) (*NewsService, *homeFeedStub) {
 	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), homeItems: homeItems}
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, "", nil)
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil)
 
 	return svc, repo
 }
@@ -5007,7 +5013,7 @@ func TestListHomeFeed_ValidatesPagination(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, _ := newHomeFeedService(nil)
 
-			_, err := svc.ListHomeFeed(context.Background(), tt.page, tt.limit)
+			_, err := svc.ListHomeFeed(context.Background(), tt.page, tt.limit, "")
 
 			require.Error(t, err)
 			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
@@ -5018,7 +5024,7 @@ func TestListHomeFeed_ValidatesPagination(t *testing.T) {
 func TestListHomeFeed_ClampsLimitToMax(t *testing.T) {
 	svc, repo := newHomeFeedService(nil)
 
-	result, err := svc.ListHomeFeed(context.Background(), 1, 100000)
+	result, err := svc.ListHomeFeed(context.Background(), 1, 100000, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, MaxPageLimit, result.Limit)
@@ -5043,7 +5049,7 @@ func TestListHomeFeed_RequestsExtraRowForNextPage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, repo := newHomeFeedService(nil)
 
-			result, err := svc.ListHomeFeed(context.Background(), tt.page, tt.limit)
+			result, err := svc.ListHomeFeed(context.Background(), tt.page, tt.limit, "")
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantLimit, repo.lastHome.Limit,
@@ -5070,7 +5076,7 @@ func TestListHomeFeed_TrimsExtraRowAndSetsHasMore(t *testing.T) {
 	}
 	svc, _ := newHomeFeedService(items)
 
-	result, err := svc.ListHomeFeed(context.Background(), 1, 2)
+	result, err := svc.ListHomeFeed(context.Background(), 1, 2, "")
 
 	require.NoError(t, err)
 	require.Len(t, result.Items, 2, "the extra probe row must be trimmed from the result")
@@ -5091,7 +5097,7 @@ func TestListHomeFeed_HasMoreFalseWhenFittingInLimit(t *testing.T) {
 		PublishedAt: &publishedAt,
 	}})
 
-	result, err := svc.ListHomeFeed(context.Background(), 1, 2)
+	result, err := svc.ListHomeFeed(context.Background(), 1, 2, "")
 
 	require.NoError(t, err)
 	require.Len(t, result.Items, 1)
@@ -5103,9 +5109,9 @@ func TestListHomeFeed_RepoFailurePropagatesAndLogs(t *testing.T) {
 	inner := testsupport.NewStubRepo()
 	handler := &captureHandler{}
 	repo := &homeFeedStub{StubRepo: inner, homeErr: cause}
-	svc := NewNewsService(repo, slog.New(handler), nil, "", nil)
+	svc := NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil)
 
-	_, err := svc.ListHomeFeed(context.Background(), 1, 10)
+	_, err := svc.ListHomeFeed(context.Background(), 1, 10, "")
 
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, cause), "the repository cause must be preserved, got %v", err)
@@ -5125,9 +5131,9 @@ func TestGetHero_ReturnsHero(t *testing.T) {
 		PublishedAt: &publishedAt,
 	}
 	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), heroItem: want}
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, "", nil)
+	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil)
 
-	got, err := svc.GetHero(context.Background())
+	got, err := svc.GetHero(context.Background(), "")
 
 	require.NoError(t, err)
 	require.NotNil(t, got)
@@ -5138,9 +5144,9 @@ func TestGetHero_ReturnsHero(t *testing.T) {
 func TestGetHero_ReturnsNilWhenNone(t *testing.T) {
 	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), heroErr: errs.ErrNewsNotFound}
 	handler := &captureHandler{}
-	svc := NewNewsService(repo, slog.New(handler), nil, "", nil)
+	svc := NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil)
 
-	got, err := svc.GetHero(context.Background())
+	got, err := svc.GetHero(context.Background(), "")
 
 	require.NoError(t, err, "a missing hero is an expected outcome, not an error")
 	assert.Nil(t, got, "no hero must return (nil, nil)")
@@ -5153,9 +5159,9 @@ func TestGetHero_WrapsRepositoryError(t *testing.T) {
 	cause := errors.New("db is down")
 	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), heroErr: cause}
 	handler := &captureHandler{}
-	svc := NewNewsService(repo, slog.New(handler), nil, "", nil)
+	svc := NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil)
 
-	got, err := svc.GetHero(context.Background())
+	got, err := svc.GetHero(context.Background(), "")
 
 	require.Error(t, err)
 	assert.Nil(t, got)

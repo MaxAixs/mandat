@@ -24,6 +24,7 @@ type searchFakeRepo struct {
 	searchCalls int
 	lastQuery   string
 	lastLimit   int
+	lastLang    models.Lang
 }
 
 var _ NewsRepository = (*searchFakeRepo)(nil)
@@ -32,6 +33,10 @@ func (r *searchFakeRepo) Create(context.Context, *models.News) error { return ni
 
 func (r *searchFakeRepo) GetBySlug(context.Context, string) (*models.News, error) {
 	return nil, errs.ErrNewsNotFound
+}
+
+func (r *searchFakeRepo) GetLocalizedBySlug(_ context.Context, slug string, lang models.Lang) (*models.News, error) {
+	return r.GetBySlug(context.Background(), slug)
 }
 
 func (r *searchFakeRepo) List(context.Context, models.ListFilter) ([]*models.News, error) {
@@ -46,7 +51,7 @@ func (r *searchFakeRepo) ListHomeFeed(context.Context, models.ListFilter) ([]*mo
 	return nil, nil
 }
 
-func (r *searchFakeRepo) GetHero(context.Context) (*models.News, error) {
+func (r *searchFakeRepo) GetHero(context.Context, models.Lang) (*models.News, error) {
 	return nil, nil
 }
 
@@ -54,9 +59,15 @@ func (r *searchFakeRepo) Update(context.Context, *models.News) error { return ni
 
 func (r *searchFakeRepo) Delete(context.Context, uuid.UUID) error { return nil }
 
-func (r *searchFakeRepo) SearchPublished(_ context.Context, query string, limit int) ([]*models.News, error) {
+func (r *searchFakeRepo) SearchPublished(
+	_ context.Context,
+	query string,
+	lang models.Lang,
+	limit int,
+) ([]*models.News, error) {
 	r.searchCalls++
 	r.lastQuery = query
+	r.lastLang = lang
 	r.lastLimit = limit
 	if r.searchErr != nil {
 		return nil, r.searchErr
@@ -68,7 +79,7 @@ func (r *searchFakeRepo) SearchPublished(_ context.Context, query string, limit 
 func newSearchTestService(repo *searchFakeRepo) *NewsService {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	return NewNewsService(repo, logger, nil, "", nil)
+	return NewNewsService(repo, logger, nil, nil, "", nil, nil, nil)
 }
 
 func TestSearchPublished_EmptyQueryReturnsEmptyList(t *testing.T) {
@@ -86,7 +97,7 @@ func TestSearchPublished_EmptyQueryReturnsEmptyList(t *testing.T) {
 			repo := &searchFakeRepo{}
 			svc := newSearchTestService(repo)
 
-			result, err := svc.SearchPublished(context.Background(), tt.query, 7)
+			result, err := svc.SearchPublished(context.Background(), tt.query, "", 7)
 
 			require.NoError(t, err, "a blank query must not be an error: live suggestions clear the field")
 			require.NotNil(t, result)
@@ -114,7 +125,7 @@ func TestSearchPublished_TrimsQuery(t *testing.T) {
 			repo := &searchFakeRepo{}
 			svc := newSearchTestService(repo)
 
-			_, err := svc.SearchPublished(context.Background(), tt.query, 7)
+			_, err := svc.SearchPublished(context.Background(), tt.query, "", 7)
 
 			require.NoError(t, err)
 			assert.Equal(t, 1, repo.searchCalls, "a non-blank query must reach the repository once")
@@ -127,7 +138,7 @@ func TestSearchPublished_ClampsLimitAboveMax(t *testing.T) {
 	repo := &searchFakeRepo{}
 	svc := newSearchTestService(repo)
 
-	result, err := svc.SearchPublished(context.Background(), "уряд", 99)
+	result, err := svc.SearchPublished(context.Background(), "уряд", "", 99)
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -149,7 +160,7 @@ func TestSearchPublished_RejectsBadLimit(t *testing.T) {
 			repo := &searchFakeRepo{}
 			svc := newSearchTestService(repo)
 
-			_, err := svc.SearchPublished(context.Background(), "уряд", tt.limit)
+			_, err := svc.SearchPublished(context.Background(), "уряд", "", tt.limit)
 
 			require.Error(t, err)
 			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
@@ -166,7 +177,7 @@ func TestSearchPublished_RejectsQueryOver20Chars(t *testing.T) {
 		// Ukrainian letters are multi-byte: this proves the cap counts runes, not bytes.
 		query := strings.Repeat("я", 21)
 
-		_, err := svc.SearchPublished(context.Background(), query, 7)
+		_, err := svc.SearchPublished(context.Background(), query, "", 7)
 
 		require.Error(t, err)
 		assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
@@ -179,7 +190,7 @@ func TestSearchPublished_RejectsQueryOver20Chars(t *testing.T) {
 
 		query := strings.Repeat("я", 20)
 
-		_, err := svc.SearchPublished(context.Background(), query, 7)
+		_, err := svc.SearchPublished(context.Background(), query, "", 7)
 
 		require.NoError(t, err, "exactly 20 runes is still within the cap")
 		assert.Equal(t, 1, repo.searchCalls)
@@ -215,7 +226,7 @@ func TestSearchPublished_OrdersAndShapesResult(t *testing.T) {
 			repo := &searchFakeRepo{items: items}
 			svc := newSearchTestService(repo)
 
-			result, err := svc.SearchPublished(context.Background(), "бюджет", tt.limit)
+			result, err := svc.SearchPublished(context.Background(), "бюджет", "", tt.limit)
 
 			require.NoError(t, err)
 			require.NotNil(t, result)
@@ -233,7 +244,7 @@ func TestSearchPublished_ReturnsNonNilItemsWhenRepoReturnsNil(t *testing.T) {
 	repo := &searchFakeRepo{items: nil}
 	svc := newSearchTestService(repo)
 
-	result, err := svc.SearchPublished(context.Background(), "нічого", 7)
+	result, err := svc.SearchPublished(context.Background(), "нічого", "", 7)
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -255,7 +266,7 @@ func TestSearchPublished_RejectsMalformedQuery(t *testing.T) {
 			repo := &searchFakeRepo{}
 			svc := newSearchTestService(repo)
 
-			_, err := svc.SearchPublished(context.Background(), tt.query, 7)
+			_, err := svc.SearchPublished(context.Background(), tt.query, "", 7)
 
 			require.Error(t, err)
 			assert.True(t, errors.Is(err, errs.ErrInvalidInput),
@@ -271,7 +282,7 @@ func TestSearchPublished_PropagatesRepoError(t *testing.T) {
 	repo := &searchFakeRepo{searchErr: cause}
 	svc := newSearchTestService(repo)
 
-	_, err := svc.SearchPublished(context.Background(), "уряд", 7)
+	_, err := svc.SearchPublished(context.Background(), "уряд", "", 7)
 
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, cause), "the repository cause must survive wrapping, got %v", err)

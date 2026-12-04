@@ -89,13 +89,17 @@ type News struct {
 	PublishedAt *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// Translations holds the non-original languages; filled only for the admin panel.
+	Translations map[Lang]*Translation
 }
 
 // ListFilter selects a window of news: up to Limit rows after skipping Offset.
-// Nil Status and Category mean all statuses and categories.
+// Nil Status and Category mean all statuses and categories. A non-empty Lang returns
+// the texts in that language, falling back to the original where no translation is done.
 type ListFilter struct {
 	Status   *Status
 	Category *Category
+	Lang     Lang
 	Limit    int
 	Offset   int
 }

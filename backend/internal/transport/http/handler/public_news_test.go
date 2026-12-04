@@ -51,7 +51,7 @@ func setupPublicRouter(t *testing.T) (http.Handler, *testsupport.StubRepo) {
 	t.Helper()
 	repo := testsupport.NewStubRepo()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := service.NewNewsService(repo, logger, nil, "", nil)
+	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil)
 
 	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
 		AllowedOrigins: []string{allowedOrigin},
@@ -341,13 +341,13 @@ const publishedDetailBody = `{"category":"Міжнародні новини","ti
 // publicDetailFields is the exact field set of a public detail payload.
 var publicDetailFields = []string{
 	"slug", "category", "title", "description", "image_url",
-	"main_event", "hero", "source", "source_url", "video", "images", "views", "published_at", "text",
+	"main_event", "hero", "source", "source_url", "video", "images", "views", "published_at", "text", "lang",
 }
 
 // publicListFields is the exact field set of a public list item.
 var publicListFields = []string{
 	"slug", "category", "title", "description", "image_url",
-	"main_event", "hero", "views", "published_at",
+	"main_event", "hero", "views", "published_at", "lang",
 }
 
 func decodePublicDetail(t *testing.T, body []byte) map[string]any {
@@ -555,7 +555,7 @@ func setupPublicRouterWithViewer(t *testing.T) (http.Handler, *testsupport.StubR
 	t.Helper()
 	repo := testsupport.NewStubRepo()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := service.NewNewsService(repo, logger, nil, "", nil)
+	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil)
 
 	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
 		AllowedOrigins: []string{allowedOrigin},
@@ -1004,7 +1004,11 @@ type homeHeroErrorService struct {
 	heroErr error
 }
 
-func (s *homeHeroErrorService) GetPublishedBySlug(_ context.Context, slug string) (*models.News, error) {
+func (s *homeHeroErrorService) GetPublishedBySlug(
+	_ context.Context,
+	slug string,
+	lang string,
+) (*models.News, error) {
 	return nil, errs.ErrNewsNotFound
 }
 
@@ -1013,6 +1017,7 @@ func (s *homeHeroErrorService) ListPublished(
 	page int,
 	limit int,
 	category string,
+	lang string,
 ) (*service.ListResult, error) {
 	return &service.ListResult{Page: page, Limit: limit, Items: []*models.News{}}, nil
 }
@@ -1020,6 +1025,7 @@ func (s *homeHeroErrorService) ListPublished(
 func (s *homeHeroErrorService) SearchPublished(
 	_ context.Context,
 	query string,
+	lang string,
 	limit int,
 ) (*service.ListResult, error) {
 	return &service.ListResult{Page: 1, Limit: limit, Items: []*models.News{}}, nil
@@ -1029,6 +1035,7 @@ func (s *homeHeroErrorService) ListHomeFeed(
 	_ context.Context,
 	page int,
 	limit int,
+	lang string,
 ) (*service.ListResult, error) {
 	if s.homeErr != nil {
 		return nil, s.homeErr
@@ -1037,7 +1044,7 @@ func (s *homeHeroErrorService) ListHomeFeed(
 	return &service.ListResult{Page: page, Limit: limit, Items: []*models.News{}}, nil
 }
 
-func (s *homeHeroErrorService) GetHero(_ context.Context) (*models.News, error) {
+func (s *homeHeroErrorService) GetHero(_ context.Context, _ string) (*models.News, error) {
 	if s.heroErr != nil {
 		return nil, s.heroErr
 	}

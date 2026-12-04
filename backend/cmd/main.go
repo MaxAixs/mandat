@@ -19,6 +19,7 @@ import (
 	redisrepo "github.com/maxaixs/mandat/backend/internal/repository/redis"
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/storage/r2"
+	"github.com/maxaixs/mandat/backend/pkg/translator"
 	httptransport "github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/handler"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/middleware"
@@ -30,6 +31,12 @@ import (
 )
 
 const configFile = "config.yaml"
+
+// Redis key scopes of the login rate limits: per client IP and per username.
+const (
+	loginIPScope   = "login:ip"
+	loginUserScope = "login:user"
+)
 
 func main() {
 	if err := run(); err != nil {
@@ -73,19 +80,29 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("init r2 storage: %w", err)
 	}
+
+	openAI, err := translator.New(cfg.Translation.OpenAI)
+	if err != nil {
+		return fmt.Errorf("init openai translator: %w", err)
+	}
+	translationRepo := newsrepo.NewTranslationRepo(pool)
+	translationService := service.NewTranslationService(translationRepo, openAI, log, cfg.Translation.Queue)
+
 	newsService := service.NewNewsService(
 		newsRepo,
 		log,
 		r2client,
+		r2client,
 		cfg.Storage.PublicBase(),
 		imgdownloader.NewDownloader(cfg.Download),
-		service.WithMediaStorage(r2client),
+		translationRepo,
+		translationService,
 	)
 	authRepo := newsrepo.NewAuthRepo(pool)
 	sessionStore := redisrepo.NewSessionStore(redisClient)
 	rateLimitStore := redisrepo.NewRateLimitStore(redisClient)
-	loginIPLimiter := service.NewScopedRateLimitService(rateLimitStore, log, cfg.LoginRateLimit, "login:ip")
-	loginUserLimiter := service.NewScopedRateLimitService(rateLimitStore, log, cfg.LoginRateLimit, "login:user")
+	loginIPLimiter := service.NewScopedRateLimitService(rateLimitStore, log, cfg.LoginRateLimit, loginIPScope)
+	loginUserLimiter := service.NewScopedRateLimitService(rateLimitStore, log, cfg.LoginRateLimit, loginUserScope)
 	authService := service.NewAuthService(authRepo, sessionStore, loginUserLimiter, log, cfg.HTTP.SessionTTL)
 	authHandler := handler.NewAuthHandler(
 		authService,
@@ -160,6 +177,8 @@ func run() error {
 		}
 		telegramService.StartAutoRefresh(ctx, cfg.Telegram.RefreshInterval)
 	})
+
+	background.Go(func() { translationService.Run(ctx) })
 
 	runningLineHandler := handler.NewRunningLineHandler(exchangeService, fuelService)
 

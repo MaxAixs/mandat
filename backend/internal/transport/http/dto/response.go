@@ -29,6 +29,19 @@ type NewsResponse struct {
 	PublishedAt *time.Time     `json:"published_at"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
+	// Translations are keyed by the non-original language codes; empty when disabled.
+	Translations map[string]*TranslationResponse `json:"translations"`
+}
+
+// TranslationResponse is an article translation shown in the admin panel.
+type TranslationResponse struct {
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Text        string    `json:"text"`
+	Status      string    `json:"status"`
+	Manual      bool      `json:"manual"`
+	Error       string    `json:"error"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // ListResponse is a page of news articles.
@@ -50,6 +63,8 @@ type PublicNewsResponse struct {
 	Hero        bool       `json:"hero"`
 	Views       int64      `json:"views"`
 	PublishedAt *time.Time `json:"published_at"`
+	// Lang is the language the texts are in: the requested one, or the original as a fallback.
+	Lang string `json:"lang"`
 }
 
 // PublicHeroResponse is the home-page hero article; Item is null when there is none.
@@ -81,6 +96,8 @@ type PublicNewsDetailResponse struct {
 	Images      []string       `json:"images"`
 	Views       int64          `json:"views"`
 	PublishedAt *time.Time     `json:"published_at"`
+	// Lang is the language the texts are in: the requested one, or the original as a fallback.
+	Lang string `json:"lang"`
 }
 
 // HealthResponse is the successful response of a health probe.
@@ -179,6 +196,7 @@ func NewsToPublicResponse(news *models.News) *PublicNewsResponse {
 		Hero:        news.Hero,
 		Views:       news.Views,
 		PublishedAt: news.PublishedAt,
+		Lang:        news.Language,
 	}
 }
 
@@ -203,6 +221,7 @@ func NewsToPublicDetailResponse(news *models.News) *PublicNewsDetailResponse {
 		Images:      ImagesToResponse(news.ImageURLs),
 		Views:       news.Views,
 		PublishedAt: news.PublishedAt,
+		Lang:        news.Language,
 	}
 }
 
@@ -232,5 +251,26 @@ func NewsToResponse(news *models.News) *NewsResponse {
 		PublishedAt: news.PublishedAt,
 		CreatedAt:   news.CreatedAt,
 		UpdatedAt:   news.UpdatedAt,
+
+		Translations: TranslationsToResponse(news.Translations),
 	}
+}
+
+// TranslationsToResponse maps the article translations onto a JSON object keyed by language;
+// none gives an empty object.
+func TranslationsToResponse(translations map[models.Lang]*models.Translation) map[string]*TranslationResponse {
+	result := make(map[string]*TranslationResponse, len(translations))
+	for lang, translation := range translations {
+		result[string(lang)] = &TranslationResponse{
+			Title:       translation.Title,
+			Description: translation.Description,
+			Text:        translation.Text,
+			Status:      string(translation.Status),
+			Manual:      translation.Manual,
+			Error:       translation.Error,
+			UpdatedAt:   translation.UpdatedAt,
+		}
+	}
+
+	return result
 }

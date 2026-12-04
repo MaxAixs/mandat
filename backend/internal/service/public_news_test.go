@@ -17,7 +17,7 @@ func newPublicTestService() (*NewsService, *testsupport.StubRepo, *captureHandle
 	repo := testsupport.NewStubRepo()
 	handler := &captureHandler{}
 
-	return NewNewsService(repo, slog.New(handler), nil, "", nil), repo, handler
+	return NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil), repo, handler
 }
 
 // createPublished stores a published article and returns it.
@@ -44,7 +44,7 @@ func TestListPublished_ReturnsOnlyPublishedArticles(t *testing.T) {
 
 	published := createPublished(t, svc, "Перша публікація")
 
-	result, err := svc.ListPublished(ctx, 1, 10, "")
+	result, err := svc.ListPublished(ctx, 1, 10, "", "")
 	require.NoError(t, err)
 	require.Len(t, result.Items, 1)
 	assert.Equal(t, published.Slug, result.Items[0].Slug)
@@ -69,7 +69,7 @@ func TestListPublished_Validation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, repo := newTestService()
 
-			_, err := svc.ListPublished(context.Background(), tt.page, tt.limit, "")
+			_, err := svc.ListPublished(context.Background(), tt.page, tt.limit, "", "")
 
 			require.Error(t, err)
 			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
@@ -82,7 +82,7 @@ func TestListPublished_Validation(t *testing.T) {
 func TestListPublished_ClampsLimitToMax(t *testing.T) {
 	svc, repo := newTestService()
 
-	result, err := svc.ListPublished(context.Background(), 3, 100000, "")
+	result, err := svc.ListPublished(context.Background(), 3, 100000, "", "")
 	require.NoError(t, err)
 
 	assert.Equal(t, MaxPageLimit, result.Limit)
@@ -97,7 +97,7 @@ func TestListPublished_RepoFailurePropagatesAndLogs(t *testing.T) {
 	svc, repo, handler := newPublicTestService()
 	repo.ListPublishedErr = cause
 
-	_, err := svc.ListPublished(context.Background(), 1, 10, "")
+	_, err := svc.ListPublished(context.Background(), 1, 10, "", "")
 
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, cause), "the repository cause must be preserved, got %v", err)
@@ -108,7 +108,7 @@ func TestListPublished_RepoFailurePropagatesAndLogs(t *testing.T) {
 // publishedDetailService is the contract the public article page needs.
 // Asserting it keeps these tests compiling until the method exists.
 type publishedDetailService interface {
-	GetPublishedBySlug(ctx context.Context, slug string) (*models.News, error)
+	GetPublishedBySlug(ctx context.Context, slug string, lang string) (*models.News, error)
 }
 
 // requirePublishedDetail returns svc as a publishedDetailService.
@@ -116,7 +116,7 @@ func requirePublishedDetail(t *testing.T, svc *NewsService) publishedDetailServi
 	t.Helper()
 
 	detail, ok := any(svc).(publishedDetailService)
-	require.True(t, ok, "NewsService must implement GetPublishedBySlug(ctx, slug)")
+	require.True(t, ok, "NewsService must implement GetPublishedBySlug(ctx, slug, lang)")
 
 	return detail
 }
@@ -126,7 +126,7 @@ func TestGetPublishedBySlug_ReturnsPublishedArticle(t *testing.T) {
 	published := createPublished(t, svc, "Опублікована стаття")
 	detail := requirePublishedDetail(t, svc)
 
-	got, err := detail.GetPublishedBySlug(context.Background(), published.Slug)
+	got, err := detail.GetPublishedBySlug(context.Background(), published.Slug, "")
 
 	require.NoError(t, err)
 	require.NotNil(t, got)
@@ -142,7 +142,7 @@ func TestGetPublishedBySlug_RejectsDraft(t *testing.T) {
 	require.Equal(t, models.StatusDraft, draft.Status)
 	detail := requirePublishedDetail(t, svc)
 
-	got, err := detail.GetPublishedBySlug(context.Background(), draft.Slug)
+	got, err := detail.GetPublishedBySlug(context.Background(), draft.Slug, "")
 
 	require.Error(t, err)
 	assert.Nil(t, got, "a draft must not be returned to the public site")
@@ -155,7 +155,7 @@ func TestGetPublishedBySlug_WrapsRepositoryError(t *testing.T) {
 	repo.GetErr = cause
 	detail := requirePublishedDetail(t, svc)
 
-	got, err := detail.GetPublishedBySlug(context.Background(), "any-article")
+	got, err := detail.GetPublishedBySlug(context.Background(), "any-article", "")
 
 	require.Error(t, err)
 	assert.Nil(t, got)

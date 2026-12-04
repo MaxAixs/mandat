@@ -138,7 +138,7 @@ func TestStubRepo_GetHero_NewestMainRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := seedStubRepo(tt.seed...)
 
-			got, err := repo.GetHero(context.Background())
+			got, err := repo.GetHero(context.Background(), models.LangUA)
 
 			if tt.wantSlug == "" {
 				require.Error(t, err)

@@ -70,6 +70,13 @@ telegram:             # public channel whose subscriber count is shown on /adver
   channel_url: "https://t.me/mandat_ua" # https://t.me/<name> page, parsed for «N subscribers»
   refresh_interval: 1h  # how often the count is re-fetched (min 1m)
 
+translation:          # news translation uk/ru/en; on only with OPENAI_API_KEY in the env
+  model: gpt-5.6-luna   # the model tgbot_news_collector uses
+  request_timeout: 60s  # one OpenAI request
+  poll_interval: 10s    # queue check without a save signal (min 1s)
+  batch: 4              # translations claimed at once (1..20)
+  lease: 5m             # a claimed translation stays hidden from other workers; > request_timeout
+
 storage:              # Cloudflare R2; keys come from R2_ACCESS_KEY_ID /
   endpoint: ""        # R2_SECRET_ACCESS_KEY (or set R2_ACCOUNT_ID to derive it)
   bucket: ""         # or R2_ENDPOINT / R2_BUCKET env overrides

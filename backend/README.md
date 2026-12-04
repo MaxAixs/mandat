@@ -36,6 +36,7 @@ Secrets come from `.env` (git-ignored) through the environment:
 |---|---|---|
 | `DB_PASSWORD` | yes | PostgreSQL password (never put it in the yaml); Compose reads it from `.env` |
 | `REDIS_PASSWORD` | no | Only for deployments running the app directly against a password-protected Redis; the local Compose stack has none and does not forward it |
+| `OPENAI_API_KEY` | yes | OpenAI key of the background news translation (see «Translations»); the app does not start without it |
 
 ### Video and image uploads (Cloudflare R2)
 
@@ -98,6 +99,8 @@ moderator session cookie. Cross-origin frontend requests must include credential
 | `DELETE` | `/api/admin/news/:slug` | Delete an article (`200 OK`, empty body) |
 | `POST` | `/api/admin/news/video-uploads` | Presign a direct video upload: `{ "content_type", "size" }` → `{ "key", "upload_url", "expires_at" }` |
 | `POST` | `/api/admin/news/image-uploads` | Presign a direct image upload (same body and response) |
+| `PUT` | `/api/admin/news/:slug/translations/:lang` | Hand-edit a translation: `{ "title", "description", "text" }`; it becomes `done` + `manual` and is never overwritten automatically. Responds with the article |
+| `POST` | `/api/admin/news/:slug/translations/:lang/retranslate` | Queue the automatic translation again (drops a hand edit). Responds with the article |
 
 `page` starts at 1, `limit` defaults to 20 and is capped at 100. List responses
 are `{ "items", "page", "limit", "has_more" }`; `has_more` is true when a next page exists.
@@ -169,7 +172,29 @@ The value is validated per type; social types accept `name`, `@name` or a profil
 their own host and store the bare handle. Responses add the server-built `display` text and
 `href` link; `label` (at most 40 characters) replaces the type name on the page.
 
+## Translations
+
+The site speaks `uk`, `ru` and `en`. An article is written in one of them (`language`,
+default `uk`); the other two are translated in the background by OpenAI
+(`config.yaml` `translation.*`, key from `OPENAI_API_KEY`) and stored in
+`news_translations`. Saving an article never waits for OpenAI:
+
+- a new article, or a change of its title, description, text or language, queues the
+  automatic translations (hand-edited ones stay as they are);
+- the worker claims due rows (`FOR UPDATE SKIP LOCKED`, safe with several instances),
+  retries a failure after 1, 5 and 30 minutes and then marks it `failed`; a request
+  OpenAI refuses (400/401/403/404/422) fails at once;
+- a result is stored only if the original did not change meanwhile.
+
+Admin responses carry `translations: { "<lang>": { title, description, text, status,
+manual, error, updated_at } }` for the two non-original languages.
+
 ## Public API
+
+Every news endpoint below takes `lang=uk|ru|en` (default `uk`, anything else is `400`).
+Texts come in that language when its translation is done, else in the original; each
+card and article carries `lang`, the language its texts are actually in. Search matches
+the title in the requested language the same way.
 
 | Method | Path | Description |
 |---|---|---|

@@ -36,7 +36,7 @@ func setupRouter(t *testing.T) (http.Handler, *testsupport.StubRepo) {
 	t.Helper()
 	repo := testsupport.NewStubRepo()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := service.NewNewsService(repo, logger, nil, "", nil)
+	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil)
 
 	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
 		AllowedOrigins: []string{allowedOrigin},
@@ -197,6 +197,21 @@ func (s *recordingNewsService) List(
 // Delete is not exercised by these tests.
 func (s *recordingNewsService) Delete(_ context.Context, slug string) error {
 	return nil
+}
+
+// SaveTranslation is not exercised by these tests.
+func (s *recordingNewsService) SaveTranslation(
+	_ context.Context,
+	slug string,
+	lang string,
+	text models.TranslationText,
+) (*models.News, error) {
+	return r2Article(service.NewsInput{}), nil
+}
+
+// Retranslate is not exercised by these tests.
+func (s *recordingNewsService) Retranslate(_ context.Context, slug string, lang string) (*models.News, error) {
+	return r2Article(service.NewsInput{}), nil
 }
 
 // PresignVideoUpload records the request and returns the scripted result.
@@ -427,6 +442,19 @@ func (s *stubNewsVideoService) Delete(_ context.Context, _ string) error {
 	return nil
 }
 
+func (s *stubNewsVideoService) SaveTranslation(
+	_ context.Context,
+	_ string,
+	_ string,
+	_ models.TranslationText,
+) (*models.News, error) {
+	return r2Article(service.NewsInput{}), nil
+}
+
+func (s *stubNewsVideoService) Retranslate(_ context.Context, _ string, _ string) (*models.News, error) {
+	return r2Article(service.NewsInput{}), nil
+}
+
 func (s *stubNewsVideoService) PresignVideoUpload(
 	_ context.Context,
 	req service.UploadRequest,
@@ -531,6 +559,19 @@ func (s *stubNewsImageService) Delete(_ context.Context, _ string) error {
 	return nil
 }
 
+func (s *stubNewsImageService) SaveTranslation(
+	_ context.Context,
+	_ string,
+	_ string,
+	_ models.TranslationText,
+) (*models.News, error) {
+	return r2Article(service.NewsInput{}), nil
+}
+
+func (s *stubNewsImageService) Retranslate(_ context.Context, _ string, _ string) (*models.News, error) {
+	return r2Article(service.NewsInput{}), nil
+}
+
 func (s *stubNewsImageService) PresignImageUpload(
 	_ context.Context,
 	req service.UploadRequest,
@@ -589,7 +630,7 @@ func TestCreate_Returns201WithArticle(t *testing.T) {
 	var article map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &article))
 	assert.Equal(t, "draft", article["status"])
-	assert.Equal(t, "", article["language"])
+	assert.Equal(t, "uk", article["language"], "an empty original language defaults to uk")
 	assert.NotEmpty(t, article["id"])
 	assert.NotEmpty(t, article["created_at"])
 }

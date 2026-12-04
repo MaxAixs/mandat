@@ -28,6 +28,8 @@ type NewsService interface {
 	List(ctx context.Context, page int, limit int, status string, category string) (*service.ListResult, error)
 	Update(ctx context.Context, slug string, input service.NewsInput) (*models.News, error)
 	Delete(ctx context.Context, slug string) error
+	SaveTranslation(ctx context.Context, slug string, lang string, text models.TranslationText) (*models.News, error)
+	Retranslate(ctx context.Context, slug string, lang string) (*models.News, error)
 }
 
 // NewsHandler exposes news administration endpoints.
@@ -52,6 +54,8 @@ func (h *NewsHandler) Register(r *gin.RouterGroup) {
 	news.DELETE("/:slug", h.Delete)
 	news.POST("/video-uploads", h.PresignVideoUpload)
 	news.POST("/image-uploads", h.PresignImageUpload)
+	news.PUT("/:slug/translations/:lang", h.SaveTranslation)
+	news.POST("/:slug/translations/:lang/retranslate", h.Retranslate)
 }
 
 // Create handles POST /api/admin/news.
@@ -215,6 +219,39 @@ func (h *NewsHandler) PresignVideoUpload(c *gin.Context) {
 // PresignImageUpload handles POST /api/admin/news/image-uploads.
 func (h *NewsHandler) PresignImageUpload(c *gin.Context) {
 	writePresign(c, h.svc.PresignImageUpload)
+}
+
+// SaveTranslation handles PUT /api/admin/news/:slug/translations/:lang: a hand-edited
+// translation; responds with the article and its translations.
+func (h *NewsHandler) SaveTranslation(c *gin.Context) {
+	var req dto.TranslationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httptransport.WriteError(c, bindError(err))
+
+		return
+	}
+
+	news, err := h.svc.SaveTranslation(c.Request.Context(), c.Param("slug"), c.Param("lang"), req.ToText())
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.NewsToResponse(news))
+}
+
+// Retranslate handles POST /api/admin/news/:slug/translations/:lang/retranslate;
+// responds with the article and its translations.
+func (h *NewsHandler) Retranslate(c *gin.Context) {
+	news, err := h.svc.Retranslate(c.Request.Context(), c.Param("slug"), c.Param("lang"))
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.NewsToResponse(news))
 }
 
 // isMultipart reports multipart form submissions.

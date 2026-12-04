@@ -1829,7 +1829,7 @@ func TestNewsRepo_GetHero_PrefersAssignedOverNewestMain(t *testing.T) {
 	sportMain.MainEvent = true
 	require.NoError(t, repo.Create(ctx, sportMain))
 
-	got, err := repo.GetHero(ctx)
+	got, err := repo.GetHero(ctx, models.LangUA)
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	assert.Equal(t, "hero-pick-assigned", got.Slug, "the assigned hero must win over any main event")
@@ -1854,7 +1854,7 @@ func TestNewsRepo_GetHero_FallsBackToNewestMain(t *testing.T) {
 	plain.Category = models.CategoryRegional
 	require.NoError(t, repo.Create(ctx, plain))
 
-	got, err := repo.GetHero(ctx)
+	got, err := repo.GetHero(ctx, models.LangUA)
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	assert.Equal(t, "hero-fallback-sport-main", got.Slug, "without an assigned hero the newest main of any category is the hero")
@@ -1877,6 +1877,6 @@ func TestNewsRepo_GetHero_NotFoundWhenNone(t *testing.T) {
 	draftHero.Hero = true
 	require.NoError(t, repo.Create(ctx, draftHero))
 
-	_, err := repo.GetHero(ctx)
+	_, err := repo.GetHero(ctx, models.LangUA)
 	assert.True(t, errors.Is(err, errs.ErrNewsNotFound), "with no hero and no mains the hero pick must be missing, expected ErrNewsNotFound, got %v", err)
 }

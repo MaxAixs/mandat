@@ -65,7 +65,7 @@ func TestNewsRepo_SearchPublished(t *testing.T) {
 	}
 
 	t.Run("published titles newest first, drafts excluded", func(t *testing.T) {
-		items, err := repo.SearchPublished(ctx, "Пошуков", 10)
+		items, err := repo.SearchPublished(ctx, "Пошуков", models.LangUA, 10)
 		require.NoError(t, err)
 		require.Len(t, items, 2, "only published articles may match; the matching draft must stay hidden")
 		assert.Equal(t, []string{"search-newer", "search-older"}, searchResultSlugs(items),
@@ -104,7 +104,7 @@ func TestNewsRepo_SearchPublished(t *testing.T) {
 
 	for _, tt := range literalWildcardTests {
 		t.Run(tt.name, func(t *testing.T) {
-			items, err := repo.SearchPublished(ctx, tt.query, 10)
+			items, err := repo.SearchPublished(ctx, tt.query, models.LangUA, 10)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantSlugs, searchResultSlugs(items),
 				"query %q must match titles literally", tt.query)
@@ -116,7 +116,7 @@ func TestNewsRepo_SearchPublished(t *testing.T) {
 	}
 
 	t.Run("limit is respected", func(t *testing.T) {
-		items, err := repo.SearchPublished(ctx, "Ліміт", 2)
+		items, err := repo.SearchPublished(ctx, "Ліміт", models.LangUA, 2)
 		require.NoError(t, err)
 		require.Len(t, items, 2, "LIMIT 2 must cap three matching published articles")
 		assert.Equal(t, []string{"search-limit-newest", "search-limit-middle"}, searchResultSlugs(items),

@@ -3,14 +3,10 @@ package service
 import (
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
 )
-
-// maxLanguageLen bounds the language code length.
-const maxLanguageLen = 10
 
 // validateNews normalizes the input in place and checks the editable article fields.
 func validateNews(input *NewsInput) error {
@@ -43,8 +39,8 @@ func validateNews(input *NewsInput) error {
 		return errs.NewValidationError("source", "source is required when source_url is set")
 	}
 
-	if utf8.RuneCountInString(input.Language) > maxLanguageLen {
-		return errs.NewValidationError("language", "language is too long")
+	if !models.Lang(input.Language).Valid() {
+		return errs.NewValidationError("language", fmt.Sprintf("unknown language %q", input.Language))
 	}
 
 	if slugify(input.Title) == "" {

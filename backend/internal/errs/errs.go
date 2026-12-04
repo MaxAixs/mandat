@@ -25,6 +25,10 @@ var (
 	ErrExchangeRatesNotFound = errors.New("exchange rates not found")
 	ErrFuelRatesNotFound     = errors.New("fuel rates not found")
 	ErrTelegramStatsNotFound = errors.New("telegram stats not found")
+
+	// ErrTranslationRejected is a translation the provider refused for good (bad request,
+	// auth, unusable output); retrying it unchanged cannot succeed.
+	ErrTranslationRejected = errors.New("translation rejected")
 )
 
 // ValidationError describes a rejected input field.

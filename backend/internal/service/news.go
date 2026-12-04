@@ -46,15 +46,20 @@ const (
 	coverKeySuffixBytes = 4
 )
 
+// pendingKeyPrefix holds direct uploads until an article claims them; an R2
+// lifecycle rule deletes whatever is left there after a day.
+const pendingKeyPrefix = "pending/"
+
 // NewsRepository is the persistence contract the service depends on.
 type NewsRepository interface {
 	Create(ctx context.Context, news *models.News) error
 	GetBySlug(ctx context.Context, slug string) (*models.News, error)
+	GetLocalizedBySlug(ctx context.Context, slug string, lang models.Lang) (*models.News, error)
 	List(ctx context.Context, filter models.ListFilter) ([]*models.News, error)
 	ListPublished(ctx context.Context, filter models.ListFilter) ([]*models.News, error)
 	ListHomeFeed(ctx context.Context, filter models.ListFilter) ([]*models.News, error)
-	GetHero(ctx context.Context) (*models.News, error)
-	SearchPublished(ctx context.Context, query string, limit int) ([]*models.News, error)
+	GetHero(ctx context.Context, lang models.Lang) (*models.News, error)
+	SearchPublished(ctx context.Context, query string, lang models.Lang, limit int) ([]*models.News, error)
 	Update(ctx context.Context, news *models.News) error
 	Delete(ctx context.Context, id uuid.UUID) error
 }
@@ -77,16 +82,17 @@ type MediaStorage interface {
 	Delete(ctx context.Context, key string) error
 }
 
-// pendingKeyPrefix holds direct uploads until an article claims them; an R2
-// lifecycle rule deletes whatever is left there after a day.
-const pendingKeyPrefix = "pending/"
+// NewsTranslationStore reads and edits article translations for the admin panel.
+// The service owns this contract; internal/repository/postgres implements it.
+type NewsTranslationStore interface {
+	ListTranslations(ctx context.Context, newsIDs []uuid.UUID) (map[uuid.UUID]map[models.Lang]*models.Translation, error)
+	SaveTranslation(ctx context.Context, newsID uuid.UUID, lang models.Lang, text models.TranslationText) error
+	Retranslate(ctx context.Context, newsID uuid.UUID, lang models.Lang) error
+}
 
-// NewsServiceOption customizes a NewsService.
-type NewsServiceOption func(*NewsService)
-
-// WithMediaStorage enables uploaded article videos and images.
-func WithMediaStorage(m MediaStorage) NewsServiceOption {
-	return func(s *NewsService) { s.media = m }
+// TranslationNotifier wakes the background translator after an article save.
+type TranslationNotifier interface {
+	Notify()
 }
 
 // ImageFetcher downloads pasted image URLs for cover storage.
@@ -103,31 +109,35 @@ type NewsService struct {
 	coverBaseURL string
 	fetcher      ImageFetcher
 	media        MediaStorage
+	translations NewsTranslationStore
+	notifier     TranslationNotifier
 }
 
 // NewNewsService creates a NewsService. Storage is required for cover uploads;
 // a nil fetcher stores pasted image URLs as-is instead of downloading them.
-// Uploaded videos and images need WithMediaStorage.
+// translations serves the admin translation views and edits (nil disables them);
+// notifier (may be nil) is woken after every save that can queue translations.
+// media stores uploaded videos and images (nil disables uploads).
 func NewNewsService(
 	repo NewsRepository,
 	logger *slog.Logger,
 	storage ImageStorage,
+	media MediaStorage,
 	publicBaseURL string,
 	fetcher ImageFetcher,
-	opts ...NewsServiceOption,
+	translations NewsTranslationStore,
+	notifier TranslationNotifier,
 ) *NewsService {
-	s := &NewsService{
+	return &NewsService{
 		repo:         repo,
 		logger:       logger,
 		storage:      storage,
+		media:        media,
 		coverBaseURL: publicBaseURL,
 		fetcher:      fetcher,
+		translations: translations,
+		notifier:     notifier,
 	}
-	for _, opt := range opts {
-		opt(s)
-	}
-
-	return s
 }
 
 // NewsInput is the editable article payload accepted by the service.
@@ -195,12 +205,16 @@ type coverImage struct {
 	contentType string
 }
 
-// Create derives a slug from the title and stores the article.
+// Create derives a slug from the title and stores the article; an empty language means uk.
+// The translations into the other languages are queued and the translator is notified.
 // Cover, video and images are validated before the row is written; if storing them
 // fails afterwards, the row is removed so no half-created article survives.
 func (s *NewsService) Create(ctx context.Context, input NewsInput) (*models.News, error) {
 	const fc = "newsService_Create"
 
+	if input.Language == "" {
+		input.Language = string(models.LangUA)
+	}
 	if err := validateNews(&input); err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
@@ -234,7 +248,10 @@ func (s *NewsService) Create(ctx context.Context, input NewsInput) (*models.News
 
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
+
 	if cover == nil && video.pendingKey == "" && len(images) == 0 {
+		s.notifyTranslations()
+
 		return news, nil
 	}
 
@@ -249,11 +266,12 @@ func (s *NewsService) Create(ctx context.Context, input NewsInput) (*models.News
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 	s.releaseMedia(ctx, nil, news, stored, plan)
+	s.notifyTranslations()
 
 	return news, nil
 }
 
-// GetBySlug returns one article or errs.ErrNewsNotFound.
+// GetBySlug returns one article with its translations (when enabled) or errs.ErrNewsNotFound.
 func (s *NewsService) GetBySlug(ctx context.Context, slug string) (*models.News, error) {
 	const fc = "newsService_GetBySlug"
 
@@ -263,15 +281,24 @@ func (s *NewsService) GetBySlug(ctx context.Context, slug string) (*models.News,
 
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
+	if err := s.attachTranslations(ctx, news); err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
 
 	return news, nil
 }
 
-// GetPublishedBySlug returns one published article or errs.ErrNewsNotFound.
-func (s *NewsService) GetPublishedBySlug(ctx context.Context, slug string) (*models.News, error) {
+// GetPublishedBySlug returns one published article in lang ("" means uk; the original
+// when no translation is done) or errs.ErrNewsNotFound; an unknown lang is invalid input.
+func (s *NewsService) GetPublishedBySlug(ctx context.Context, slug string, lang string) (*models.News, error) {
 	const fc = "newsService_GetPublishedBySlug"
 
-	news, err := s.repo.GetBySlug(ctx, slug)
+	siteLang, err := parseLang(lang)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	news, err := s.repo.GetLocalizedBySlug(ctx, slug, siteLang)
 	if err != nil {
 		s.logFailure(ctx, "failed to get published news article", fc, err)
 
@@ -284,7 +311,8 @@ func (s *NewsService) GetPublishedBySlug(ctx context.Context, slug string) (*mod
 	return news, nil
 }
 
-// List returns a page of articles, optionally filtered by status and category.
+// List returns a page of articles, optionally filtered by status and category, with their
+// translations (when enabled) loaded in one query.
 func (s *NewsService) List(
 	ctx context.Context,
 	page int,
@@ -327,21 +355,35 @@ func (s *NewsService) List(
 	if hasMore {
 		items = items[:limit]
 	}
+	if err := s.attachTranslations(ctx, items...); err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
 
 	return &ListResult{Items: items, Page: page, Limit: limit, HasMore: hasMore}, nil
 }
 
-// ListPublished returns a page of published articles for the public site.
-func (s *NewsService) ListPublished(ctx context.Context, page int, limit int, category string) (*ListResult, error) {
+// ListPublished returns a page of published articles for the public site in lang
+// (see GetPublishedBySlug).
+func (s *NewsService) ListPublished(
+	ctx context.Context,
+	page int,
+	limit int,
+	category string,
+	lang string,
+) (*ListResult, error) {
 	const fc = "newsService_ListPublished"
 
 	limit, err := normalizePage(page, limit)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
+	siteLang, err := parseLang(lang)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
 
 	// One extra row reveals whether a next page exists.
-	filter := models.ListFilter{Limit: limit + 1, Offset: (page - 1) * limit}
+	filter := models.ListFilter{Lang: siteLang, Limit: limit + 1, Offset: (page - 1) * limit}
 	if category != "" {
 		parsed := models.Category(category)
 		if !parsed.Valid() {
@@ -366,17 +408,22 @@ func (s *NewsService) ListPublished(ctx context.Context, page int, limit int, ca
 }
 
 // ListHomeFeed returns a page of the home-page cards: no hero article, the newest
-// other category main event first, then newest first.
-func (s *NewsService) ListHomeFeed(ctx context.Context, page int, limit int) (*ListResult, error) {
+// other category main event first, then newest first; texts in lang (see GetPublishedBySlug).
+func (s *NewsService) ListHomeFeed(ctx context.Context, page int, limit int, lang string) (*ListResult, error) {
 	const fc = "newsService_ListHomeFeed"
 
 	limit, err := normalizePage(page, limit)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
+	siteLang, err := parseLang(lang)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
 
 	// One extra row reveals whether a next page exists.
-	items, err := s.repo.ListHomeFeed(ctx, models.ListFilter{Limit: limit + 1, Offset: (page - 1) * limit})
+	filter := models.ListFilter{Lang: siteLang, Limit: limit + 1, Offset: (page - 1) * limit}
+	items, err := s.repo.ListHomeFeed(ctx, filter)
 	if err != nil {
 		s.logFailure(ctx, "failed to list home news feed", fc, err)
 
@@ -393,10 +440,16 @@ func (s *NewsService) ListHomeFeed(ctx context.Context, page int, limit int) (*L
 
 // GetHero returns the article for the home-page hero: the assigned «Головна подія»,
 // else the newest category main event. Nil means the site shows its static hero.
-func (s *NewsService) GetHero(ctx context.Context) (*models.News, error) {
+// Texts in lang (see GetPublishedBySlug).
+func (s *NewsService) GetHero(ctx context.Context, lang string) (*models.News, error) {
 	const fc = "newsService_GetHero"
 
-	news, err := s.repo.GetHero(ctx)
+	siteLang, err := parseLang(lang)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	news, err := s.repo.GetHero(ctx, siteLang)
 	if errors.Is(err, errs.ErrNewsNotFound) {
 		return nil, nil
 	}
@@ -409,14 +462,19 @@ func (s *NewsService) GetHero(ctx context.Context) (*models.News, error) {
 	return news, nil
 }
 
-// SearchPublished returns up to limit published articles whose title contains query.
-func (s *NewsService) SearchPublished(ctx context.Context, query string, limit int) (*ListResult, error) {
+// SearchPublished returns up to limit published articles whose title in lang contains query
+// (see GetPublishedBySlug).
+func (s *NewsService) SearchPublished(ctx context.Context, query string, lang string, limit int) (*ListResult, error) {
 	const fc = "newsService_SearchPublished"
 
 	if limit < 1 {
 		return nil, fmt.Errorf("%s: %w: limit must be at least 1", fc, errs.ErrInvalidInput)
 	}
 	resolvedLimit := min(limit, MaxSearchLimit)
+	siteLang, err := parseLang(lang)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
 
 	trimmedQuery := strings.TrimSpace(query)
 	if trimmedQuery == "" {
@@ -429,7 +487,7 @@ func (s *NewsService) SearchPublished(ctx context.Context, query string, limit i
 		return nil, fmt.Errorf("%s: %w: query too long", fc, errs.ErrInvalidInput)
 	}
 
-	items, err := s.repo.SearchPublished(ctx, trimmedQuery, resolvedLimit)
+	items, err := s.repo.SearchPublished(ctx, trimmedQuery, siteLang, resolvedLimit)
 	if err != nil {
 		s.logFailure(ctx, "failed to search published news articles", fc, err)
 
@@ -444,6 +502,7 @@ func (s *NewsService) SearchPublished(ctx context.Context, query string, limit i
 
 // Update applies the editable fields of an existing article.
 // The slug is fixed at creation and never changes, so links stay valid.
+// Translations made from a changed original are queued again and the translator is notified.
 func (s *NewsService) Update(ctx context.Context, slug string, input NewsInput) (*models.News, error) {
 	const fc = "newsService_Update"
 
@@ -495,8 +554,128 @@ func (s *NewsService) Update(ctx context.Context, slug string, input NewsInput) 
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 	s.releaseMedia(ctx, existing, news, stored, plan)
+	s.notifyTranslations()
 
 	return news, nil
+}
+
+// SaveTranslation stores a hand-edited translation of the article in lang and returns the
+// article with its translations. lang must be a site language other than the original.
+func (s *NewsService) SaveTranslation(
+	ctx context.Context,
+	slug string,
+	lang string,
+	text models.TranslationText,
+) (*models.News, error) {
+	const fc = "newsService_SaveTranslation"
+
+	text.Title = strings.TrimSpace(text.Title)
+	text.Description = strings.TrimSpace(text.Description)
+	text.Text = strings.TrimSpace(text.Text)
+	if text.Title == "" {
+		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("title", "title is required"))
+	}
+
+	news, target, err := s.translationTarget(ctx, slug, lang)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	if err := s.translations.SaveTranslation(ctx, news.ID, target, text); err != nil {
+		s.logFailure(ctx, "failed to save news translation", fc, err)
+
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	if err := s.attachTranslations(ctx, news); err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return news, nil
+}
+
+// Retranslate queues the automatic translation of the article in lang again, dropping a
+// hand edit, and returns the article with its translations.
+func (s *NewsService) Retranslate(ctx context.Context, slug string, lang string) (*models.News, error) {
+	const fc = "newsService_Retranslate"
+
+	news, target, err := s.translationTarget(ctx, slug, lang)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	if err := s.translations.Retranslate(ctx, news.ID, target); err != nil {
+		s.logFailure(ctx, "failed to queue news translation", fc, err)
+
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	s.notifyTranslations()
+
+	if err := s.attachTranslations(ctx, news); err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return news, nil
+}
+
+// translationTarget loads the article and checks lang is a site language other than its original.
+func (s *NewsService) translationTarget(ctx context.Context, slug string, lang string) (*models.News, models.Lang, error) {
+	const fc = "newsService_translationTarget"
+
+	if s.translations == nil {
+		return nil, "", fmt.Errorf("%s: %w: translations are not configured", fc, errs.ErrServiceUnavailable)
+	}
+	target := models.Lang(lang)
+	if !target.Valid() {
+		return nil, "", fmt.Errorf("%s: %w", fc, errs.NewValidationError("lang", fmt.Sprintf("unknown language %q", lang)))
+	}
+
+	news, err := s.repo.GetBySlug(ctx, slug)
+	if err != nil {
+		s.logFailure(ctx, "failed to load news article", fc, err)
+
+		return nil, "", fmt.Errorf("%s: %w", fc, err)
+	}
+	if string(target) == news.Language {
+		return nil, "", fmt.Errorf("%s: %w", fc, errs.NewValidationError("lang", "the original language has no translation"))
+	}
+
+	return news, target, nil
+}
+
+// attachTranslations loads the translations of items in one query; a no-op when disabled.
+func (s *NewsService) attachTranslations(ctx context.Context, items ...*models.News) error {
+	const fc = "newsService_attachTranslations"
+
+	if s.translations == nil || len(items) == 0 {
+		return nil
+	}
+
+	ids := make([]uuid.UUID, 0, len(items))
+	for _, news := range items {
+		ids = append(ids, news.ID)
+	}
+
+	translations, err := s.translations.ListTranslations(ctx, ids)
+	if err != nil {
+		s.logFailure(ctx, "failed to load news translations", fc, err)
+
+		return fmt.Errorf("%s: %w", fc, err)
+	}
+
+	for _, news := range items {
+		news.Translations = translations[news.ID]
+	}
+
+	return nil
+}
+
+// notifyTranslations wakes the background translator after a save, when one is running.
+func (s *NewsService) notifyTranslations() {
+	if s.notifier != nil {
+		s.notifier.Notify()
+	}
 }
 
 // Delete removes an article by slug together with its owned cover, video and images.
@@ -777,6 +956,19 @@ func (s *NewsService) logFailure(ctx context.Context, msg string, fc string, err
 	}
 
 	s.logger.ErrorContext(ctx, msg, "fc", fc, "error", err)
+}
+
+// parseLang reads a public lang parameter: empty means Ukrainian, unknown is invalid input.
+func parseLang(lang string) (models.Lang, error) {
+	if lang == "" {
+		return models.LangUA, nil
+	}
+	siteLang := models.Lang(lang)
+	if !siteLang.Valid() {
+		return "", fmt.Errorf("%w: unknown language %q", errs.ErrInvalidInput, lang)
+	}
+
+	return siteLang, nil
 }
 
 // normalizePage validates page and limit and caps limit at MaxPageLimit.

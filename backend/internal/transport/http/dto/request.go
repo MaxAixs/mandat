@@ -45,3 +45,15 @@ func (r NewsRequest) ToInput() service.NewsInput {
 		Images:      r.Images,
 	}
 }
+
+// TranslationRequest is the body of a hand-edited translation.
+type TranslationRequest struct {
+	Title       string `json:"title" binding:"required"`
+	Description string `json:"description"`
+	Text        string `json:"text"`
+}
+
+// ToText maps the request body onto the translatable article text.
+func (r TranslationRequest) ToText() models.TranslationText {
+	return models.TranslationText{Title: r.Title, Description: r.Description, Text: r.Text}
+}
