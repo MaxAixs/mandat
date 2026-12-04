@@ -20,8 +20,8 @@ The superpowers workflow is unchanged; only the model performing each role diffe
 | Role | Model | Agent |
 |------|-------|-------|
 | Brainstorming, plans, code, coordination, fixing review findings | Claude (Claude Code) | primary session |
-| Writing tests (RED step of TDD) | `opencode-go/muse-spark-1.3-contributor` | `test-author` opencode agent |
-| Code review | `opencode-go/muse-spark-1.3-contributor` | `reviewer` opencode agent |
+| Writing tests (RED step of TDD) | `opencode/hy4-flash-free` | `test-author` opencode agent |
+| Code review | `opencode/hy4-flash-free` | `reviewer` opencode agent |
 
 - The primary session runs in Claude Code and dispatches the opencode agents from the repo root:
   `opencode run --agent test-author "<task brief>"` and `opencode run --agent reviewer "<scope>"`.
