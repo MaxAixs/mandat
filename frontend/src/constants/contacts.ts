@@ -5,6 +5,13 @@ import type { ContactType } from '@/types'
 export const CONTACTS_PATH = '/contacts'
 export const CONTACTS_TITLE = 'Наші контакти'
 
+/**
+ * Marks the place in static page text where a link to the contacts page goes
+ * (the editorial email is not public yet); rendered by ContactsLinkText.
+ */
+export const CONTACTS_LINK_MARK = '{contacts}'
+export const CONTACTS_LINK_LABEL = 'сторінку «Контакти»'
+
 /** Type names shown in the admin panel and on the page when a contact has no label. */
 export const CONTACT_TYPE_LABELS: Record<ContactType, string> = {
   email: 'Email',

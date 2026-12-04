@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-rubric-removal-tests"
+  },
+  "include": [
+    "../rubric-removal.test.tsx",
+    "assets.d.ts",
+    "lucide-react.d.ts",
+    "../../src/pages/Admin.tsx",
+    "../../src/components/admin/NewsEditorDialog.tsx"
+  ]
+}

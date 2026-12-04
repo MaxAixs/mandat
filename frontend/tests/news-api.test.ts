@@ -18,24 +18,22 @@ const SPORT_CATEGORY_ENCODED = '%D0%A1%D0%BF%D0%BE%D1%80%D1%82'
 const originalFetch = globalThis.fetch
 
 const payload: NewsFormValues = {
-  category: 'Новини',
+  category: 'Міжнародні новини',
   title: 'Тестова новина',
   description: 'Короткий опис',
   text: 'Повний текст',
   language: 'uk',
   status: 'draft',
-  featured: false,
   main_event: true,
   image_url: '',
 }
 
 const publicNewsItem: PublicNews = {
   slug: 'main-event-news',
-  category: 'Новини',
+  category: 'Міжнародні новини',
   title: 'Головна подія дня',
   description: 'Короткий опис головної події',
   image_url: 'https://cdn.example.com/main-event.jpg',
-  featured: false,
   main_event: true,
   views: 120,
   published_at: '2026-10-25T11:35:00Z',

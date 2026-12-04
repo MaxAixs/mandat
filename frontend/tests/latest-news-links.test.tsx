@@ -38,7 +38,7 @@ function makeItem(overrides: Partial<LatestNewsItem> = {}): LatestNewsItem {
   return {
     id: 'test-slug',
     time: '14:35',
-    source: 'Новини',
+    source: 'Міжнародні новини',
     important: false,
     title: 'Тестовий заголовок новини',
     ...overrides,

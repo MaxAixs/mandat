@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "outDir": "/tmp/opencode/mandat-home-selection-api-tests"
+  },
+  "include": ["../home-selection-api.test.ts"]
+}

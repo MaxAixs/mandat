@@ -47,12 +47,11 @@ async function loadNewsCard(): Promise<ComponentType<NewsCardProps>> {
 function makeArticle(overrides: Partial<Article> = {}): Article {
   return {
     id: 'test-slug',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестовий заголовок новини',
     excerpt: 'Короткий опис новини для картки',
     views: '12,4\u00A0тис.',
     publishedAt: '25.10.2026, 14:35',
-    featured: false,
     imageUrl: 'https://cdn.example.com/news-card.jpg',
     ...overrides,
   }
@@ -83,10 +82,10 @@ function renderCard(NewsCard: ComponentType<NewsCardProps>, props: NewsCardProps
   )
 }
 
-test('NewsCard renders the large-block classes for the large prop without featured data', async () => {
+test('NewsCard renders the large-block classes for the large prop', async () => {
   const NewsCard = await loadNewsCard()
   const html = renderCard(NewsCard, {
-    article: makeArticle({ id: 'large-without-featured', featured: false }),
+    article: makeArticle({ id: 'large-card' }),
     large: true,
   })
 
@@ -111,10 +110,10 @@ test('NewsCard renders the large-block classes for the large prop without featur
   )
 })
 
-test('NewsCard keeps the regular classes without the large prop and featured data', async () => {
+test('NewsCard keeps the regular classes without the large prop', async () => {
   const NewsCard = await loadNewsCard()
   const html = renderCard(NewsCard, {
-    article: makeArticle({ id: 'regular', featured: false }),
+    article: makeArticle({ id: 'regular' }),
   })
 
   const linkClasses = classTokens(openingAttributes(html, 'a'))

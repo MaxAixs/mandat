@@ -1,5 +1,5 @@
 import { useCallback, useState, type FormEvent } from 'react'
-import { CalendarDays, Image, LoaderCircle, Star } from 'lucide-react'
+import { CalendarDays, Crown, Image, LoaderCircle } from 'lucide-react'
 
 import NewsImagesField from '@/components/admin/NewsImagesField'
 import NewsVideoField from '@/components/admin/NewsVideoField'
@@ -30,14 +30,14 @@ import { validateNewsPayload, type NewsValidationErrors } from '@/lib/news-valid
 import type { AdminNews, Category, NewsFormValues } from '@/types'
 
 const emptyNews: NewsFormValues = {
-  category: 'Новини',
+  category: 'Міжнародні новини',
   title: '',
   description: '',
   text: '',
   language: 'uk',
   status: 'published',
-  featured: false,
   main_event: false,
+  hero: false,
   image_url: '',
   source: '',
   source_url: '',
@@ -66,8 +66,8 @@ export default function NewsEditorDialog({ article, busy = false, error, onClose
           text: article.text,
           language: article.language,
           status: 'published',
-          featured: article.featured,
           main_event: article.main_event,
+          hero: article.hero ?? false,
           image_url: article.image_url,
           source: article.source ?? '',
           source_url: article.source_url ?? '',
@@ -123,7 +123,7 @@ export default function NewsEditorDialog({ article, busy = false, error, onClose
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex max-h-[92vh] max-w-3xl flex-col gap-0 overflow-hidden rounded-none border-mandat-line bg-mandat-surface p-0 text-mandat-text shadow-2xl shadow-black/50"
+        className="flex max-h-[94vh] flex-col sm:max-w-5xl gap-0 overflow-hidden rounded-none border-mandat-line bg-mandat-surface p-0 text-mandat-text shadow-2xl shadow-black/50"
       >
         <DialogHeader className="border-b border-mandat-line px-6 py-5 text-left md:px-8">
           <div className="mb-1 text-[11px] font-semibold tracking-[0.2em] text-mandat-red-bright">
@@ -194,7 +194,7 @@ export default function NewsEditorDialog({ article, busy = false, error, onClose
                 onChange={(event) => update('text', event.target.value)}
                 placeholder="Основний текст матеріалу..."
                 aria-invalid={Boolean(errors.text)}
-                className={`${inputClassName} min-h-40 resize-y`}
+                className={`${inputClassName} min-h-72 resize-y`}
               />
               {errors.text && <p className="text-xs text-mandat-red-bright">{errors.text}</p>}
             </div>
@@ -288,20 +288,7 @@ export default function NewsEditorDialog({ article, busy = false, error, onClose
               {errors.language && <p className="text-xs text-mandat-red-bright">{errors.language}</p>}
             </div>
 
-            <div className="flex items-center justify-between border border-mandat-line bg-mandat-bg px-4">
-              <Label htmlFor="news-featured" className="flex cursor-pointer items-center gap-2 text-sm">
-                <Star className="size-4 text-mandat-red-bright" />
-                На головній
-              </Label>
-              <Switch
-                id="news-featured"
-                checked={values.featured}
-                onCheckedChange={(checked) => update('featured', checked)}
-                className="data-[state=checked]:bg-mandat-red-bright data-[state=unchecked]:bg-mandat-line"
-              />
-            </div>
-
-            <div className="flex items-center justify-between border border-mandat-line bg-mandat-bg px-4">
+            <div className="flex h-11 items-center justify-between self-end border border-mandat-line bg-mandat-bg px-4">
               <Label htmlFor="news-main-event" className="flex cursor-pointer items-center gap-2 text-sm">
                 <CalendarDays className="size-4 text-mandat-red-bright" />
                 Головна новина категорії
@@ -310,6 +297,19 @@ export default function NewsEditorDialog({ article, busy = false, error, onClose
                 id="news-main-event"
                 checked={values.main_event}
                 onCheckedChange={(checked) => update('main_event', checked)}
+                className="data-[state=checked]:bg-mandat-red-bright data-[state=unchecked]:bg-mandat-line"
+              />
+            </div>
+
+            <div className="flex h-11 items-center justify-between self-end border border-mandat-line bg-mandat-bg px-4">
+              <Label htmlFor="news-hero" className="flex cursor-pointer items-center gap-2 text-sm">
+                <Crown className="size-4 text-mandat-red-bright" />
+                Головна подія
+              </Label>
+              <Switch
+                id="news-hero"
+                checked={values.hero ?? false}
+                onCheckedChange={(checked) => update('hero', checked)}
                 className="data-[state=checked]:bg-mandat-red-bright data-[state=unchecked]:bg-mandat-line"
               />
             </div>

@@ -125,13 +125,12 @@ function makeArticle(overrides: Partial<AdminNews> = {}): AdminNews {
   return {
     id: 'news-1',
     slug: 'news-1',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис новини',
     text: 'Повний текст новини',
     language: 'uk',
     status: 'published',
-    featured: false,
     main_event: false,
     image_url: '',
     views: 10,
@@ -212,6 +211,10 @@ function navButtons(navHtml: string): NavButton[] {
 test('Admin page category filter offers only news rubrics without «Реклама»', async () => {
   const html = await renderAdmin()
   const options = selectOptionLabels(html)
+  const expectedOptions = [
+    'Усі'.toLocaleLowerCase('uk'),
+    ...CATEGORIES.map((category) => category.toLocaleLowerCase('uk')),
+  ]
 
   assert.ok(
     options.length > 0,
@@ -231,10 +234,10 @@ test('Admin page category filter offers only news rubrics without «Реклам
     !html.includes('role="separator"'),
     `Admin page: expected no separator role in the category filter in:\n${html}`,
   )
-  assert.equal(
-    options.length,
-    CATEGORIES.length,
-    `Admin page: expected exactly the news rubrics in the filter, got [${options.join(', ')}] in:\n${html}`,
+  assert.deepEqual(
+    options,
+    expectedOptions,
+    `Admin page: expected the «Усі» option followed by exactly the news rubrics in the filter, got [${options.join(', ')}] in:\n${html}`,
   )
 })
 

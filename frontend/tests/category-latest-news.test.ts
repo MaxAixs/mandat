@@ -52,11 +52,10 @@ const originalFetch = globalThis.fetch
 function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
   return {
     slug: 'test-slug',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис',
     image_url: '',
-    featured: false,
     main_event: false,
     views: 0,
     published_at: null,

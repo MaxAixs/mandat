@@ -50,13 +50,12 @@ after(() => {
 const originalFetch = globalThis.fetch
 
 const payload: NewsFormValues = {
-  category: 'Новини',
+  category: 'Міжнародні новини',
   title: 'Тестова новина',
   description: 'Короткий опис',
   text: 'Повний текст',
   language: 'uk',
   status: 'draft',
-  featured: false,
   main_event: false,
   image_url: '',
 }
@@ -249,7 +248,7 @@ test('AdminNews carries an optional images list', () => {
 test('ArticleDetail carries an optional images list', () => {
   const article: ArticleDetail = {
     id: 'test-slug',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестова новина',
     excerpt: 'Короткий опис',
     views: '0',
@@ -264,11 +263,10 @@ test('ArticleDetail carries an optional images list', () => {
 function makePublicDetail(overrides: Partial<PublicNewsDetail> = {}): PublicNewsDetail {
   return {
     slug: 'image-article',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Новина з фото',
     description: 'Короткий опис',
     image_url: '',
-    featured: false,
     main_event: false,
     views: 0,
     published_at: null,

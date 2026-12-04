@@ -157,13 +157,12 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 const formValues: NewsFormValues = {
-  category: 'Новини',
+  category: 'Міжнародні новини',
   title: 'Тестова новина',
   description: 'Короткий опис',
   text: 'Повний текст',
   language: 'uk',
   status: 'draft',
-  featured: false,
   main_event: false,
   image_url: '',
 }
@@ -172,13 +171,12 @@ function makeArticle(overrides: Partial<AdminNews> = {}): AdminNews {
   return {
     id: 'news-1',
     slug: 'news-1',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис новини',
     text: 'Повний текст новини',
     language: 'uk',
     status: 'published',
-    featured: false,
     main_event: false,
     image_url: '',
     views: 10,

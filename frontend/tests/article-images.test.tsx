@@ -79,13 +79,12 @@ const IMAGE_C = 'https://cdn.example.com/images/image-c.jpg'
 function makeArticle(overrides: Partial<Article> = {}): Article {
   return {
     id: 'test-slug',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: ARTICLE_TITLE,
     excerpt: 'Короткий опис новини для картки',
     views: '12,4\u00A0тис.',
     publishedAt: '25.10.2026, 14:35',
     comments: '32 коментарі',
-    featured: false,
     imageUrl: COVER_URL,
     ...overrides,
   }

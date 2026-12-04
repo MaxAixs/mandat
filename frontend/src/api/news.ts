@@ -32,8 +32,8 @@ export interface PublicNews {
   title: string
   description: string
   image_url: string
-  featured: boolean
   main_event: boolean
+  hero?: boolean
   views: number
   published_at: string | null
 }
@@ -122,6 +122,21 @@ export function listPublicNews(page = 1, limit = 20, category?: Category): Promi
   if (category) query.set('category', category)
 
   return request<PublicNewsListResponse>(PUBLIC_NEWS_API_URL, `?${query.toString()}`)
+}
+
+// listHomeNews loads a page of the home-page cards (without the hero article).
+export function listHomeNews(page = 1, limit = 20): Promise<PublicNewsListResponse> {
+  const query = new URLSearchParams({
+    page: page.toString(),
+    limit: limit.toString(),
+  })
+
+  return request<PublicNewsListResponse>(PUBLIC_NEWS_API_URL, `/home?${query.toString()}`)
+}
+
+// getPublicHero loads the home-page hero article; item is null when there is none.
+export function getPublicHero(): Promise<{ item: PublicNews | null }> {
+  return request<{ item: PublicNews | null }>(PUBLIC_NEWS_API_URL, '/hero')
 }
 
 export function getPublicNews(slug: string): Promise<PublicNewsDetail> {

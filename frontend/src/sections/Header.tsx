@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { Search } from 'lucide-react'
 import { Link, NavLink, useLocation } from 'react-router'
 
-import SearchBox from '@/components/SearchBox'
 import MandatLogo from '@/components/MandatLogo'
 import { cn } from '@/lib/utils'
 import { NAV_LINKS } from '@/constants'
+import { SEARCH_LABEL, SEARCH_PATH } from '@/constants/search'
 
 export default function Header() {
-  const [searchOpen, setSearchOpen] = useState(false)
   const { pathname } = useLocation()
   const mobileNavRef = useRef<HTMLElement>(null)
 
@@ -42,22 +41,14 @@ export default function Header() {
               </Link>
             ))}
           </nav>
-          <div className="hidden xl:flex min-w-0 justify-self-end items-center gap-2.5">
-            <div className="w-[220px]">
-              <SearchBox />
-            </div>
-          </div>
-          <div className="hidden lg:block xl:hidden justify-self-end">
-            <button
-              type="button"
-              onClick={() => setSearchOpen((prev) => !prev)}
-              aria-label="Пошук новин"
-              aria-expanded={searchOpen}
-              className="w-10 h-10 grid place-items-center border border-mandat-line text-mandat-muted transition-colors hover:border-mandat-red-bright hover:text-mandat-text bg-transparent cursor-pointer"
-            >
-              {searchOpen ? <X size={18} /> : <Search size={18} />}
-            </button>
-          </div>
+          {/* Mobile: pinned to the right of the centred logo. Desktop: the last grid column. */}
+          <Link
+            to={SEARCH_PATH}
+            aria-label={SEARCH_LABEL}
+            className="absolute right-4 top-2.5 grid size-10 place-items-center border border-mandat-line text-mandat-muted no-underline transition-colors hover:border-mandat-red-bright hover:text-mandat-text sm:right-6 lg:static lg:justify-self-end"
+          >
+            <Search size={18} aria-hidden="true" />
+          </Link>
         </div>
         <nav
           ref={mobileNavRef}
@@ -82,11 +73,6 @@ export default function Header() {
             </NavLink>
           ))}
         </nav>
-        {searchOpen && (
-          <div className="hidden lg:block xl:hidden py-3">
-            <SearchBox autoFocus onNavigate={() => setSearchOpen(false)} />
-          </div>
-        )}
       </div>
     </header>
   )

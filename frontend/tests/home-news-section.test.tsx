@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import type { ComponentType } from 'react'
 
-import type { Article, Category } from '../src/types'
+import type { Article } from '../src/types'
 
 // Compiled src modules import through the '@/...' alias; Node needs it resolved
 // at runtime, exactly like the other frontend tests do.
@@ -33,7 +33,7 @@ moduleInternals._resolveFilename = function resolveAlias(request, ...rest) {
 }
 
 // ---------------------------------------------------------------------------
-// «Головні новини» now loads its own page through useCategoryNews. The server
+// «Головні новини» loads its own page through useHomeFeed. The server
 // renderer never runs effects, so the tests inject the hook state a browser
 // would obtain, while the section markup and NewsCard stay the real code.
 // ---------------------------------------------------------------------------
@@ -51,15 +51,14 @@ interface HomeNewsHookState {
 }
 
 interface HomeNewsHookCall {
-  category: Category | null
   limit: number | undefined
 }
 
-type HomeNewsHook = (category: Category | null, limit?: number) => HomeNewsHookState
+type HomeNewsHook = (limit?: number) => HomeNewsHookState
 
-function unavailableHook(category: Category | null): HomeNewsHookState {
+function unavailableHook(limit: number | undefined): HomeNewsHookState {
   throw new Error(
-    `News rendered the home feed («${String(category)}») without a configured useCategoryNews test state`,
+    `News rendered the home feed without a configured useHomeFeed test state (limit ${String(limit)})`,
   )
 }
 
@@ -68,21 +67,21 @@ const hookCalls: HomeNewsHookCall[] = []
 
 // A stable proxy, so switching the state between renders keeps working after
 // News.js has already been loaded and cached.
-const hookProxy: HomeNewsHook = (category, limit) => {
-  hookCalls.push({ category, limit })
+const hookProxy: HomeNewsHook = (limit) => {
+  hookCalls.push({ limit })
 
-  return currentHook(category, limit)
+  return currentHook(limit)
 }
 
 moduleInternals._load = function loadWithHomeNewsHook(request, parent, ...rest) {
   const parentFilename = (parent as { filename?: string } | undefined)?.filename ?? ''
   const importsHomeNewsHook =
-    request === '@/hooks/use-category-news' ||
+    request === '@/hooks/use-home-feed' ||
     (parentFilename.endsWith(path.join('sections', 'News.js')) &&
-      request.endsWith('use-category-news'))
+      request.endsWith('use-home-feed'))
 
   if (importsHomeNewsHook) {
-    return { __esModule: true, default: hookProxy, useCategoryNews: hookProxy }
+    return { __esModule: true, default: hookProxy, useHomeFeed: hookProxy }
   }
 
   return originalLoad.call(moduleInternals, request, parent, ...rest)
@@ -166,12 +165,11 @@ async function renderNews(): Promise<string> {
 function makeArticle(overrides: Partial<Article> = {}): Article {
   return {
     id: 'test-slug',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестовий заголовок новини',
     excerpt: 'Короткий опис новини для картки',
-    views: '12,4\u00A0тис.',
+    views: '12,4\u00a0тис.',
     publishedAt: '25.10.2026, 14:35',
-    featured: false,
     imageUrl: 'https://cdn.example.com/news-card.jpg',
     ...overrides,
   }
@@ -212,6 +210,13 @@ function largeCardCount(html: string): number {
   return html.split('lg:col-span-2').length - 1
 }
 
+function visibleText(html: string): string {
+  return decodeHtml(html.replace(/<[^>]*>/g, ' '))
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function decodeHtml(value: string): string {
   return value
     .replace(/&lt;/g, '<')
@@ -220,13 +225,6 @@ function decodeHtml(value: string): string {
     .replace(/&#x27;/g, "'")
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&')
-}
-
-function visibleText(html: string): string {
-  return decodeHtml(html.replace(/<[^>]*>/g, ' '))
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
 }
 
 interface ButtonElement {
@@ -272,62 +270,35 @@ function assertPagination(html: string, page: number, backDisabled: boolean, nex
 }
 
 // ---------------------------------------------------------------------------
-// Large mosaic card
+// Home feed loading and the large first card
 // ---------------------------------------------------------------------------
 
-test('News renders only the first featured article as the large card', async () => {
-  const first = makeArticle({ id: 'first-featured', featured: true })
-  const second = makeArticle({ id: 'second-featured', featured: true })
-  const third = makeArticle({ id: 'regular-third' })
-  installFakeHook({ articles: [first, second, third], page: 1, hasNextPage: true })
+test('News loads the home feed page of six through useHomeFeed', async () => {
+  const articles = [makeArticle({ id: 'first' }), makeArticle({ id: 'second' })]
+  installFakeHook({ articles, page: 1, hasNextPage: true })
 
   const html = await renderNews()
-
-  assert.equal(
-    largeCardCount(html),
-    1,
-    `expected at most one large mosaic card, got ${largeCardCount(html)} in:\n${html}`,
-  )
-
-  const firstClasses = cardClasses(html, first.id)
-  assert.ok(firstClasses, `expected a card for ${first.id} in:\n${html}`)
-  assert.ok(
-    firstClasses.includes('lg:col-span-2'),
-    `expected the first featured article to render large in:\n${html}`,
-  )
-
-  for (const article of [second, third]) {
-    const classes = cardClasses(html, article.id)
-    assert.ok(classes, `expected a card for ${article.id} in:\n${html}`)
-    assert.ok(
-      !classes.includes('lg:col-span-2'),
-      `expected ${article.id} at index > 0 not to render large in:\n${html}`,
-    )
-    assert.ok(
-      !classes.includes('lg:row-span-2'),
-      `expected ${article.id} at index > 0 not to span two rows in:\n${html}`,
-    )
-  }
 
   // The section loads the unfiltered home feed itself: six articles per page.
   assert.deepEqual(
     hookCalls,
-    [{ category: null, limit: 6 }],
-    'expected «Головні новини» to load the home feed page of six without a rubric filter',
+    [{ limit: 6 }],
+    'expected «Головні новини» to load the home feed page of six through useHomeFeed',
   )
+  for (const article of articles) {
+    assert.ok(
+      cardClasses(html, article.id),
+      `expected a card for ${article.id} in:\n${html}`,
+    )
+  }
   assertPagination(html, 1, true, false)
 })
 
-test('News renders the mosaic leader large when it is the main event', async () => {
-  const leader = makeArticle({ id: 'mosaic-leader', mainEvent: true, featured: false })
-  const featuredLater = makeArticle({ id: 'featured-later', featured: true })
-  const mainEventLater = makeArticle({ id: 'main-event-later', mainEvent: true })
+test('News renders the first card large on page 1 when it is a main event', async () => {
+  const leader = makeArticle({ id: 'home-leader', mainEvent: true })
+  const secondMain = makeArticle({ id: 'second-main', mainEvent: true })
   const regular = makeArticle({ id: 'regular' })
-  installFakeHook({
-    articles: [leader, featuredLater, mainEventLater, regular],
-    page: 2,
-    hasNextPage: false,
-  })
+  installFakeHook({ articles: [leader, secondMain, regular], page: 1, hasNextPage: true })
 
   const html = await renderNews()
 
@@ -342,11 +313,11 @@ test('News renders the mosaic leader large when it is the main event', async () 
   for (const className of ['lg:col-span-2', 'lg:row-span-2']) {
     assert.ok(
       leaderClasses.includes(className),
-      `expected the main-event leader to render large with ${className} in:\n${html}`,
+      `expected the main-event first card to render large with ${className} in:\n${html}`,
     )
   }
 
-  for (const later of [featuredLater, mainEventLater]) {
+  for (const later of [secondMain, regular]) {
     const laterClasses = cardClasses(html, later.id)
     assert.ok(laterClasses, `expected a card for ${later.id} in:\n${html}`)
     assert.ok(
@@ -355,20 +326,42 @@ test('News renders the mosaic leader large when it is the main event', async () 
     )
   }
 
-  assertPagination(html, 2, false, true)
+  assertPagination(html, 1, true, false)
 })
 
-test('News keeps every card regular when the leader is neither featured nor a main event', async () => {
-  const leader = makeArticle({ id: 'plain-leader', featured: false, mainEvent: false })
-  const featuredLater = makeArticle({ id: 'featured-later', featured: true })
+test('News keeps every card regular on page 1 when the first card is not a main event', async () => {
+  const leader = makeArticle({ id: 'plain-leader' })
+  const mainEventLater = makeArticle({ id: 'main-event-later', mainEvent: true })
   const regular = makeArticle({ id: 'regular' })
-  installFakeHook({ articles: [leader, featuredLater, regular], page: 1, hasNextPage: false })
+  installFakeHook({ articles: [leader, mainEventLater, regular], page: 1, hasNextPage: false })
 
   const html = await renderNews()
 
   assert.equal(
     largeCardCount(html),
     0,
-    `expected no large mosaic card when the leader is plain, got ${largeCardCount(html)} in:\n${html}`,
+    `expected no large mosaic card when the first card is plain, got ${largeCardCount(html)} in:\n${html}`,
   )
+  assertPagination(html, 1, true, true)
+})
+
+test('News keeps every card regular beyond page 1 even when the first card is a main event', async () => {
+  const leader = makeArticle({ id: 'page-two-leader', mainEvent: true })
+  const regular = makeArticle({ id: 'regular' })
+  installFakeHook({ articles: [leader, regular], page: 2, hasNextPage: false })
+
+  const html = await renderNews()
+
+  assert.equal(
+    largeCardCount(html),
+    0,
+    `expected no large mosaic card beyond page 1, got ${largeCardCount(html)} in:\n${html}`,
+  )
+  const leaderClasses = cardClasses(html, leader.id)
+  assert.ok(leaderClasses, `expected a card for ${leader.id} in:\n${html}`)
+  assert.ok(
+    !leaderClasses.includes('lg:col-span-2'),
+    `expected the page 2 main-event leader not to render large in:\n${html}`,
+  )
+  assertPagination(html, 2, false, true)
 })

@@ -442,11 +442,10 @@ function requestParams(request: PendingRequest): URLSearchParams {
 function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
   return {
     slug: 'test-slug',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис',
     image_url: '',
-    featured: false,
     main_event: false,
     views: 0,
     published_at: null,
@@ -485,7 +484,7 @@ test('useCategoryNews without a filter requests the unfiltered first page', asyn
   assert.equal(params.has('category'), false)
 
   requests[0].respond({
-    items: [makeItem({ slug: 'all-1', category: 'Новини', title: 'Новина без фільтра' })],
+    items: [makeItem({ slug: 'all-1', category: 'Міжнародні новини', title: 'Новина без фільтра' })],
     page: 1,
     limit: 20,
   })
@@ -505,7 +504,7 @@ test('useCategoryNews resets to the first page when the filter changes from null
   const requests = installDeferredFetch()
   const driver = await mount(null)
 
-  requests[0].respond({ items: makeItems(20, 'all', 'Новини'), page: 1, limit: 20 })
+  requests[0].respond({ items: makeItems(20, 'all', 'Міжнародні новини'), page: 1, limit: 20 })
   await settle(driver)
   assert.equal(stateOf(driver).hasNextPage, true)
 
@@ -515,7 +514,7 @@ test('useCategoryNews resets to the first page when the filter changes from null
   await settle(driver)
   assert.equal(requests.length, 2)
   assert.equal(requestParams(requests[1]).get('page'), '2')
-  requests[1].respond({ items: makeItems(20, 'all-page-2', 'Новини'), page: 2, limit: 20 })
+  requests[1].respond({ items: makeItems(20, 'all-page-2', 'Міжнародні новини'), page: 2, limit: 20 })
   await settle(driver)
   assert.equal(stateOf(driver).page, 2)
 

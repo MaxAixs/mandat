@@ -54,17 +54,16 @@ after(() => {
 })
 
 interface NewsEditorDialogProps {
-  article?: AdminNews
+  article?: EditorArticle
   busy?: boolean
   error?: string | null
   onClose: () => void
   onSave: (values: NewsFormValues) => void
 }
 
-// The admin editor consumes the main-event flag from the API; keeping it on an
-// intersection lets this suite fail on the missing switch before the field
-// lands in the shared contract.
-type AdminNewsWithMainEvent = AdminNews & { main_event: boolean }
+// EditorArticle mirrors AdminNews without the removed `featured` flag, so the
+// fixtures compile both before and after the flag is dropped.
+type EditorArticle = Omit<AdminNews, 'featured'>
 
 async function loadNewsEditorDialog(): Promise<ComponentType<NewsEditorDialogProps>> {
   const editorModule = await import('../src/components/admin/NewsEditorDialog')
@@ -72,17 +71,16 @@ async function loadNewsEditorDialog(): Promise<ComponentType<NewsEditorDialogPro
   return editorModule.default as ComponentType<NewsEditorDialogProps>
 }
 
-function makeArticle(overrides: Partial<AdminNewsWithMainEvent> = {}): AdminNewsWithMainEvent {
+function makeArticle(overrides: Partial<EditorArticle> = {}): EditorArticle {
   return {
     id: 'news-1',
     slug: 'news-1',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис новини',
     text: 'Повний текст новини',
     language: 'uk',
     status: 'published',
-    featured: false,
     image_url: '',
     video: null,
     views: 10,
@@ -136,7 +134,7 @@ function switchForLabel(
 
 let editorPromise: Promise<ComponentType<NewsEditorDialogProps>> | undefined
 
-async function renderEditor(article?: AdminNewsWithMainEvent): Promise<string> {
+async function renderEditor(article?: EditorArticle): Promise<string> {
   editorPromise ??= loadNewsEditorDialog()
   const NewsEditorDialog = await editorPromise
 
@@ -184,27 +182,39 @@ test('NewsEditorDialog mirrors article.main_event in the «Головна нов
   }
 })
 
-test('NewsEditorDialog keeps the existing «На головній» switch tied to featured', async () => {
-  const cases = [
+test('NewsEditorDialog keeps the «Головна подія» switch for a new article', async () => {
+  const html = await renderEditor()
+  const heroSwitch = switchForLabel(html, 'Головна подія')
+
+  assert.ok(heroSwitch, `expected a «Головна подія» switch in the editor markup:\n${html}`)
+  assert.equal(heroSwitch.id, 'news-hero', `expected the hero switch to use id="news-hero" in:\n${html}`)
+  assert.equal(attribute(heroSwitch.attributes, 'aria-checked'), 'false')
+})
+
+test('NewsEditorDialog renders no «На головній» switch once featured is removed', async () => {
+  const variants: Array<{ name: string; article?: EditorArticle }> = [
+    { name: 'new article', article: undefined },
     {
-      article: makeArticle({ featured: true, main_event: false }),
-      expected: 'true',
+      name: 'main event article',
+      article: makeArticle({ main_event: true }),
     },
     {
-      article: makeArticle({ featured: false, main_event: true }),
-      expected: 'false',
+      name: 'hero article',
+      article: makeArticle({ hero: true }),
     },
   ]
 
-  for (const { article, expected } of cases) {
+  for (const { name, article } of variants) {
     const html = await renderEditor(article)
-    const featuredSwitch = switchForLabel(html, 'На головній')
 
-    assert.ok(featuredSwitch, `expected the existing «На головній» switch in:\n${html}`)
     assert.equal(
-      attribute(featuredSwitch.attributes, 'aria-checked'),
-      expected,
-      `expected «На головній» to keep tracking article.featured in:\n${html}`,
+      switchForLabel(html, 'На головній'),
+      undefined,
+      `${name}: expected no «На головній» switch in:\n${html}`,
+    )
+    assert.ok(
+      !html.includes('news-featured'),
+      `${name}: expected no #news-featured switch id in:\n${html}`,
     )
   }
 })

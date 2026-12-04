@@ -445,11 +445,10 @@ function requestParams(request: PendingRequest): URLSearchParams {
 function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
   return {
     slug: 'test-slug',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис',
     image_url: '',
-    featured: false,
     main_event: false,
     views: 0,
     published_at: null,
@@ -520,8 +519,8 @@ test('useCategoryNews reports hasNextPage when a full page is returned', async (
     excerpt: 'Короткий опис',
     views: '0',
     publishedAt: '25.10.2026, 12:00',
-    featured: false,
     mainEvent: false,
+    hero: false,
     imageUrl: undefined,
   })
 })

@@ -53,7 +53,7 @@ after(() => {
   }
 })
 
-async function loadNewsCard(): Promise<ComponentType<{ article: Article }>> {
+async function loadNewsCard(): Promise<ComponentType<{ article: Article; large?: boolean }>> {
   const newsCardModule = await import('../src/components/NewsCard')
 
   return newsCardModule.default
@@ -70,12 +70,11 @@ async function loadHero(): Promise<ComponentType<HeroProps>> {
 function makeArticle(overrides: Partial<Article> = {}): Article {
   return {
     id: 'test-slug',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестовий заголовок новини',
     excerpt: 'Короткий опис новини для картки',
     views: '12,4\u00A0тис.',
     publishedAt: '25.10.2026, 14:35',
-    featured: false,
     imageUrl: 'https://cdn.example.com/news-card.jpg',
     ...overrides,
   }
@@ -150,11 +149,11 @@ function isDesktopBottomRight(classes: string[]): boolean {
   )
 }
 
-test('NewsCard keeps featured grid spans on the featured outer link only', async () => {
+test('NewsCard renders the prominent grid spans only when the large prop is set', async () => {
   const NewsCard = await loadNewsCard()
-  const featuredHtml = renderToStaticMarkup(
+  const largeHtml = renderToStaticMarkup(
     <MemoryRouter>
-      <NewsCard article={makeArticle({ id: 'featured', featured: true })} />
+      <NewsCard article={makeArticle({ id: 'large' })} large={true} />
     </MemoryRouter>,
   )
   const regularHtml = renderToStaticMarkup(
@@ -163,13 +162,13 @@ test('NewsCard keeps featured grid spans on the featured outer link only', async
     </MemoryRouter>,
   )
 
-  const featuredClasses = classTokens(openingAttributes(featuredHtml, 'a'))
+  const largeClasses = classTokens(openingAttributes(largeHtml, 'a'))
   const regularClasses = classTokens(openingAttributes(regularHtml, 'a'))
 
   for (const className of ['lg:col-span-2', 'lg:row-span-2']) {
     assert.ok(
-      featuredClasses.includes(className),
-      `expected the featured outer link to retain ${className} in:\n${featuredHtml}`,
+      largeClasses.includes(className),
+      `expected the large outer link to include ${className} in:\n${largeHtml}`,
     )
     assert.ok(
       !regularClasses.includes(className),

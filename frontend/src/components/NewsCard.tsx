@@ -1,4 +1,4 @@
-import { Eye } from 'lucide-react'
+// TODO: restore `import { Eye } from 'lucide-react'` when view counts are shown again.
 import { Link } from 'react-router'
 
 import type { Article } from '@/types'
@@ -12,8 +12,7 @@ export default function NewsCard({
   large?: boolean
   showCategory?: boolean
 }) {
-  const featured = article.featured ?? false
-  const prominent = large ?? featured
+  const prominent = large ?? false
 
   return (
     <Link
@@ -67,10 +66,12 @@ export default function NewsCard({
           </h3>
           <p className={`text-mandat-muted mt-2.5 ${prominent ? 'text-[15px]' : 'text-[14px]'}`}>{article.excerpt}</p>
           <div className="mt-6 flex gap-4 border-t border-mandat-line pt-3.5 text-[12.5px] uppercase tracking-wider text-mandat-muted">
+            {/* TODO: uncomment to show view counts again when the time comes.
             <span className="inline-flex items-center gap-1.5 text-mandat-red-bright">
               <Eye className="size-3.5" aria-hidden="true" />
               {article.views}
             </span>
+            */}
             <span>{article.publishedAt}</span>
             {article.comments && <span>{article.comments}</span>}
           </div>

@@ -61,13 +61,12 @@ async function loadHeader(): Promise<ComponentType> {
 function makeArticle(overrides: Partial<Article> = {}): Article {
   return {
     id: 'test-slug',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестовий заголовок новини',
     excerpt: 'Короткий опис новини для картки',
     views: '12,4\u00A0тис.',
     publishedAt: '25.10.2026, 14:35',
     comments: '32 коментарі',
-    featured: false,
     imageUrl: 'https://cdn.example.com/news-card.jpg',
     ...overrides,
   }
@@ -80,7 +79,6 @@ function makeArticleDetail(overrides: Partial<ArticleDetail> = {}): ArticleDetai
       category: 'Міжнародні новини',
       title: 'Повний заголовок статті',
       excerpt: 'Стислий опис статті',
-      featured: true,
       imageUrl: 'https://cdn.example.com/article-cover.jpg',
     }),
     text:
@@ -135,7 +133,6 @@ test('NewsCard wraps the whole card in an encoded article link', async () => {
     category: 'Міжнародні новини',
     title: 'Картка зі складним слагом',
     excerpt: 'Опис картки зі складним слагом',
-    featured: true,
   })
   const expectedHref = `/news/${encodeURIComponent(slug)}`
 

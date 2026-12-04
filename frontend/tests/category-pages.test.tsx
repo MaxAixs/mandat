@@ -169,7 +169,6 @@ function makeArticle(
     excerpt: 'Короткий опис новини для картки',
     views: '12,4\u00A0тис.',
     publishedAt: '25.10.2026, 14:35',
-    featured: false,
     mainEvent: false,
     imageUrl: 'https://cdn.example.com/news-card.jpg',
     ...overrides,
@@ -372,10 +371,10 @@ test('NAV_LINKS points every rubric to its route and keeps the other links', () 
   assert.equal(NAV_LINKS.length, 7, 'the header must contain exactly the seven rubric links')
   assert.deepEqual(
     NAV_LINKS.map((link) => link.label),
-    ['Новини', 'Політика', 'Міжнародні новини', 'Регіональні новини', 'Спорт', 'Інтерв\'ю', 'Про нас'],
+    ['Головна', 'Політика', 'Міжнародні новини', 'Регіональні новини', 'Спорт', 'Інтерв\'ю', 'Про нас'],
     'the header must list the seven rubrics in navigation order',
   )
-  assert.equal(hrefByLabel.get('Новини'), '/', '«Новини» must keep the home route')
+  assert.equal(hrefByLabel.get('Головна'), '/', '«Головна» must keep the home route')
   assert.equal(hrefByLabel.get('Політика'), '/politics', '«Політика» must open /politics')
   assert.equal(
     hrefByLabel.get('Міжнародні новини'),
@@ -401,7 +400,7 @@ test('Header renders the exact rubric hrefs for Sport and International', async 
   )
 
   for (const { label, href } of [
-    { label: 'Новини', href: '/' },
+    { label: 'Головна', href: '/' },
     { label: 'Міжнародні новини', href: '/international' },
     { label: 'Спорт', href: '/sport' },
   ]) {

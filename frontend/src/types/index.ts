@@ -2,7 +2,7 @@
 // These mirror what the Go backend will eventually serve.
 
 /** Content rubric shown as a badge on cards. */
-export type Category = 'Новини' | 'Міжнародні новини' | 'Спорт' | 'Інтерв\'ю' | 'Економіка' | 'Політика' | 'Регіональні новини'
+export type Category = 'Міжнародні новини' | 'Спорт' | 'Інтерв\'ю' | 'Економіка' | 'Політика' | 'Регіональні новини'
 
 /** A news/analytics article card. */
 export interface Article {
@@ -16,10 +16,10 @@ export interface Article {
   publishedAt: string
   /** Preformatted ('32 коментарі'); optional — hidden when absent. */
   comments?: string
-  /** Featured article renders as a large card. */
-  featured?: boolean
   /** Main event of its category; the category page renders it as a large block. */
   mainEvent?: boolean
+  /** The site-wide «Головна подія» shown in the home-page hero. */
+  hero?: boolean
   /** Cover image served by the backend; a pattern is used when absent. */
   imageUrl?: string
 }
@@ -96,8 +96,9 @@ export interface NewsFormValues {
   text: string
   language: string
   status: NewsStatus
-  featured: boolean
   main_event: boolean
+  /** «Головна подія»: the article for the home-page hero. */
+  hero?: boolean
   image_url: string
   source?: string
   source_url?: string

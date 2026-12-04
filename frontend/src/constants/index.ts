@@ -20,11 +20,11 @@ export const SOCIAL_LINKS = [
 ]
 
 /** Categories available for news articles. */
-export const CATEGORIES: Category[] = ['Новини', 'Міжнародні новини', 'Спорт', 'Інтерв\'ю', 'Економіка', 'Політика', 'Регіональні новини']
+export const CATEGORIES: Category[] = ['Міжнародні новини', 'Спорт', 'Інтерв\'ю', 'Економіка', 'Політика', 'Регіональні новини']
 
 /** Header navigation. */
 export const NAV_LINKS: NavLink[] = [
-  { label: 'Новини', href: '/' },
+  { label: 'Головна', href: '/' },
   { label: 'Політика', href: '/politics' },
   { label: 'Економіка', href: '/economics' },
   { label: 'Міжнародні новини', shortLabel: 'Міжнародні', href: '/international' },
@@ -39,7 +39,9 @@ export const FOOTER_LINKS: { title: string; links: NavLink[] }[] = [
     title: 'Про проєкт',
     links: [
       { label: 'Умови використання матеріалів', href: '/rules' },
+      { label: 'Правила роботи редакції', href: '/editorial-policy' },
       { label: 'Реклама', href: '/advertising' },
+      { label: 'Про нас', href: '/about' },
       { label: 'Контакти', href: '/contacts' },
     ],
   },

@@ -79,13 +79,12 @@ function makeArticle(overrides: Partial<AdminNews> = {}): AdminNews {
   return {
     id: 'news-1',
     slug: 'news-1',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис новини',
     text: 'Повний текст новини',
     language: 'uk',
     status: 'published',
-    featured: false,
     main_event: false,
     image_url: '',
     views: 10,
@@ -188,44 +187,6 @@ test('Admin shows a «Подія дня» badge by the title only for main_event
     !visibleText(regularCell).includes('Подія дня'),
     `expected no «Подія дня» badge next to a regular title in:\n${regularCell}`,
   )
-})
-
-test('Admin keeps the featured Star independent from the main-event badge', async () => {
-  const cases: Array<{
-    name: string
-    article: AdminNews
-    expectBadge: boolean
-    expectStar: boolean
-  }> = [
-    {
-      name: 'featured article without main event keeps only the Star',
-      article: makeArticle({ title: 'Лише на головній', featured: true, main_event: false }),
-      expectBadge: false,
-      expectStar: true,
-    },
-    {
-      name: 'main event without featured shows only the badge',
-      article: makeArticle({ title: 'Лише подія дня', featured: false, main_event: true }),
-      expectBadge: true,
-      expectStar: false,
-    },
-    {
-      name: 'article that is both featured and main event shows both markers',
-      article: makeArticle({ title: 'І головна, і подія', featured: true, main_event: true }),
-      expectBadge: true,
-      expectStar: true,
-    },
-  ]
-
-  for (const { name, article, expectBadge, expectStar } of cases) {
-    const html = await renderAdmin([article])
-    const cell = titleCellFor(html, article.title)
-    const hasBadge = visibleText(cell).includes('Подія дня')
-    const hasStar = cell.includes('lucide-star')
-
-    assert.equal(hasBadge, expectBadge, `${name}: unexpected badge state in:\n${cell}`)
-    assert.equal(hasStar, expectStar, `${name}: unexpected Star state in:\n${cell}`)
-  }
 })
 
 test('Admin keeps the main-event badge visible for a draft article', async () => {

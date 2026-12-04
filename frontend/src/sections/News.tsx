@@ -2,13 +2,13 @@ import { ChevronLeft, ChevronRight, LoaderCircle, RefreshCw } from 'lucide-react
 
 import NewsCard from '@/components/NewsCard'
 import { Button } from '@/components/ui/button'
-import useCategoryNews from '@/hooks/use-category-news'
+import useHomeFeed from '@/hooks/use-home-feed'
 
 const HOME_NEWS_PAGE_LIMIT = 6
 
 export default function News() {
   const { articles, loading, error, page, hasNextPage, retry, nextPage, previousPage } =
-    useCategoryNews(null, HOME_NEWS_PAGE_LIMIT)
+    useHomeFeed(HOME_NEWS_PAGE_LIMIT)
 
   return (
     <section id="news" className="pt-9 pb-4">
@@ -49,7 +49,7 @@ export default function News() {
               <NewsCard
                 key={article.id}
                 article={article}
-                large={index === 0 ? Boolean(article.featured || article.mainEvent) : false}
+                large={page === 1 && index === 0 && Boolean(article.mainEvent)}
               />
             ))}
           </div>

@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-search-page-interaction-tests"
+  },
+  "include": ["../search-page-interaction.test.tsx"]
+}

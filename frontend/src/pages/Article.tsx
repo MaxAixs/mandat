@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { CalendarDays, Eye, LoaderCircle, RefreshCw } from 'lucide-react'
+// TODO: restore Eye in this import when view counts are shown again.
+import { CalendarDays, LoaderCircle, RefreshCw } from 'lucide-react'
 import { useParams } from 'react-router'
 
 import ArticleImage from '@/components/ArticleImage'
@@ -72,10 +73,12 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
               <CalendarDays className="size-4" aria-hidden="true" />
               {article.publishedAt}
             </span>
+            {/* TODO: uncomment to show view counts again when the time comes.
             <span className="inline-flex items-center gap-2 text-mandat-red-bright">
               <Eye className="size-4" aria-hidden="true" />
               {article.views}
             </span>
+            */}
           </div>
         </div>
         {article.video || images.length > 0 ? (

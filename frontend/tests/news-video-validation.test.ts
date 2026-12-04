@@ -30,13 +30,12 @@ async function loadNewsValidation(): Promise<NewsValidationModule> {
 }
 
 const payload: NewsFormValues = {
-  category: 'Новини',
+  category: 'Міжнародні новини',
   title: 'Тестова новина',
   description: 'Короткий опис',
   text: 'Повний текст',
   language: 'uk',
   status: 'draft',
-  featured: false,
   main_event: false,
   image_url: '',
 }

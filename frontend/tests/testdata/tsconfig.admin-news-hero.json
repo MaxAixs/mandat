@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-admin-news-hero-tests"
+  },
+  "include": ["../admin-news-hero.test.tsx"]
+}

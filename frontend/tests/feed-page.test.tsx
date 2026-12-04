@@ -123,7 +123,7 @@ test('Feed page renders a filter button for every news rubric except «Про н
     filterLabels(html),
     [
       'Всі новини',
-      'Новини',
+      'Економіка',
       'Міжнародні новини',
       'Спорт',
       'Інтерв\'ю',

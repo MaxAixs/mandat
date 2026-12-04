@@ -13,13 +13,13 @@ import {
   LogOut,
   MapPin,
   ContactRound,
+  Crown,
   Megaphone,
   Mic,
   Newspaper,
   Plus,
   RefreshCw,
   Search,
-  Star,
   Trash2,
   TrendingUp,
   Volleyball,
@@ -92,9 +92,11 @@ const viewsFormatter = new Intl.NumberFormat('uk-UA', {
   maximumFractionDigits: 1,
 })
 
+/** Admin list filter value that shows every category. */
+const ALL_CATEGORIES = 'all'
+
 /** Main-event badge icon per category, so editors tell category mains apart. */
 const mainEventIconByCategory: Record<Category, LucideIcon> = {
-  Новини: Newspaper,
   'Міжнародні новини': Globe,
   Спорт: Volleyball,
   "Інтерв'ю": Mic,
@@ -157,7 +159,7 @@ export default function Admin() {
   const [articles, setArticles] = useState<AdminNews[]>([])
   const [query, setQuery] = useState('')
   const [section, setSection] = useState<AdminSection>('news')
-  const [category, setCategory] = useState<Category>('Новини')
+  const [category, setCategory] = useState<Category | typeof ALL_CATEGORIES>(ALL_CATEGORIES)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -182,8 +184,7 @@ export default function Admin() {
         page,
         PAGE_SIZE,
         undefined,
-        // «Новини» показує стрічку всіх категорій без фільтра.
-        category === 'Новини' ? undefined : category,
+        category === ALL_CATEGORIES ? undefined : category,
       )
       if (currentRequest === requestId.current) setArticles(result.items)
     } catch (error) {
@@ -212,7 +213,6 @@ export default function Admin() {
   }, [articles, query])
 
   const publishedCount = articles.filter((article) => article.status === 'published').length
-  const featuredCount = articles.filter((article) => article.featured).length
   const hasNextPage = articles.length === PAGE_SIZE
 
   const openCreateDialog = () => {
@@ -422,7 +422,7 @@ export default function Admin() {
                     <Select
                       value={category}
                       onValueChange={(value) => {
-                        setCategory(value as Category)
+                        setCategory(value as Category | typeof ALL_CATEGORIES)
                         setPage(1)
                       }}
                     >
@@ -430,6 +430,7 @@ export default function Admin() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent className="rounded-none border-mandat-line bg-mandat-surface text-mandat-text">
+                        <SelectItem value={ALL_CATEGORIES}>Усі</SelectItem>
                         {CATEGORIES.map((item) => (
                           <SelectItem key={item} value={item}>
                             {item}
@@ -471,11 +472,17 @@ export default function Admin() {
                                 <div className="line-clamp-1 font-medium text-mandat-text">{article.title}</div>
                                 <div className="mt-1 truncate font-mono text-[11px] text-mandat-muted">/{article.slug}</div>
                               </div>
-                              {article.featured && (
-                                <Star className="mt-0.5 size-3.5 shrink-0 fill-mandat-red-bright text-mandat-red-bright" />
-                              )}
                               {article.main_event && (
                                 <MainEventBadge category={article.category} />
+                              )}
+                              {article.hero && (
+                                <span className="mt-0.5 shrink-0" title="Головна подія">
+                                  <Crown
+                                    className="size-3.5 text-mandat-red-bright"
+                                    role="img"
+                                    aria-label="Головна подія"
+                                  />
+                                </span>
                               )}
                             </div>
                           </TableCell>
@@ -595,10 +602,6 @@ export default function Admin() {
                 </div>
               </section>
 
-              <div className="mt-5 flex items-center gap-2 text-xs text-mandat-muted">
-                <Star className="size-3.5 text-mandat-red-bright" />
-                Матеріалів на головній на цій сторінці: {featuredCount}
-              </div>
               </>
             )}
           </main>

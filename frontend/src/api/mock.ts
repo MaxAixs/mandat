@@ -17,11 +17,10 @@ export const mockArticles: Article[] = [
     views: '12.4K',
     publishedAt: '12:30',
     comments: '32 коментарі',
-    featured: true,
   },
   {
     id: 'zakon-mobilizatsiya',
-    category: 'Новини',
+    category: 'Регіональні новини',
     title: 'Верховна Рада ухвалила закон про мобілізацію',
     excerpt: 'Що змінюється — коротко про головне.',
     views: '8.7K',
@@ -53,7 +52,7 @@ export const mockArticles: Article[] = [
   },
   {
     id: 'korrupciya-indeks',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Україна піднялася у рейтингу сприйняття корупції',
     excerpt: 'Підсумки року — позиція порівняно з сусідами по регіону.',
     views: '11.3K',

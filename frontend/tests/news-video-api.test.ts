@@ -51,13 +51,12 @@ const originalFetch = globalThis.fetch
 const originalXMLHttpRequest = globalThis.XMLHttpRequest
 
 const payload: NewsFormValues = {
-  category: 'Новини',
+  category: 'Міжнародні новини',
   title: 'Тестова новина',
   description: 'Короткий опис',
   text: 'Повний текст',
   language: 'uk',
   status: 'draft',
-  featured: false,
   main_event: true,
   image_url: '',
 }
@@ -455,11 +454,10 @@ test('updateNews sends video_key and video_url in the JSON body', async () => {
 function makeDetailWithVideo(video: NewsVideo | null): PublicNewsDetail {
   return {
     slug: 'video-article',
-    category: 'Новини',
+    category: 'Міжнародні новини',
     title: 'Новина з відео',
     description: 'Короткий опис',
     image_url: '',
-    featured: false,
     main_event: false,
     views: 0,
     published_at: null,

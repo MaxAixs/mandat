@@ -5,7 +5,6 @@ import type { HomeNewsData } from '@/api'
 import { getNewsErrorMessage } from '@/api/news'
 
 const emptyNews: HomeNewsData = {
-  articles: [],
   latestNews: [],
   tickerItems: [],
   mainEvent: null,
