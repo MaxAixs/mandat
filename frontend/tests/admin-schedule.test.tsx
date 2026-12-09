@@ -296,6 +296,14 @@ function localInput(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+function localDate(date: Date): string {
+  return localInput(date).slice(0, 10)
+}
+
+function localTime(date: Date): string {
+  return localInput(date).slice(11)
+}
+
 function visibleText(html: string): string {
   return html
     .replace(/<[^>]*>/g, ' ')
@@ -352,16 +360,23 @@ function scheduleSwitch(): HTMLButtonElement {
   return element as HTMLButtonElement
 }
 
-function publishInput(): HTMLInputElement {
-  const element = document.querySelector('#news-publish-at')
+function publishDateInput(): HTMLInputElement {
+  const element = document.querySelector('#news-publish-date')
 
-  assert.ok(element, `expected #news-publish-at in:\n${document.body.innerHTML}`)
+  assert.ok(element, `expected #news-publish-date in:\n${document.body.innerHTML}`)
   assert.equal(
     (element as HTMLInputElement).type,
-    'datetime-local',
-    'expected #news-publish-at to be a datetime-local input',
+    'date',
+    'expected #news-publish-date to be a date input',
   )
   return element as HTMLInputElement
+}
+
+function publishTimeTrigger(): HTMLElement {
+  const element = document.querySelector('#news-publish-time')
+
+  assert.ok(element, `expected #news-publish-time in:\n${document.body.innerHTML}`)
+  return element as HTMLElement
 }
 
 function click(element: Element): void {
@@ -415,29 +430,45 @@ function submitLabel(html: string): string {
 // NewsScheduleField
 // ---------------------------------------------------------------------------
 
-test('NewsScheduleField with null shows an off switch and no datetime input', async () => {
+test('NewsScheduleField with null shows an off switch and no date or time controls', async () => {
   const Field = await loadField()
   mount(<Field value={null} onChange={() => {}} />)
 
   const button = scheduleSwitch()
   assert.equal(button.getAttribute('aria-checked'), 'false', 'expected the switch to be off')
   assert.equal(button.getAttribute('data-state'), 'unchecked', 'expected the unchecked state')
-  assert.equal(document.querySelector('#news-publish-at'), null, 'expected no datetime input')
+  assert.equal(document.querySelector('#news-publish-date'), null, 'expected no date input')
+  assert.equal(document.querySelector('#news-publish-time'), null, 'expected no time select')
 
   const label = document.querySelector('label[for="news-scheduled"]')
   assert.ok(label, `expected a label for #news-scheduled in:\n${document.body.innerHTML}`)
   assert.ok(label.textContent?.includes('Відкласти публікацію'), 'expected the Ukrainian switch label')
 })
 
-test('NewsScheduleField with a value shows an on switch and the local time in the input', async () => {
+test('NewsScheduleField with a value shows an on switch and the local date and time', async () => {
   const Field = await loadField()
-  const date = new Date(2030, 2, 4, 7, 5, 0, 0)
-  mount(<Field value={date.toISOString()} onChange={() => {}} />)
+  const cases = [
+    { name: 'a whole hour', date: new Date(2030, 2, 4, 9, 0, 0, 0) },
+    { name: 'a minute-precision time', date: new Date(2030, 2, 4, 7, 5, 0, 0) },
+  ]
 
-  const button = scheduleSwitch()
-  assert.equal(button.getAttribute('aria-checked'), 'true', 'expected the switch to be on')
-  assert.equal(button.getAttribute('data-state'), 'checked', 'expected the checked state')
-  assert.equal(publishInput().value, localInput(date), 'expected the planned time in local time')
+  for (const { name, date } of cases) {
+    cleanup()
+    mount(<Field value={date.toISOString()} onChange={() => {}} />)
+
+    const button = scheduleSwitch()
+    assert.equal(button.getAttribute('aria-checked'), 'true', `${name}: expected the switch to be on`)
+    assert.equal(button.getAttribute('data-state'), 'checked', `${name}: expected the checked state`)
+    assert.equal(
+      publishDateInput().value,
+      localDate(date),
+      `${name}: expected the local date in #news-publish-date`,
+    )
+    assert.ok(
+      publishTimeTrigger().textContent?.includes(localTime(date)),
+      `${name}: expected ${localTime(date)} in #news-publish-time, got:\n${document.body.innerHTML}`,
+    )
+  }
 })
 
 test('NewsScheduleField shows the validation error text', async () => {
@@ -487,19 +518,32 @@ test('turning the NewsScheduleField switch off calls onChange(null)', async () =
   assert.deepEqual(changes, [null], 'expected the schedule to be cleared')
 })
 
-test('changing the NewsScheduleField datetime input calls onChange with the ISO time', async () => {
+test('changing the NewsScheduleField date input calls onChange with the ISO time for that date and the current hour', async () => {
   const Field = await loadField()
   const changes: Array<string | null> = []
   const initial = new Date(2030, 2, 4, 7, 5, 0, 0)
   mount(<Field value={initial.toISOString()} onChange={(value) => changes.push(value)} />)
 
   const picked = new Date(2031, 7, 9, 12, 30, 0, 0)
-  changeInput(publishInput(), localInput(picked))
+  changeInput(publishDateInput(), localDate(picked))
 
   assert.equal(changes.length, 1, `expected one onChange call, got ${JSON.stringify(changes)}`)
   const value = changes[0]
   assert.equal(typeof value, 'string', `expected an ISO time, got ${JSON.stringify(value)}`)
-  assert.equal(new Date(value as string).getTime(), picked.getTime(), 'expected the picked instant')
+  // Only the date changes: the component keeps the hour already shown in the select.
+  const expected = new Date(
+    picked.getFullYear(),
+    picked.getMonth(),
+    picked.getDate(),
+    initial.getHours(),
+    initial.getMinutes(),
+  )
+
+  assert.equal(
+    new Date(value as string).getTime(),
+    expected.getTime(),
+    'expected the picked date with the current hour',
+  )
 })
 
 // ---------------------------------------------------------------------------
@@ -507,29 +551,47 @@ test('changing the NewsScheduleField datetime input calls onChange with the ISO 
 // ---------------------------------------------------------------------------
 
 test('NewsEditorDialog shows the schedule field for new and draft articles only', async () => {
+  // The switch is shown for unscheduled new and draft articles; the date and
+  // time controls appear only once a planned time has been picked.
   const cases = [
-    { name: 'a new article', article: undefined, expectField: true },
-    { name: 'a plain draft', article: makeArticle({ status: 'draft' }), expectField: true },
+    { name: 'a new article', article: undefined, expectSwitch: true, expectDate: false },
+    {
+      name: 'a plain draft',
+      article: makeArticle({ status: 'draft' }),
+      expectSwitch: true,
+      expectDate: false,
+    },
     {
       name: 'a scheduled draft',
       article: makeArticle({ status: 'draft', publish_at: planned }),
-      expectField: true,
+      expectSwitch: true,
+      expectDate: true,
     },
-    { name: 'a published article', article: makeArticle({ status: 'published' }), expectField: false },
+    {
+      name: 'a published article',
+      article: makeArticle({ status: 'published' }),
+      expectSwitch: false,
+      expectDate: false,
+    },
   ]
 
-  for (const { name, article, expectField } of cases) {
+  for (const { name, article, expectSwitch, expectDate } of cases) {
     const html = await renderEditor(article)
 
     assert.equal(
       html.includes('id="news-scheduled"'),
-      expectField,
+      expectSwitch,
       `${name}: unexpected #news-scheduled switch in:\n${html}`,
     )
     assert.equal(
-      html.includes('id="news-publish-at"'),
-      expectField,
-      `${name}: unexpected #news-publish-at input in:\n${html}`,
+      html.includes('id="news-publish-date"'),
+      expectDate,
+      `${name}: unexpected #news-publish-date input in:\n${html}`,
+    )
+    assert.equal(
+      html.includes('id="news-publish-time"'),
+      expectDate,
+      `${name}: unexpected #news-publish-time select in:\n${html}`,
     )
   }
 })
