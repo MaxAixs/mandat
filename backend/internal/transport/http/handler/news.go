@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/maxaixs/mandat/backend/internal/errs"
@@ -199,6 +200,14 @@ func (h *NewsHandler) bindInput(c *gin.Context) (service.NewsInput, error) {
 		return service.NewsInput{}, err
 	}
 	req.Hero = hero
+
+	if raw := formField(form, "publish_at"); raw != "" {
+		publishAt, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			return service.NewsInput{}, errs.ErrInvalidInput
+		}
+		req.PublishAt = &publishAt
+	}
 
 	input := req.ToInput()
 

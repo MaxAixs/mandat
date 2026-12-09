@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/maxaixs/mandat/backend/internal/errs"
-	"github.com/maxaixs/mandat/backend/pkg/imagetype"
 )
 
 // DefaultTimeout bounds a single image download.
@@ -109,7 +108,7 @@ func (c *Downloader) Fetch(ctx context.Context, rawURL string) ([]byte, string, 
 		return nil, "", fmt.Errorf("%w: image exceeds %d bytes", errs.ErrPayloadTooLarge, c.max)
 	}
 
-	return data, imagetype.Sniff(data), nil
+	return data, http.DetectContentType(data), nil
 }
 
 // dialGuard resolves the host once, rejects it when any address is not public

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 	"github.com/maxaixs/mandat/backend/internal/errs"
-	"github.com/maxaixs/mandat/backend/pkg/imagetype"
+	"github.com/maxaixs/mandat/backend/internal/service"
 )
 
 // MaxUploadBytes caps a single cover upload.
@@ -109,7 +110,7 @@ func (c *Client) Upload(ctx context.Context, key string, body io.Reader, content
 		return "", fmt.Errorf("%w: size exceeds %d bytes", errs.ErrPayloadTooLarge, MaxUploadBytes)
 	}
 
-	sniffed := imagetype.Sniff(data)
+	sniffed := http.DetectContentType(data)
 	if !strings.HasPrefix(sniffed, "image/") {
 		return "", fmt.Errorf("%w: object %q is %s, not an image", errs.ErrInvalidInput, key, sniffed)
 	}
@@ -245,7 +246,7 @@ func checkExtMIME(key, sniffed string) error {
 		return errs.NewValidationError("cover", "object key must carry an image extension")
 	}
 	ext := strings.ToLower(key[dot+1:])
-	want, ok := imagetype.MIMEForExt(ext)
+	want, ok := service.ImageMIMEForExt(ext)
 	if !ok {
 		return errs.NewValidationError("cover", "unsupported image type "+ext)
 	}

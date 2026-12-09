@@ -99,7 +99,7 @@ func TestTranslationRepo_CreateQueuesTheTwoMissingLanguages(t *testing.T) {
 		original string
 		want     []models.Lang
 	}{
-		{"ukrainian original", "uk", []models.Lang{models.LangRU, models.LangEN}},
+		{"ukrainian original", "ua", []models.Lang{models.LangRU, models.LangEN}},
 		{"english original", "en", []models.Lang{models.LangUA, models.LangRU}},
 		{"russian original", "ru", []models.Lang{models.LangUA, models.LangEN}},
 	}
@@ -128,7 +128,7 @@ func TestTranslationRepo_CreateQueuesTheTwoMissingLanguages(t *testing.T) {
 func TestTranslationRepo_OriginalChangeKeepsDoneAndManualRows(t *testing.T) {
 	repo, translations, pool := setupTranslationRepo(t)
 	ctx := context.Background()
-	news := seedArticleWithLanguage(t, repo, "lifecycle", "uk")
+	news := seedArticleWithLanguage(t, repo, "lifecycle", "ua")
 	saveText(t, translations, news.ID, models.LangRU, "Російський переклад")
 
 	before := translationRows(t, pool, news.ID)
@@ -157,7 +157,7 @@ func TestTranslationRepo_OriginalChangeKeepsDoneAndManualRows(t *testing.T) {
 func TestTranslationRepo_ChangingOriginalLanguageMovesPendingRow(t *testing.T) {
 	repo, translations, pool := setupTranslationRepo(t)
 	ctx := context.Background()
-	news := seedArticleWithLanguage(t, repo, "language-change", "uk")
+	news := seedArticleWithLanguage(t, repo, "language-change", "ua")
 	saveText(t, translations, news.ID, models.LangRU, "Російський переклад")
 
 	changed := *news
@@ -176,7 +176,7 @@ func TestTranslationRepo_ChangingOriginalLanguageMovesPendingRow(t *testing.T) {
 func TestTranslationRepo_SaveTranslationAndRetranslate(t *testing.T) {
 	t.Run("manual save", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
-		news := seedArticleWithLanguage(t, repo, "manual-save", "uk")
+		news := seedArticleWithLanguage(t, repo, "manual-save", "ua")
 
 		err := translations.SaveTranslation(context.Background(), news.ID, models.LangEN,
 			models.TranslationText{Title: "English title", Description: "English description", Text: "English text"})
@@ -202,7 +202,7 @@ func TestTranslationRepo_SaveTranslationAndRetranslate(t *testing.T) {
 
 	t.Run("retranslate drops manual text", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
-		news := seedArticleWithLanguage(t, repo, "retranslate", "uk")
+		news := seedArticleWithLanguage(t, repo, "retranslate", "ua")
 		saveText(t, translations, news.ID, models.LangRU, "Старий переклад")
 
 		_, err := pool.Exec(context.Background(), `
@@ -234,8 +234,8 @@ func TestTranslationRepo_ClaimTranslationsQueue(t *testing.T) {
 	t.Run("due pending rows oldest first with source data", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
 		ctx := context.Background()
-		older := seedArticleWithLanguage(t, repo, "claim-older", "uk")
-		newer := seedArticleWithLanguage(t, repo, "claim-newer", "uk")
+		older := seedArticleWithLanguage(t, repo, "claim-older", "ua")
+		newer := seedArticleWithLanguage(t, repo, "claim-newer", "ua")
 		setRowDue(t, pool, older.ID, models.LangRU, time.Now().Add(-2*time.Hour))
 		setRowDue(t, pool, newer.ID, models.LangRU, time.Now().Add(-time.Hour))
 		setRowDue(t, pool, newer.ID, models.LangEN, time.Now().Add(time.Hour)) // not due
@@ -257,9 +257,9 @@ func TestTranslationRepo_ClaimTranslationsQueue(t *testing.T) {
 	t.Run("done and not-due rows stay out of the claim", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
 		ctx := context.Background()
-		done := seedArticleWithLanguage(t, repo, "claim-done", "uk")
+		done := seedArticleWithLanguage(t, repo, "claim-done", "ua")
 		saveText(t, translations, done.ID, models.LangRU, "Готовий переклад")
-		later := seedArticleWithLanguage(t, repo, "claim-later", "uk")
+		later := seedArticleWithLanguage(t, repo, "claim-later", "ua")
 		setRowDue(t, pool, later.ID, models.LangRU, time.Now().Add(time.Hour))
 
 		jobs, err := translations.ClaimTranslations(ctx, 10, time.Minute)
@@ -271,7 +271,7 @@ func TestTranslationRepo_ClaimTranslationsQueue(t *testing.T) {
 	t.Run("a leased row is not claimed twice before the lease passes", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
 		ctx := context.Background()
-		news := seedArticleWithLanguage(t, repo, "claim-lease", "uk")
+		news := seedArticleWithLanguage(t, repo, "claim-lease", "ua")
 		setRowDue(t, pool, news.ID, models.LangRU, time.Now().Add(-time.Hour))
 
 		first, err := translations.ClaimTranslations(ctx, 1, time.Hour)
@@ -292,7 +292,7 @@ func TestTranslationRepo_ClaimTranslationsQueue(t *testing.T) {
 	t.Run("two concurrent claims never return the same row", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
 		for i := range 4 {
-			news := seedArticleWithLanguage(t, repo, "claim-concurrent-"+string(rune('a'+i)), "uk")
+			news := seedArticleWithLanguage(t, repo, "claim-concurrent-"+string(rune('a'+i)), "ua")
 			setRowDue(t, pool, news.ID, models.LangRU, time.Now().Add(-time.Hour))
 		}
 
@@ -335,7 +335,7 @@ func TestTranslationRepo_CompleteTranslationIsConditional(t *testing.T) {
 	t.Run("success stores the result", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
 		ctx := context.Background()
-		news := seedArticleWithLanguage(t, repo, "complete-success", "uk")
+		news := seedArticleWithLanguage(t, repo, "complete-success", "ua")
 		jobs, err := translations.ClaimTranslations(ctx, 1, time.Minute)
 		require.NoError(t, err)
 		require.Len(t, jobs, 1)
@@ -355,7 +355,7 @@ func TestTranslationRepo_CompleteTranslationIsConditional(t *testing.T) {
 	t.Run("changed original discards the result", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
 		ctx := context.Background()
-		news := seedArticleWithLanguage(t, repo, "complete-stale", "uk")
+		news := seedArticleWithLanguage(t, repo, "complete-stale", "ua")
 		jobs, err := translations.ClaimTranslations(ctx, 1, time.Minute)
 		require.NoError(t, err)
 		require.Len(t, jobs, 1)
@@ -375,7 +375,7 @@ func TestTranslationRepo_CompleteTranslationIsConditional(t *testing.T) {
 	t.Run("manual row discards the result", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
 		ctx := context.Background()
-		news := seedArticleWithLanguage(t, repo, "complete-manual", "uk")
+		news := seedArticleWithLanguage(t, repo, "complete-manual", "ua")
 		jobs, err := translations.ClaimTranslations(ctx, 1, time.Minute)
 		require.NoError(t, err)
 		require.Len(t, jobs, 1)
@@ -395,7 +395,7 @@ func TestTranslationRepo_RetryAndFailRespectStaleClaims(t *testing.T) {
 	t.Run("retry and fail store their state", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
 		ctx := context.Background()
-		news := seedArticleWithLanguage(t, repo, "retry-state", "uk")
+		news := seedArticleWithLanguage(t, repo, "retry-state", "ua")
 		jobs, err := translations.ClaimTranslations(ctx, 1, time.Minute)
 		require.NoError(t, err)
 		require.Len(t, jobs, 1)
@@ -416,7 +416,7 @@ func TestTranslationRepo_RetryAndFailRespectStaleClaims(t *testing.T) {
 	t.Run("a changed original makes both updates no-ops", func(t *testing.T) {
 		repo, translations, pool := setupTranslationRepo(t)
 		ctx := context.Background()
-		news := seedArticleWithLanguage(t, repo, "retry-stale", "uk")
+		news := seedArticleWithLanguage(t, repo, "retry-stale", "ua")
 		jobs, err := translations.ClaimTranslations(ctx, 1, time.Minute)
 		require.NoError(t, err)
 		require.Len(t, jobs, 1)
@@ -442,7 +442,7 @@ func TestTranslationRepo_RetryAndFailRespectStaleClaims(t *testing.T) {
 func TestTranslationRepo_DeletingArticleCascadesToTranslations(t *testing.T) {
 	repo, translations, pool := setupTranslationRepo(t)
 	ctx := context.Background()
-	news := seedArticleWithLanguage(t, repo, "cascade", "uk")
+	news := seedArticleWithLanguage(t, repo, "cascade", "ua")
 	saveText(t, translations, news.ID, models.LangRU, "Переклад")
 
 	require.NoError(t, repo.Delete(ctx, news.ID))
@@ -510,8 +510,8 @@ func TestTranslationRepo_LocalizedReadsReplaceTextsOrFallBack(t *testing.T) {
 func TestTranslationRepo_ListTranslationsKeysRowsByIDAndLang(t *testing.T) {
 	repo, translations, _ := setupTranslationRepo(t)
 	ctx := context.Background()
-	first := seedArticleWithLanguage(t, repo, "list-translations-first", "uk")
-	second := seedArticleWithLanguage(t, repo, "list-translations-second", "uk")
+	first := seedArticleWithLanguage(t, repo, "list-translations-first", "ua")
+	second := seedArticleWithLanguage(t, repo, "list-translations-second", "ua")
 	saveText(t, translations, first.ID, models.LangRU, "Переклад第一")
 
 	unknown := uuid.New()

@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/maxaixs/mandat/backend/internal/config"
@@ -19,7 +20,6 @@ import (
 	redisrepo "github.com/maxaixs/mandat/backend/internal/repository/redis"
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/storage/r2"
-	"github.com/maxaixs/mandat/backend/pkg/translator"
 	httptransport "github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/handler"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/middleware"
@@ -28,6 +28,7 @@ import (
 	"github.com/maxaixs/mandat/backend/pkg/httpclient"
 	"github.com/maxaixs/mandat/backend/pkg/logger"
 	redisclient "github.com/maxaixs/mandat/backend/pkg/redis"
+	"github.com/maxaixs/mandat/backend/pkg/translator"
 )
 
 const configFile = "config.yaml"
@@ -37,6 +38,9 @@ const (
 	loginIPScope   = "login:ip"
 	loginUserScope = "login:user"
 )
+
+// publicationInterval is how often scheduled articles are checked, so also how late they can be.
+const publicationInterval = 10 * time.Second
 
 func main() {
 	if err := run(); err != nil {
@@ -179,6 +183,9 @@ func run() error {
 	})
 
 	background.Go(func() { translationService.Run(ctx) })
+
+	publicationService := service.NewPublicationService(newsRepo, log)
+	background.Go(func() { publicationService.Run(ctx, publicationInterval) })
 
 	runningLineHandler := handler.NewRunningLineHandler(exchangeService, fuelService)
 

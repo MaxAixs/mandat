@@ -273,6 +273,7 @@ func r2Article(input service.NewsInput) *models.News {
 		ImageURL:    input.ImageURL,
 		Source:      input.Source,
 		SourceURL:   input.SourceURL,
+		PublishAt:   input.PublishAt,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
@@ -630,7 +631,7 @@ func TestCreate_Returns201WithArticle(t *testing.T) {
 	var article map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &article))
 	assert.Equal(t, "draft", article["status"])
-	assert.Equal(t, "uk", article["language"], "an empty original language defaults to uk")
+	assert.Equal(t, "ua", article["language"], "an empty original language defaults to ua")
 	assert.NotEmpty(t, article["id"])
 	assert.NotEmpty(t, article["created_at"])
 }
@@ -997,7 +998,7 @@ func TestAdminCreate_MultipartCover_PassesBytesToService(t *testing.T) {
 			{name: "category", value: "Економіка"},
 			{name: "title", value: "Мультипарт стаття"},
 			{name: "text", value: "Повний текст"},
-			{name: "language", value: "uk"},
+			{name: "language", value: "ua"},
 			{name: "main_event", value: "true"},
 		},
 		&multipartFile{
@@ -1025,7 +1026,7 @@ func TestAdminCreate_MultipartCover_PassesBytesToService(t *testing.T) {
 	assert.Equal(t, models.Category("Економіка"), input.Category)
 	assert.Equal(t, "Мультипарт стаття", input.Title)
 	assert.Equal(t, "Повний текст", input.Text)
-	assert.Equal(t, "uk", input.Language)
+	assert.Equal(t, "ua", input.Language)
 	assert.True(t, input.MainEvent, "the main_event form field must map onto the input")
 }
 
@@ -1122,7 +1123,7 @@ func TestAdminCreate_MultipartWithoutCover_Works(t *testing.T) {
 			{name: "category", value: "Економіка"},
 			{name: "title", value: "Без обкладинки"},
 			{name: "text", value: "Повний текст"},
-			{name: "language", value: "uk"},
+			{name: "language", value: "ua"},
 		},
 		nil,
 	)
@@ -1137,7 +1138,7 @@ func TestAdminCreate_MultipartWithoutCover_Works(t *testing.T) {
 	assert.Equal(t, "Економіка", string(input.Category))
 	assert.Equal(t, "Без обкладинки", input.Title)
 	assert.Equal(t, "Повний текст", input.Text)
-	assert.Equal(t, "uk", input.Language)
+	assert.Equal(t, "ua", input.Language)
 }
 
 // TestAdminCreate_MultipartMissingTitle_Rejected verifies the required fields
@@ -2211,4 +2212,129 @@ func TestNewsToResponse_OmitsFeatured(t *testing.T) {
 		assert.NotContains(t, string(raw), `"featured"`,
 			"response payloads must not expose the removed featured flag")
 	}
+}
+
+// --- Scheduled publication: publish_at in admin JSON and multipart requests ---
+
+// decodeAdminArticle decodes one admin article response object.
+func decodeAdminArticle(t *testing.T, body []byte) map[string]any {
+	t.Helper()
+
+	var article map[string]any
+	require.NoError(t, json.Unmarshal(body, &article))
+
+	return article
+}
+
+// responsePublishAt parses the RFC 3339 publish_at field of an admin response.
+func responsePublishAt(t *testing.T, article map[string]any) time.Time {
+	t.Helper()
+
+	raw, ok := article["publish_at"]
+	require.True(t, ok, "admin responses must include publish_at")
+	text, ok := raw.(string)
+	require.True(t, ok, "publish_at must serialize as an RFC 3339 string, got %v", raw)
+	parsed, err := time.Parse(time.RFC3339, text)
+	require.NoError(t, err, "publish_at %q must be RFC 3339", text)
+
+	return parsed
+}
+
+func TestCreate_JSONPublishAtReachesServiceAndResponse(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	planned := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)
+	body := fmt.Sprintf(
+		`{"category":"Економіка","title":"Запланована стаття","text":"Повний текст","publish_at":%q}`,
+		planned.Format(time.RFC3339),
+	)
+
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", body)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Len(t, stub.creates, 1, "the request must reach the service")
+	require.NotNil(t, stub.creates[0].PublishAt, "publish_at must be mapped into the service input")
+	assert.True(t, stub.creates[0].PublishAt.Equal(planned))
+	got := responsePublishAt(t, decodeAdminArticle(t, rec.Body.Bytes()))
+	assert.True(t, got.Equal(planned), "publish_at must come back in the response")
+}
+
+func TestCreate_JSONNullAndMissingPublishAtAreNull(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "explicit null",
+			body: `{"category":"Економіка","title":"Без розкладу","text":"Повний текст","publish_at":null}`,
+		},
+		{
+			name: "missing key",
+			body: `{"category":"Економіка","title":"Без розкладу","text":"Повний текст"}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			router, _ := setupRouter(t)
+
+			rec := doRequest(t, router, http.MethodPost, "/api/admin/news", tt.body)
+
+			require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+			article := decodeAdminArticle(t, rec.Body.Bytes())
+			value, ok := article["publish_at"]
+			require.True(t, ok, "admin responses must include a publish_at key")
+			assert.Nil(t, value, "an unscheduled article has no publish_at")
+		})
+	}
+}
+
+func TestCreate_MalformedJSONPublishAtReturns400(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	body := `{"category":"Економіка","title":"Некоректний розклад","text":"Повний текст","publish_at":"не дата"}`
+
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", body)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Zero(t, stub.createCalls, "a malformed publish_at must not reach the service")
+}
+
+func TestAdminCreate_MultipartPublishAtReachesServiceAndResponse(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	planned := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)
+	body, contentType := buildMultipartBody(t,
+		[]multipartField{
+			{name: "category", value: "Економіка"},
+			{name: "title", value: "Запланована мультипарт стаття"},
+			{name: "text", value: "Повний текст"},
+			{name: "publish_at", value: planned.Format(time.RFC3339)},
+		},
+		nil,
+	)
+
+	rec := doMultipartRequest(t, router, http.MethodPost, "/api/admin/news", body, contentType)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Len(t, stub.creates, 1, "the multipart request must reach the service")
+	require.NotNil(t, stub.creates[0].PublishAt, "the publish_at form field must be parsed")
+	assert.True(t, stub.creates[0].PublishAt.Equal(planned))
+	got := responsePublishAt(t, decodeAdminArticle(t, rec.Body.Bytes()))
+	assert.True(t, got.Equal(planned), "publish_at must come back in the multipart response")
+}
+
+func TestAdminCreate_MultipartMalformedPublishAtReturns400(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	body, contentType := buildMultipartBody(t,
+		[]multipartField{
+			{name: "category", value: "Економіка"},
+			{name: "title", value: "Некоректний мультипарт розклад"},
+			{name: "text", value: "Повний текст"},
+			{name: "publish_at", value: "не дата"},
+		},
+		nil,
+	)
+
+	rec := doMultipartRequest(t, router, http.MethodPost, "/api/admin/news", body, contentType)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Zero(t, stub.createCalls, "a malformed publish_at must not reach the service")
 }

@@ -26,6 +26,7 @@ type NewsResponse struct {
 	SourceURL   string         `json:"source_url"`
 	Video       *VideoResponse `json:"video"`
 	Images      []string       `json:"images"`
+	PublishAt   *time.Time     `json:"publish_at"`
 	PublishedAt *time.Time     `json:"published_at"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
@@ -248,6 +249,7 @@ func NewsToResponse(news *models.News) *NewsResponse {
 		SourceURL:   news.SourceURL,
 		Video:       VideoToResponse(news.Video),
 		Images:      ImagesToResponse(news.ImageURLs),
+		PublishAt:   news.PublishAt,
 		PublishedAt: news.PublishedAt,
 		CreatedAt:   news.CreatedAt,
 		UpdatedAt:   news.UpdatedAt,

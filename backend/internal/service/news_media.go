@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -18,8 +19,6 @@ import (
 
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
-	"github.com/maxaixs/mandat/backend/pkg/imagetype"
-	"github.com/maxaixs/mandat/backend/pkg/videotype"
 )
 
 // Direct uploads wait under pending/<kind>/<32 hex>.<ext> until an article claims
@@ -55,8 +54,8 @@ type uploadKind struct {
 	articlePrefix string
 	pendingKey    *regexp.Regexp // group 1 is the extension
 	maxBytes      int64
-	extForMIME    func(string) (string, bool)
-	mimeForExt    func(string) (string, bool)
+	extByMIME     map[string]string
+	mimeByExt     map[string]string
 	sniff         func([]byte) string
 }
 
@@ -68,6 +67,15 @@ const (
 	// (images use the same window).
 	VideoUploadTTL = 15 * time.Minute
 )
+
+// Supported video formats.
+const (
+	mimeMP4  = "video/mp4"
+	mimeWebM = "video/webm"
+)
+
+// ebmlMagic opens every Matroska/WebM file.
+var ebmlMagic = []byte{0x1A, 0x45, 0xDF, 0xA3}
 
 // Canonical embed player roots.
 const (
@@ -90,9 +98,9 @@ var videoUploads = uploadKind{
 	articlePrefix: "videos/",
 	pendingKey:    regexp.MustCompile(`^pending/videos/[0-9a-f]{32}\.(mp4|webm)$`),
 	maxBytes:      MaxVideoBytes,
-	extForMIME:    videotype.ExtForMIME,
-	mimeForExt:    videotype.MIMEForExt,
-	sniff:         videotype.Sniff,
+	extByMIME:     map[string]string{mimeMP4: "mp4", mimeWebM: "webm"},
+	mimeByExt:     map[string]string{"mp4": mimeMP4, "webm": mimeWebM},
+	sniff:         sniffVideo,
 }
 
 // videoChange is the validated video outcome of a create or update call.
@@ -116,9 +124,9 @@ var imageUploads = uploadKind{
 	articlePrefix: "images/",
 	pendingKey:    regexp.MustCompile(`^pending/images/[0-9a-f]{32}\.(jpg|png|webp|gif)$`),
 	maxBytes:      MaxCoverBytes,
-	extForMIME:    imagetype.ExtForMIME,
-	mimeForExt:    imagetype.MIMEForExt,
-	sniff:         imagetype.Sniff,
+	extByMIME:     imageExtByMIME,
+	mimeByExt:     imageMIMEByExt,
+	sniff:         http.DetectContentType,
 }
 
 // imageItem is one validated entry of the requested image list. Exactly one
@@ -289,7 +297,7 @@ func (s *NewsService) fetchImage(ctx context.Context, link string) (*coverImage,
 		return nil, fmt.Errorf("%s: %w: image exceeds %d bytes", fc, errs.ErrPayloadTooLarge, MaxCoverBytes)
 	}
 
-	ext, ok := imagetype.ExtForMIME(mime)
+	ext, ok := imageExtForMIME(mime)
 	if !ok {
 		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("images", "unsupported image type "+mime))
 	}
@@ -358,7 +366,7 @@ func (s *NewsService) ownedImageKeys(imageURLs []string) []string {
 func (s *NewsService) presignUpload(ctx context.Context, kind uploadKind, req UploadRequest) (*PresignedUpload, error) {
 	const fc = "newsService_presignUpload"
 
-	ext, ok := kind.extForMIME(req.ContentType)
+	ext, ok := kind.extByMIME[req.ContentType]
 	if !ok {
 		reason := kind.noun + " must be " + kind.typesHint
 
@@ -411,12 +419,11 @@ func (s *NewsService) inspectPending(ctx context.Context, kind uploadKind, key s
 	}
 
 	ext := match[1]
-	want, _ := kind.mimeForExt(ext)
 	var reason string
 	switch {
 	case size > kind.maxBytes:
 		reason = fmt.Sprintf("%s exceeds %d MB", kind.noun, kind.maxBytes>>20)
-	case kind.sniff(head) != want:
+	case kind.sniff(head) != kind.mimeByExt[ext]:
 		reason = "uploaded file is not a valid " + ext + " " + kind.noun
 	}
 	if reason == "" {
@@ -474,6 +481,18 @@ func (s *NewsService) ownedMediaKey(objectURL string, prefix string) (string, bo
 	}
 
 	return key, true
+}
+
+// sniffVideo reports the video type of data from its leading bytes, or "" when unsupported.
+func sniffVideo(data []byte) string {
+	switch {
+	case len(data) >= 8 && string(data[4:8]) == "ftyp":
+		return mimeMP4
+	case bytes.HasPrefix(data, ebmlMagic):
+		return mimeWebM
+	}
+
+	return ""
 }
 
 // normalizeEmbedURL maps a YouTube or Vimeo link onto its canonical player URL.

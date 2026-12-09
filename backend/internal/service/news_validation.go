@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
@@ -29,7 +30,13 @@ func validateNews(input *NewsInput) error {
 			return errs.NewValidationError("status", fmt.Sprintf("unknown status %q", input.Status))
 		}
 	}
-	if status == models.StatusPublished && strings.TrimSpace(input.Text) == "" {
+	if input.PublishAt != nil && status != models.StatusDraft {
+		return errs.NewValidationError("publish_at", "only a draft can be scheduled")
+	}
+	if input.PublishAt != nil && !input.PublishAt.After(time.Now()) {
+		return errs.NewValidationError("publish_at", "publish_at must be in the future")
+	}
+	if (status == models.StatusPublished || input.PublishAt != nil) && strings.TrimSpace(input.Text) == "" {
 		return errs.NewValidationError("text", "text is required for published articles")
 	}
 

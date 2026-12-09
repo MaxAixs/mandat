@@ -23,6 +23,13 @@ Migrations are embedded in the binary and applied automatically on startup.
 `go test ./...` can be run from the host; unit tests need nothing, repository
 integration tests need PostgreSQL on `localhost:5432` (see Tests).
 
+## CI
+
+`.github/workflows/ci.yml` runs gofmt, `go vet` and `go test` on every push and
+pull request; the integration tests get throwaway PostgreSQL and Redis service
+containers (`DATABASE_URL`, `REDIS_TEST_ADDR`). A green push to `main` publishes
+the image as `ghcr.io/<owner>/mandat-backend` with the `latest` and `sha-<commit>` tags.
+
 ## Configuration
 
 There is exactly one config file, `config.yaml`, and it is tracked in git. It
@@ -139,6 +146,12 @@ removes it from the previous holder:
 
 The home page shows the hero article (else the newest main event) in its hero; its cards start
 with the newest other main event and never repeat the hero article.
+
+A draft with `publish_at` (RFC 3339, in the future) is scheduled: a background job checks
+every 10 seconds and publishes it at that time (`published_at` becomes the planned time, the
+flags above are taken over only then). It needs `text` like a published article; an already
+published article cannot be scheduled. Update is full-replace: a missing or null `publish_at`
+removes the schedule, and status `published` publishes at once.
 
 `status` accepts `draft` or `published`. `category` accepts
 `Міжнародні новини`, `Спорт`, `Інтерв'ю`, `Економіка`, `Політика`, or

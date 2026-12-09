@@ -85,7 +85,9 @@ type News struct {
 	// Video is nil when the article has no video.
 	Video *Video
 	// ImageURLs are the extra images in display order; empty means none.
-	ImageURLs   []string
+	ImageURLs []string
+	// PublishAt is when a scheduled draft goes live; nil when it is not scheduled.
+	PublishAt   *time.Time
 	PublishedAt *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time

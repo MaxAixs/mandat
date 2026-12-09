@@ -16,10 +16,10 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/imgdownloader"
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/storage/r2"
-	"github.com/maxaixs/mandat/backend/pkg/translator"
 	"github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/pkg/database/postgres"
 	"github.com/maxaixs/mandat/backend/pkg/redis"
+	"github.com/maxaixs/mandat/backend/pkg/translator"
 	"github.com/spf13/viper"
 )
 

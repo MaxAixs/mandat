@@ -2,6 +2,8 @@
 package dto
 
 import (
+	"time"
+
 	"github.com/maxaixs/mandat/backend/internal/models"
 	"github.com/maxaixs/mandat/backend/internal/service"
 )
@@ -24,6 +26,8 @@ type NewsRequest struct {
 	VideoURL    string `json:"video_url"`
 	// Images is the ordered image list; a missing key (nil) keeps the current images.
 	Images []string `json:"images"`
+	// PublishAt (RFC 3339) schedules a draft; null or a missing key means not scheduled.
+	PublishAt *time.Time `json:"publish_at"`
 }
 
 // ToInput maps the request body onto the service input.
@@ -43,6 +47,7 @@ func (r NewsRequest) ToInput() service.NewsInput {
 		VideoKey:    r.VideoKey,
 		VideoURL:    r.VideoURL,
 		Images:      r.Images,
+		PublishAt:   r.PublishAt,
 	}
 }
 

@@ -461,11 +461,11 @@ func TestNewsService_SaveTranslation_Validation(t *testing.T) {
 		original string
 		text     models.TranslationText
 	}{
-		{"empty title", "article", "ru", "uk", models.TranslationText{Description: "Опис", Text: "Текст"}},
-		{"blank title", "article", "ru", "uk", models.TranslationText{Title: "   ", Text: "Текст"}},
-		{"invalid language", "article", "de", "uk", models.TranslationText{Title: "Заголовок"}},
-		{"uppercase language", "article", "UK", "uk", models.TranslationText{Title: "Заголовок"}},
-		{"original language", "article", "uk", "uk", models.TranslationText{Title: "Заголовок"}},
+		{"empty title", "article", "ru", "ua", models.TranslationText{Description: "Опис", Text: "Текст"}},
+		{"blank title", "article", "ru", "ua", models.TranslationText{Title: "   ", Text: "Текст"}},
+		{"invalid language", "article", "de", "ua", models.TranslationText{Title: "Заголовок"}},
+		{"uppercase language", "article", "UA", "ua", models.TranslationText{Title: "Заголовок"}},
+		{"original language", "article", "ua", "ua", models.TranslationText{Title: "Заголовок"}},
 		{"original english", "article", "en", "en", models.TranslationText{Title: "Заголовок"}},
 	}
 

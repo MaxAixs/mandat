@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,14 +19,14 @@ import (
 // newsColumns is the canonical column list shared by SELECT queries.
 const newsColumns = `id, slug, category, title, description, text, language,
 	status, views, main_event, hero, image_url, source, source_url, video_kind, video_url,
-	image_urls, published_at, created_at, updated_at`
+	image_urls, publish_at, published_at, created_at, updated_at`
 
 // localizedColumns mirror newsColumns for `news n` joined with its done translation `t`:
 // the translated texts when there is one, else the original; language is the texts' language.
 const localizedColumns = `n.id, n.slug, n.category, COALESCE(t.title, n.title),
 	COALESCE(t.description, n.description), COALESCE(t.text, n.text), COALESCE(t.lang, n.language),
 	n.status, n.views, n.main_event, n.hero, n.image_url, n.source, n.source_url, n.video_kind,
-	n.video_url, n.image_urls, n.published_at, n.created_at, n.updated_at`
+	n.video_url, n.image_urls, n.publish_at, n.published_at, n.created_at, n.updated_at`
 
 // localizedFrom joins the done translation in the language bound to the given placeholder.
 const localizedFrom = ` FROM news n LEFT JOIN news_translations t
@@ -39,7 +40,7 @@ const sourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.desc
 const heroPickCTE = `hero_pick AS (
 	SELECT id FROM news
 	WHERE status = $1 AND (hero OR main_event)
-	ORDER BY hero DESC, published_at DESC NULLS LASTб, id DESC
+	ORDER BY hero DESC, published_at DESC NULLS LAST, id DESC
 	LIMIT 1
 )`
 
@@ -299,6 +300,54 @@ func (r *NewsRepo) Update(ctx context.Context, news *models.News) error {
 	return nil
 }
 
+// ListDue returns the scheduled drafts planned for now or earlier, earliest first.
+func (r *NewsRepo) ListDue(ctx context.Context, now time.Time) ([]*models.News, error) {
+	const fc = "newsRepo_ListDue"
+
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+newsColumns+` FROM news WHERE publish_at <= $1 ORDER BY publish_at, id`, now)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	items, err := collectNews(rows)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return items, nil
+}
+
+// PublishScheduled makes a scheduled draft public as of its planned time, taking over its
+// unique flags. False means the article changed after news was read, so nothing was written.
+func (r *NewsRepo) PublishScheduled(ctx context.Context, news *models.News) (bool, error) {
+	const fc = "newsRepo_PublishScheduled"
+
+	published := *news
+	published.Status = models.StatusPublished
+	err := r.inTx(ctx, &published, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE news SET status = 'published', published_at = publish_at,
+			publish_at = NULL, updated_at = now()
+			WHERE id = $1 AND updated_at = $2 AND publish_at IS NOT NULL`, news.ID, news.UpdatedAt)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errs.ErrNewsNotFound
+		}
+
+		return nil
+	})
+	if errors.Is(err, errs.ErrNewsNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return true, nil
+}
+
 // inTx writes the article in one transaction. A published article that takes a unique
 // flag (category main event, site hero) locks the table and clears the previous holder first.
 func (r *NewsRepo) inTx(
@@ -368,15 +417,15 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 	query := `INSERT INTO news
 		(id, slug, category, title, description, text, language, status,
 		main_event, hero, image_url, source, source_url, video_kind, video_url,
-		image_urls, published_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`
+		image_urls, publish_at, published_at, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`
 
 	videoKind, videoURL := videoValues(news.Video)
 	_, err := db.Exec(ctx, query,
 		news.ID, news.Slug, news.Category, news.Title, news.Description,
 		news.Text, news.Language, news.Status, news.MainEvent, news.Hero,
 		news.ImageURL, news.Source, news.SourceURL, videoKind, videoURL,
-		imageValues(news.ImageURLs), news.PublishedAt, news.CreatedAt, news.UpdatedAt,
+		imageValues(news.ImageURLs), news.PublishAt, news.PublishedAt, news.CreatedAt, news.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
@@ -424,7 +473,7 @@ func scanNews(row scanner) (*models.News, error) {
 		&news.ID, &news.Slug, &news.Category, &news.Title, &news.Description,
 		&news.Text, &news.Language, &news.Status, &news.Views,
 		&news.MainEvent, &news.Hero, &news.ImageURL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
-		&news.ImageURLs, &news.PublishedAt, &news.CreatedAt, &news.UpdatedAt,
+		&news.ImageURLs, &news.PublishAt, &news.PublishedAt, &news.CreatedAt, &news.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -467,7 +516,7 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		slug = $2, category = $3, title = $4, description = $5, text = $6,
 		language = $7, status = $8, main_event = $9, hero = $10, image_url = $11,
 		source = $12, source_url = $13, video_kind = $14, video_url = $15,
-		image_urls = $16, published_at = $17, updated_at = $18
+		image_urls = $16, publish_at = $17, published_at = $18, updated_at = $19
 		WHERE id = $1`
 
 	videoKind, videoURL := videoValues(news.Video)
@@ -475,7 +524,7 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		news.ID, news.Slug, news.Category, news.Title, news.Description, news.Text,
 		news.Language, news.Status, news.MainEvent, news.Hero, news.ImageURL,
 		news.Source, news.SourceURL, videoKind, videoURL, imageValues(news.ImageURLs),
-		news.PublishedAt, news.UpdatedAt,
+		news.PublishAt, news.PublishedAt, news.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)

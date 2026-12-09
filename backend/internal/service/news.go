@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -18,7 +19,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
-	"github.com/maxaixs/mandat/backend/pkg/imagetype"
 )
 
 // Pagination limits for news lists.
@@ -165,6 +165,8 @@ type NewsInput struct {
 	// Images is the ordered image list: pending upload keys, current image URLs
 	// to keep, or image links to download. Nil keeps the current images.
 	Images []string
+	// PublishAt schedules a draft to go live at that time; nil removes the schedule.
+	PublishAt *time.Time
 }
 
 // CoverUpload is a raw cover file supplied with a create or update call.
@@ -522,6 +524,10 @@ func (s *NewsService) Update(ctx context.Context, slug string, input NewsInput) 
 	if err := validateNews(&input); err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
+	if input.PublishAt != nil && existing.Status == models.StatusPublished {
+		return nil, fmt.Errorf("%s: %w", fc,
+			errs.NewValidationError("publish_at", "the article is already published"))
+	}
 
 	cover, err := s.prepareCover(ctx, &input, existing.ImageURL)
 	if err != nil {
@@ -754,7 +760,7 @@ func (s *NewsService) fetchCover(ctx context.Context, url string) (*coverImage, 
 		return nil, fmt.Errorf("%s: %w: image exceeds %d bytes", fc, errs.ErrPayloadTooLarge, MaxCoverBytes)
 	}
 
-	ext, ok := imagetype.ExtForMIME(mime)
+	ext, ok := imageExtForMIME(mime)
 	if !ok {
 		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("image_url", "unsupported image type "+mime))
 	}
@@ -1005,6 +1011,7 @@ func buildNews(input NewsInput) *models.News {
 		ImageURL:    input.ImageURL,
 		Source:      input.Source,
 		SourceURL:   input.SourceURL,
+		PublishAt:   input.PublishAt,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
@@ -1055,8 +1062,8 @@ func readCover(upload *CoverUpload) (*coverImage, error) {
 		return nil, fmt.Errorf("%w: cover exceeds %d bytes", errs.ErrPayloadTooLarge, MaxCoverBytes)
 	}
 
-	sniffed := imagetype.Sniff(data)
-	want, _ := imagetype.MIMEForExt(ext)
+	sniffed := http.DetectContentType(data)
+	want, _ := ImageMIMEForExt(ext)
 	if sniffed != want {
 		return nil, errs.NewValidationError("cover", "file extension "+ext+" does not match content "+sniffed)
 	}
@@ -1071,7 +1078,7 @@ func coverExt(filename string) (string, error) {
 		return "", errs.NewValidationError("cover", "file must have an image extension")
 	}
 	ext := strings.ToLower(filename[dotIndex+1:])
-	if _, ok := imagetype.MIMEForExt(ext); !ok {
+	if _, ok := ImageMIMEForExt(ext); !ok {
 		return "", errs.NewValidationError("cover", "unsupported image type "+ext)
 	}
 
