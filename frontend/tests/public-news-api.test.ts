@@ -57,7 +57,7 @@ after(() => {
   moduleInternals._resolveFilename = originalResolveFilename
 })
 
-const PUBLIC_NEWS_URL = 'http://localhost:8080/api/news'
+const PUBLIC_NEWS_URL = '/api/news'
 const originalFetch = globalThis.fetch
 
 function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {

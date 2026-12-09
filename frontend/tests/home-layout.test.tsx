@@ -141,14 +141,6 @@ function openDivAncestors(html: string, text: string): string[] {
   return stack
 }
 
-function isDesktopBottomRight(classes: string[]): boolean {
-  return (
-    classes.includes('lg:absolute') &&
-    classes.some((token) => /^lg:bottom-/.test(token)) &&
-    classes.some((token) => /^lg:right-/.test(token))
-  )
-}
-
 test('NewsCard renders the prominent grid spans only when the large prop is set', async () => {
   const NewsCard = await loadNewsCard()
   const largeHtml = renderToStaticMarkup(
@@ -186,13 +178,13 @@ test('Hero uses responsive minimum heights and preserves its background and text
   )
   const sectionClasses = classTokens(openingAttributes(html, 'section'))
 
-  for (const className of ['min-h-[240px]', 'sm:min-h-[360px]', 'lg:min-h-[480px]']) {
+  for (const className of ['min-h-[280px]', 'sm:min-h-[420px]', 'lg:min-h-[560px]']) {
     assert.ok(
       sectionClasses.includes(className),
       `expected the Hero section to include ${className} in:\n${html}`,
     )
   }
-  for (const className of ['h-[240px]', 'sm:h-[360px]', 'lg:h-[480px]']) {
+  for (const className of ['h-[280px]', 'sm:h-[420px]', 'lg:h-[560px]']) {
     assert.ok(
       !sectionClasses.includes(className),
       `expected the Hero section to use expandable minimum heights, not ${className}`,
@@ -220,7 +212,6 @@ test('Hero uses responsive minimum heights and preserves its background and text
     ),
     'expected the existing Hero description',
   )
-  assert.ok(html.includes('42 728'), 'expected the existing Hero audience statistic')
 })
 
 test('Hero renders the selected main event title, description, cover and news link', async () => {
@@ -337,18 +328,21 @@ test('Hero keeps the bundled background when the selected article has no cover',
   )
 })
 
-test('Hero places the audience block bottom-right on desktop and in flow on mobile', async () => {
+test('Hero no longer shows the audience block and keeps its copy in flow on mobile', async () => {
   const Hero = await loadHero()
   const html = renderToStaticMarkup(
     <MemoryRouter>
       <Hero />
     </MemoryRouter>,
   )
-  const ancestors = openDivAncestors(html, '42 728').map(classTokens)
-  const positionedAncestor = ancestors.find(isDesktopBottomRight)
 
-  assert.ok(positionedAncestor, `expected the audience block to use lg:absolute with lg:bottom-* and lg:right-* in:\n${html}`)
+  assert.ok(!html.includes('42 728'), 'expected the audience number to stay hidden')
+  assert.ok(
+    !html.includes('підписників уже з нами'),
+    'expected the audience label to stay hidden',
+  )
 
+  const ancestors = openDivAncestors(html, 'Факти без емоцій.').map(classTokens)
   const mobilePositioning = ancestors.flat().filter(
     (token) =>
       !token.includes(':') &&
@@ -357,7 +351,6 @@ test('Hero places the audience block bottom-right on desktop and in flow on mobi
   assert.deepEqual(
     mobilePositioning,
     [],
-    `expected the audience block to stay in the document flow on mobile in:\n${html}`,
+    `expected the Hero copy to stay in the document flow on mobile in:\n${html}`,
   )
-  assert.ok(html.includes('підписників уже з нами'), 'expected the audience label to remain')
 })

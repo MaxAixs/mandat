@@ -99,7 +99,7 @@ class HookDriver {
   private pendingEffects: number[] = []
   private dirty = false
   private filter: FeedFilter
-  private lang: Lang = 'uk'
+  private lang: Lang = 'ua'
   result: unknown
 
   constructor(
@@ -284,6 +284,7 @@ function requireDriver(): HookDriver {
 }
 
 const hookRuntime = {
+  createContext: <T,>(defaultValue: T): { _currentValue: T } => ({ _currentValue: defaultValue }),
   useState: <S,>(initial: S | (() => S)): [S, SetState<S>] => requireDriver().useState(initial),
   useReducer: <S, A>(
     reducer: (state: S, action: A) => S,

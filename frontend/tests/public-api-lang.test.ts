@@ -81,16 +81,16 @@ function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
     main_event: false,
     views: 12400,
     published_at: PUBLISHED_AT,
-    lang: 'uk',
+    lang: 'ua',
     ...overrides,
   }
 }
 
-function listBody(lang: Lang = 'uk') {
+function listBody(lang: Lang = 'ua') {
   return { items: [makeItem({ lang })], page: 1, limit: 20 }
 }
 
-function detailBody(lang: Lang = 'uk') {
+function detailBody(lang: Lang = 'ua') {
   return {
     ...makeItem({ lang }),
     text: 'Текст новини',
@@ -124,12 +124,12 @@ test('listPublicNews sends lang only for translated languages', async () => {
 
   for (const call of [
     () => requireNewsApi().listPublicNews(),
-    () => requireNewsApi().listPublicNews(1, 20, undefined, 'uk'),
+    () => requireNewsApi().listPublicNews(1, 20, undefined, 'ua'),
   ]) {
     requested = []
-    respondWith(listBody('uk'))
+    respondWith(listBody('ua'))
     await call()
-    assert.equal(paramsOf(requested[0].url).has('lang'), false, 'uk must stay the API default')
+    assert.equal(paramsOf(requested[0].url).has('lang'), false, 'ua must stay the API default')
   }
 })
 
@@ -259,7 +259,7 @@ test('mapped articles keep the response language and format dates with the langu
     minute: '2-digit',
   }).format(new Date(PUBLISHED_AT))
 
-  assert.notEqual(expectedDate, new Intl.DateTimeFormat(LANG_LOCALES.uk).format(new Date(PUBLISHED_AT)))
+  assert.notEqual(expectedDate, new Intl.DateTimeFormat(LANG_LOCALES.ua).format(new Date(PUBLISHED_AT)))
 
   requested = []
   respondWith({ ...detailBody('en'), source: 'Reuters', source_url: 'https://example.com/source' })

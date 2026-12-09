@@ -36,14 +36,10 @@ interface ArticlePageModule {
   ArticleContent: ComponentType<{ article: ArticleDetail }>
 }
 
-function articlePageModulePath(): string {
-  // Article.tsx does not exist yet. Keeping the specifier non-literal lets the
-  // rest of this suite compile and fail behaviorally before it is implemented.
-  return '../src/pages/Article'
-}
-
 async function loadArticlePage(): Promise<ArticlePageModule> {
-  return (await import(articlePageModulePath())) as ArticlePageModule
+  // A literal specifier makes tsc compile src/pages/Article.tsx into the test
+  // output tree, so the runtime import finds the real page module.
+  return (await import('../src/pages/Article')) as ArticlePageModule
 }
 
 async function loadNewsCard(): Promise<ComponentType<{ article: Article }>> {
@@ -116,6 +112,11 @@ function visibleText(html: string): string {
   return decodeHtml(html.replace(/<[^>]*>/g, ' '))
 }
 
+/** The header shows the short dictionary label where the rubric defines one. */
+function renderedNavLabels(): string[] {
+  return NAV_LINKS.map((link) => link.shortLabel ?? link.label)
+}
+
 function elementsWithClass(html: string, className: string): string[] {
   const pattern = new RegExp(
     `<([a-z][a-z0-9]*)\\b[^>]*\\bclass="[^"]*\\b${className}\\b[^"]*"[^>]*>([\\s\\S]*?)<\\/\\1>`,
@@ -149,18 +150,16 @@ test('NewsCard wraps the whole card in an encoded article link', async () => {
   assert.ok(link, `expected a link to ${expectedHref} in:\n${html}`)
 
   const cardText = visibleText(link.content)
-  for (const value of [
-    article.title,
-    article.excerpt,
-    article.category,
-    article.views,
-    article.publishedAt,
-  ]) {
+  for (const value of [article.title, article.excerpt, article.category, article.publishedAt]) {
     assert.ok(
       cardText.includes(value),
       `expected the whole card, including ${JSON.stringify(value)}, inside the article link`,
     )
   }
+  assert.ok(
+    !cardText.includes(article.views),
+    `view counts are hidden, but found ${JSON.stringify(article.views)} in:\n${cardText}`,
+  )
 })
 
 test('Header logo links home while keeping navigation and search', async () => {
@@ -172,21 +171,27 @@ test('Header logo links home while keeping navigation and search', async () => {
     </MemoryRouter>,
   )
 
-  const logo = anchors(html).find((candidate) => visibleText(candidate.content).includes(SITE_NAME))
+  const logo = anchors(html).find((candidate) =>
+    candidate.content.includes(`aria-label="${SITE_NAME}"`),
+  )
 
   assert.ok(logo, `expected the logo link in:\n${html}`)
   assert.equal(attribute(logo.attributes, 'href'), '/')
-  assert.match(logo.content, /bg-mandat-red-bright/, 'the logo mark must be kept')
+  assert.match(logo.content, /fill-mandat-red/, 'the logo mark must be kept')
 
   // React escapes apostrophes as &#x27;, so compare against decoded markup.
   const decodedNavigationHtml = decodeHtml(html)
-  for (const link of NAV_LINKS) {
-    assert.ok(decodedNavigationHtml.includes(link.label), `expected navigation item ${link.label}`)
+  for (const label of renderedNavLabels()) {
+    assert.ok(decodedNavigationHtml.includes(label), `expected navigation item ${label}`)
   }
 
-  assert.ok(html.includes('type="search"'), 'expected the search input')
-  assert.ok(html.includes('placeholder="Пошук новин…"'), 'expected the search placeholder')
-  assert.ok(html.includes('aria-label="Пошук новин"'), 'expected the search action')
+  const searchLink = anchors(html).find(
+    (candidate) => attribute(candidate.attributes, 'aria-label') === 'Пошук новин',
+  )
+
+  assert.ok(searchLink, `expected the search link in:\n${html}`)
+  assert.equal(attribute(searchLink.attributes, 'href'), '/search')
+  assert.match(searchLink.content, /lucide-search/, 'the search icon must be kept')
 })
 
 test('Article route keeps the site chrome and starts in a loading state', async () => {
@@ -218,8 +223,8 @@ test('Article route keeps the site chrome and starts in a loading state', async 
   assert.match(html, /<footer\b/, 'expected the site footer')
   assert.ok(html.includes(SITE_NAME), 'expected the header logo text')
   const decodedNavigationHtml = decodeHtml(html)
-  for (const link of NAV_LINKS) {
-    assert.ok(decodedNavigationHtml.includes(link.label), `expected navigation item ${link.label}`)
+  for (const label of renderedNavLabels()) {
+    assert.ok(decodedNavigationHtml.includes(label), `expected navigation item ${label}`)
   }
   assert.ok(html.includes('Усі права захищено'), 'expected the footer content')
 
@@ -255,7 +260,10 @@ test('ArticleContent renders a complete article as escaped plain text', async ()
   const text = visibleText(html)
   assert.ok(text.includes(article.title), 'expected the article title as visible text')
   assert.ok(text.includes(article.publishedAt), 'expected the publication date')
-  assert.ok(text.includes(article.views), 'expected the view count')
+  assert.ok(
+    !text.includes(article.views),
+    `view counts are hidden, but found ${JSON.stringify(article.views)} in:\n${text}`,
+  )
 
   const textBlocks = elementsWithClass(html, 'whitespace-pre-line')
   assert.ok(

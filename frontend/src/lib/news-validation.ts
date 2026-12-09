@@ -14,8 +14,13 @@ export function validateNewsPayload(values: NewsFormValues): NewsValidationError
   if (!values.category) {
     errors.category = 'Оберіть категорію.'
   }
-  if (values.status === 'published' && !values.text.trim()) {
+  const scheduled = typeof values.publish_at === 'string'
+  if ((values.status === 'published' || scheduled) && !values.text.trim()) {
     errors.text = 'Додайте текст перед публікацією.'
+  }
+  // An empty or malformed time gives NaN, which is not in the future either.
+  if (scheduled && !(Date.parse(values.publish_at ?? '') > Date.now())) {
+    errors.publish_at = 'Оберіть дату й час у майбутньому.'
   }
   if (!isLang(values.language)) {
     errors.language = 'Оберіть мову оригіналу.'

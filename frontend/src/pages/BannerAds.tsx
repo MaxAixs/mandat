@@ -25,13 +25,13 @@ export default function BannerAds() {
     >
       <section className="mt-16 md:mt-20">
         <AdFormatSectionTitle>{BANNER_ADS_SETTINGS_TITLE}</AdFormatSectionTitle>
-        <div className="mt-8 grid gap-3 md:grid-cols-2">
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
           {BANNER_ADS_SETTINGS.map((setting) => (
             <div key={setting.title} className="flex flex-col border border-mandat-line bg-mandat-surface p-5 md:p-6">
-              <h3 className="text-[20px] font-semibold text-white">{setting.title}</h3>
+              <h3 className="text-[20px] font-semibold text-mandat-strong">{setting.title}</h3>
               <p className="mt-3 text-[15px] leading-relaxed text-mandat-muted">{setting.text}</p>
               {setting.example && (
-                <p className="mb-0 mt-auto pt-5 text-[15px] text-white">
+                <p className="mb-0 mt-auto pt-5 text-[15px] text-mandat-strong">
                   <span className="text-mandat-muted">{BANNER_ADS_EXAMPLE_LABEL} </span>
                   {setting.example}
                 </p>
@@ -43,10 +43,10 @@ export default function BannerAds() {
 
       <section className="mt-16 md:mt-20">
         <AdFormatSectionTitle>{BANNER_ADS_PLACEMENTS_TITLE}</AdFormatSectionTitle>
-        <div className="mt-8 grid gap-16 md:gap-20">
+        <div className="mt-4 grid gap-16 md:gap-20">
           {BANNER_ADS_PLACEMENTS.map((placement) => (
             <div key={placement.title}>
-              <h3 className="text-[22px] font-semibold text-white md:text-[24px]">{placement.title}</h3>
+              <h3 className="text-[22px] font-semibold text-mandat-strong md:text-[24px]">{placement.title}</h3>
               <p className="mt-2 max-w-[680px] text-[16px] leading-relaxed text-mandat-muted">{placement.text}</p>
               <div className="mt-8 grid gap-12 md:gap-14">
                 {placement.shots.map((shot) => (
@@ -68,7 +68,7 @@ export default function BannerAds() {
                       <ul className="m-0 mt-3 grid list-none gap-2 p-0">
                         {shot.slots.map((slot) => (
                           <li key={slot.size} className="text-[16px] leading-relaxed">
-                            <strong className="font-semibold text-white">{slot.size}</strong> — {slot.text}
+                            <strong className="font-semibold text-mandat-strong">{slot.size}</strong> — {slot.text}
                           </li>
                         ))}
                       </ul>
@@ -83,7 +83,7 @@ export default function BannerAds() {
 
       <section className="mt-16 md:mt-20">
         <AdFormatSectionTitle>{BANNER_ADS_SPECS_TITLE}</AdFormatSectionTitle>
-        <dl className="m-0 mt-8 max-w-[860px] border-t border-mandat-line">
+        <dl className="m-0 mt-4 max-w-[860px] border-t border-mandat-line">
           {BANNER_ADS_SPECS.map((spec) => (
             <div
               key={spec.label}
@@ -91,7 +91,7 @@ export default function BannerAds() {
             >
               <dt className="text-[15px] text-mandat-muted">{spec.label}</dt>
               <dd className="m-0">
-                <span className="block text-[17px] font-medium tabular-nums text-white">{spec.value}</span>
+                <span className="block text-[17px] font-medium tabular-nums text-mandat-strong">{spec.value}</span>
                 {spec.note && (
                   <span className="mt-1.5 block max-w-[56ch] text-[15px] leading-relaxed text-mandat-muted">
                     {spec.note}

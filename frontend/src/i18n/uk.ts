@@ -33,6 +33,7 @@ export const uk: Dictionary = {
     copyright: (year) => `© ${year}, МАНДАТ. Усі права захищено.`,
   },
   languageSwitcher: 'Мова сайту',
+  theme: { toLight: 'Увімкнути світлу тему', toDark: 'Увімкнути темну тему' },
   search: {
     label: 'Пошук новин',
     placeholder: 'Пошук новин…',

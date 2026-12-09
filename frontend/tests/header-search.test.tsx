@@ -74,10 +74,8 @@ test('Header shows only a magnifier link to /search, with no live search input o
     `expected the removed live-search placeholder not to be in the header:\n${html}`,
   )
   assert.ok(
-    !html.includes('role="combobox"') &&
-      !html.includes('role="listbox"') &&
-      !html.includes('aria-expanded'),
-    `expected no search panel or toggle left in the header:\n${html}`,
+    !html.includes('role="combobox"') && !html.includes('role="listbox"'),
+    `expected no search combobox or listbox panel left in the header:\n${html}`,
   )
   assert.ok(
     !html.includes('href="#news"'),

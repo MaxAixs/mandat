@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-fuel-api-tests"
+  },
+  "include": [
+    "../fuel-api.test.ts",
+    "../../src/**/*.ts",
+    "assets.d.ts",
+    "lucide-react.d.ts"
+  ]
+}

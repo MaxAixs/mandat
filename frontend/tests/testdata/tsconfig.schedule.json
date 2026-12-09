@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "outDir": "/tmp/opencode/mandat-schedule-tests"
+  },
+  "include": ["../schedule.test.ts", "../../src/lib/schedule.ts"]
+}

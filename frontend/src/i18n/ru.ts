@@ -33,6 +33,7 @@ export const ru: Dictionary = {
     copyright: (year) => `© ${year}, МАНДАТ. Все права защищены.`,
   },
   languageSwitcher: 'Язык сайта',
+  theme: { toLight: 'Включить светлую тему', toDark: 'Включить тёмную тему' },
   search: {
     label: 'Поиск новостей',
     placeholder: 'Поиск новостей…',

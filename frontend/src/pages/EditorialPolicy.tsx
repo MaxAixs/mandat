@@ -22,7 +22,7 @@ export default function EditorialPolicy() {
     <div className="min-h-screen bg-mandat-bg text-mandat-text">
       <Header />
 
-      <section className="bg-mandat-red">
+      <section data-theme="dark" className="bg-mandat-red">
         <div className="mx-auto max-w-[1080px] px-6 py-12 md:py-16">
           <MandatLogo className="h-7 opacity-60 md:h-8" barClassName="fill-white" />
           <h1 className="mt-8 max-w-[760px] text-[34px] font-bold leading-[1.1] text-white md:text-[54px]">
@@ -42,7 +42,7 @@ export default function EditorialPolicy() {
             <section key={section.title}>
               <h2
                 className={cn(
-                  'text-[26px] font-bold leading-tight tracking-[0.3px] text-white md:text-[32px]',
+                  'text-[26px] font-bold leading-tight tracking-[0.3px] text-mandat-strong md:text-[32px]',
                   index > 0 && 'mt-7',
                 )}
               >
@@ -52,11 +52,11 @@ export default function EditorialPolicy() {
               {section.blocks.map((block, blockIndex) => (
                 <div key={block.heading ?? blockIndex}>
                   {block.heading && (
-                    <h3 className="mt-5 text-[20px] font-semibold text-white md:text-[22px]">{block.heading}</h3>
+                    <h3 className="mt-5 text-[20px] font-semibold text-mandat-strong md:text-[22px]">{block.heading}</h3>
                   )}
                   {block.paragraphs?.map((paragraph) => (
                     <p key={paragraph.text} className="mt-4 text-[17px] leading-[1.75]">
-                      {paragraph.lead && <strong className="font-semibold text-white">{paragraph.lead} </strong>}
+                      {paragraph.lead && <strong className="font-semibold text-mandat-strong">{paragraph.lead} </strong>}
                       <ContactsLinkText text={paragraph.text} />
                     </p>
                   ))}
@@ -65,7 +65,7 @@ export default function EditorialPolicy() {
                       {block.bullets.map((item) => (
                         <li key={item.text} className="relative pl-6 text-[17px] leading-[1.75]">
                           <span className="absolute left-0 top-[0.78em] h-[2px] w-3 bg-mandat-red-bright" />
-                          {item.lead && <strong className="font-semibold text-white">{item.lead} </strong>}
+                          {item.lead && <strong className="font-semibold text-mandat-strong">{item.lead} </strong>}
                           {item.text}
                         </li>
                       ))}

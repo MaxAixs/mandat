@@ -141,7 +141,7 @@ function AdminSectionNav({ active, onSelect, className }: AdminSectionNavProps) 
             onClick={() => onSelect(id)}
             className={`flex items-center gap-3 border-b-2 px-3 py-3 lg:border-b-0 lg:border-l-2 text-left text-sm font-medium transition-colors ${
               isActive
-                ? 'border-mandat-red-bright bg-mandat-red/15 text-white'
+                ? 'border-mandat-red-bright bg-mandat-red/15 text-mandat-strong'
                 : 'border-transparent text-mandat-muted hover:bg-mandat-surface-2 hover:text-mandat-text'
             }`}
           >
@@ -508,11 +508,15 @@ export default function Admin() {
                                   article.status === 'published' ? 'bg-mandat-red-bright' : 'bg-mandat-muted'
                                 }`}
                               />
-                              {article.status === 'published' ? 'Опубліковано' : 'Чернетка'}
+                              {article.status === 'published'
+                                ? 'Опубліковано'
+                                : article.publish_at
+                                  ? 'Заплановано'
+                                  : 'Чернетка'}
                             </span>
                           </TableCell>
                           <TableCell className="whitespace-nowrap text-xs text-mandat-muted">
-                            {dateFormatter.format(new Date(article.published_at ?? article.updated_at))}
+                            {dateFormatter.format(new Date(article.publish_at ?? article.published_at ?? article.updated_at))}
                           </TableCell>
                           <TableCell className="text-right text-sm text-mandat-muted">
                             {viewsFormatter.format(article.views)}

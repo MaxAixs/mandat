@@ -68,6 +68,15 @@ function sameDeps(a: readonly unknown[] | undefined, b: readonly unknown[] | und
 
 let activeDriver: Driver | null = null
 
+function runWithDriver<T>(driver: Driver, run: () => T): T {
+  activeDriver = driver
+  try {
+    return run()
+  } finally {
+    activeDriver = null
+  }
+}
+
 function requireDriver(): Driver {
   assert.ok(activeDriver, 'a hook was called outside the editor driver')
   return activeDriver
@@ -89,12 +98,9 @@ class Driver {
     this.cursor = 0
     this.pendingEffects = []
     this.dirty = false
-    activeDriver = this
-    try {
+    runWithDriver(this, () => {
       this.result = this.component()
-    } finally {
-      activeDriver = null
-    }
+    })
   }
 
   commitEffects(): void {
@@ -184,7 +190,7 @@ class Driver {
   }
 
   useContext(): Lang {
-    return 'uk'
+    return 'ua'
   }
 }
 
@@ -203,6 +209,7 @@ const hookRuntime = {
     return [pair[0], (action: A) => pair[1]((current) => reducer(current, action))] as [S, (action: A) => void]
   },
   useContext: () => requireDriver().useContext(),
+  createContext: (defaultValue: unknown) => ({ Provider: () => null, defaultValue }),
 }
 
 moduleInternals._load = function loadWithHookRuntime(request, ...rest) {
@@ -293,7 +300,7 @@ function makeArticle(overrides: Partial<AdminNews> = {}): AdminNews {
     title: 'Тестова новина',
     description: 'Короткий опис',
     text: 'Повний текст новини',
-    language: 'uk',
+    language: 'ua',
     status: 'published',
     main_event: false,
     image_url: '',
@@ -379,7 +386,7 @@ function submit(driver: Driver): void {
 
 test('NewsEditorDialog replaces the language select with three «Мова оригіналу» checkboxes', async () => {
   for (const [article, expectedLang] of [
-    [undefined, 'uk'],
+    [undefined, 'ua'],
     [makeArticle({ language: 'ru' }), 'ru'],
   ] as Array<[AdminNews | undefined, Lang]>) {
     const driver = await mount(article)
@@ -394,7 +401,7 @@ test('NewsEditorDialog replaces the language select with three «Мова ори
     const controls = languageControls(driver)
     assert.deepEqual(
       controls.map((control) => control.lang),
-      ['uk', 'ru', 'en'],
+      ['ua', 'ru', 'en'],
       `expected УКР / РОС / ENG checkboxes in:\n${allText(driver)}`,
     )
     assert.deepEqual(
@@ -407,7 +414,7 @@ test('NewsEditorDialog replaces the language select with three «Мова ори
 })
 
 test('choosing another original language unchecks the previous one and is saved', async () => {
-  const driver = await mount(makeArticle({ language: 'uk' }))
+  const driver = await mount(makeArticle({ language: 'ua' }))
 
   languageControls(driver).find((control) => control.lang === 'en')?.select()
   driver.render()
@@ -448,7 +455,7 @@ test('translation tabs are disabled with a hint until the article is saved', asy
   )
   fresh.unmount()
 
-  const saved = await mount(makeArticle({ language: 'uk' }))
+  const saved = await mount(makeArticle({ language: 'ua' }))
   const savedTabs = tabs(saved)
   assert.equal(savedTabs.length, 3)
   assert.ok(
@@ -471,10 +478,10 @@ test('news validation accepts only the three original languages', () => {
     image_url: base.image_url,
   }
 
-  for (const lang of ['uk', 'ru', 'en']) {
+  for (const lang of ['ua', 'ru', 'en']) {
     assert.equal(validateNewsPayload({ ...values, language: lang }).language, undefined)
   }
-  for (const lang of ['fr', 'ua', '12345678901']) {
+  for (const lang of ['fr', 'uk', '12345678901']) {
     assert.equal(
       validateNewsPayload({ ...values, language: lang }).language,
       'Оберіть мову оригіналу.',

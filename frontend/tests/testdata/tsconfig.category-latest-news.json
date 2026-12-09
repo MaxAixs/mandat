@@ -3,5 +3,5 @@
   "compilerOptions": {
     "outDir": "/tmp/opencode/mandat-category-latest-news-tests"
   },
-  "include": ["../category-latest-news.test.ts", "../../src/**/*.ts"]
+  "include": ["../category-latest-news.test.ts", "../../src/**/*.ts", "assets.d.ts"]
 }

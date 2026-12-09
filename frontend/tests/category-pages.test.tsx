@@ -365,17 +365,27 @@ function clickControl(label: string): void {
 // Header and navigation
 // ---------------------------------------------------------------------------
 
-test('NAV_LINKS points every rubric to its route and keeps the other links', () => {
+test('NAV_LINKS points every rubric to its route', () => {
   const hrefByLabel = new Map(NAV_LINKS.map((link) => [link.label, link.href]))
+  const shortByLabel = new Map(NAV_LINKS.map((link) => [link.label, link.shortLabel]))
 
   assert.equal(NAV_LINKS.length, 7, 'the header must contain exactly the seven rubric links')
   assert.deepEqual(
     NAV_LINKS.map((link) => link.label),
-    ['Головна', 'Політика', 'Міжнародні новини', 'Регіональні новини', 'Спорт', 'Інтерв\'ю', 'Про нас'],
+    [
+      'Головна',
+      'Політика',
+      'Економіка',
+      'Міжнародні новини',
+      'Регіональні новини',
+      'Інтерв\'ю',
+      'Спорт',
+    ],
     'the header must list the seven rubrics in navigation order',
   )
   assert.equal(hrefByLabel.get('Головна'), '/', '«Головна» must keep the home route')
   assert.equal(hrefByLabel.get('Політика'), '/politics', '«Політика» must open /politics')
+  assert.equal(hrefByLabel.get('Економіка'), '/economics', '«Економіка» must open /economics')
   assert.equal(
     hrefByLabel.get('Міжнародні новини'),
     '/international',
@@ -388,7 +398,16 @@ test('NAV_LINKS points every rubric to its route and keeps the other links', () 
   )
   assert.equal(hrefByLabel.get('Спорт'), '/sport', '«Спорт» must open /sport')
   assert.equal(hrefByLabel.get('Інтерв\'ю'), '/interview', '«Інтерв\'ю» must open /interview')
-  assert.equal(hrefByLabel.get('Про нас'), '#about', '«Про нас» must keep its current href')
+  assert.equal(
+    shortByLabel.get('Міжнародні новини'),
+    'Міжнародні',
+    'the compact header label of «Міжнародні новини» must be kept',
+  )
+  assert.equal(
+    shortByLabel.get('Регіональні новини'),
+    'Регіональні',
+    'the compact header label of «Регіональні новини» must be kept',
+  )
 })
 
 test('Header renders the exact rubric hrefs for Sport and International', async () => {
@@ -399,9 +418,10 @@ test('Header renders the exact rubric hrefs for Sport and International', async 
     </MemoryRouter>,
   )
 
+  // The header renders the dictionary's short label for the two long rubrics.
   for (const { label, href } of [
     { label: 'Головна', href: '/' },
-    { label: 'Міжнародні новини', href: '/international' },
+    { label: 'Міжнародні', href: '/international' },
     { label: 'Спорт', href: '/sport' },
   ]) {
     const link = anchors(html).find((candidate) => visibleText(candidate.content) === label)

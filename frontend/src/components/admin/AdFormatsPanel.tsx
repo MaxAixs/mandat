@@ -229,7 +229,7 @@ export default function AdFormatsPanel() {
                         className="flex h-14 w-20 items-center justify-center border border-mandat-line bg-gradient-to-br from-mandat-red/60 to-mandat-surface-2"
                         title="Без зображення"
                       >
-                        <ImageOff className="size-4 text-white/60" />
+                        <ImageOff className="size-4 text-mandat-strong/60" />
                       </div>
                     )}
                   </TableCell>

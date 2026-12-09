@@ -33,6 +33,7 @@ export const en: Dictionary = {
     copyright: (year) => `© ${year}, MANDAT. All rights reserved.`,
   },
   languageSwitcher: 'Site language',
+  theme: { toLight: 'Switch to light theme', toDark: 'Switch to dark theme' },
   search: {
     label: 'Search news',
     placeholder: 'Search news…',

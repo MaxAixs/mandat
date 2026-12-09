@@ -62,7 +62,7 @@ export default function NewsCard({
             </>
           )}
           {showCategory && (
-            <span className="absolute top-3.5 left-3.5 z-10 font-display text-[11px] tracking-[2px] uppercase px-3 py-1 bg-mandat-red text-mandat-text">
+            <span className="absolute top-3.5 left-3.5 z-10 font-display text-[11px] tracking-[2px] uppercase px-3 py-1 bg-mandat-red text-white">
               {t.categories[article.category] ?? article.category}
             </span>
           )}

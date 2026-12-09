@@ -58,6 +58,7 @@ module.exports = {
           "red-bright": "var(--mandat-red-bright)",
           text: "var(--mandat-text)",
           muted: "var(--mandat-muted)",
+          strong: "rgb(var(--mandat-strong) / <alpha-value>)",
         },
         sidebar: {
           DEFAULT: "hsl(var(--sidebar-background))",

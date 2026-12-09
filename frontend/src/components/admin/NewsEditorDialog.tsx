@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent } from 'react'
 import { CalendarDays, Crown, Image, LoaderCircle } from 'lucide-react'
 
 import NewsImagesField from '@/components/admin/NewsImagesField'
+import NewsScheduleField from '@/components/admin/NewsScheduleField'
 import NewsTranslationPanel from '@/components/admin/NewsTranslationPanel'
 import NewsVideoField from '@/components/admin/NewsVideoField'
 import { Button } from '@/components/ui/button'
@@ -47,6 +48,7 @@ const emptyNews: NewsFormValues = {
   source_url: '',
   video_key: '',
   video_url: '',
+  publish_at: null,
 }
 
 const inputClassName =
@@ -86,10 +88,13 @@ export default function NewsEditorDialog({
           source_url: article.source_url ?? '',
           video_key: '',
           video_url: article.video?.url ?? '',
+          publish_at: article.publish_at ?? null,
         }
       : emptyNews,
   )
 
+  const publishAt = values.publish_at ?? null
+  const scheduled = publishAt !== null
   const [errors, setErrors] = useState<NewsValidationErrors>({})
   // The saved article as the translation tabs last saw it; null tab is the original-language form.
   const [savedArticle, setSavedArticle] = useState(article)
@@ -135,13 +140,14 @@ export default function NewsEditorDialog({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (uploading) return
-    const nextErrors = validateNewsPayload(values)
+    const payload: NewsFormValues = { ...values, status: scheduled ? 'draft' : 'published' }
+    const nextErrors = validateNewsPayload(payload)
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
       return
     }
 
-    onSave({ ...values, images: imageUploads.values })
+    onSave({ ...payload, images: imageUploads.values })
   }
 
   return (
@@ -158,7 +164,8 @@ export default function NewsEditorDialog({
             {article ? 'Редагувати новину' : 'Додати новину'}
           </DialogTitle>
           <DialogDescription className="text-mandat-muted">
-            Заповніть інформацію про матеріал. Після збереження новина буде опублікована.
+            Заповніть інформацію про матеріал.{' '}
+            {scheduled ? "Новина з'явиться на сайті у вказаний час." : 'Після збереження новина буде опублікована.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -386,6 +393,16 @@ export default function NewsEditorDialog({
                   className="data-[state=checked]:bg-mandat-red-bright data-[state=unchecked]:bg-mandat-line"
                 />
               </div>
+
+              {article?.status !== 'published' && (
+                <div className="md:col-span-2">
+                  <NewsScheduleField
+                    value={publishAt}
+                    error={errors.publish_at}
+                    onChange={(value) => update('publish_at', value)}
+                  />
+                </div>
+              )}
             </div>
 
             {error && (
@@ -410,7 +427,7 @@ export default function NewsEditorDialog({
                 className="rounded-none bg-mandat-red px-6 text-white hover:bg-mandat-red-bright"
               >
                 {busy && <LoaderCircle className="size-4 animate-spin" />}
-                {busy ? 'Збереження...' : article ? 'Зберегти зміни' : 'Створити новину'}
+                {busy ? 'Збереження...' : scheduled ? 'Запланувати' : article ? 'Зберегти зміни' : 'Створити новину'}
               </Button>
             </DialogFooter>
           </form>

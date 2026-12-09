@@ -4,6 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#101114" />
+    <script>
+      // Restore the saved theme before the first paint; see src/hooks/use-theme.ts.
+      try {
+        if (localStorage.getItem('theme') === 'light') {
+          document.documentElement.dataset.theme = 'light'
+          document.querySelector('meta[name="theme-color"]').content = '#FFFFFF'
+        }
+      } catch {
+        // Storage is blocked: the default dark theme stays.
+      }
+    </script>
     <title>МАНДАТ — новини, інсайди, аналітика</title>
   </head>
   <body>

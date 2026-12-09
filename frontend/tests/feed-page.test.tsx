@@ -115,7 +115,7 @@ test('Feed page default-exports a component that renders the site feed', async (
   assert.ok(html.length > 0, 'the feed page must render markup')
 })
 
-test('Feed page renders a filter button for every news rubric except «Про нас»', async () => {
+test('Feed page renders «Всі новини» plus a filter button for every CATEGORIES rubric', async () => {
   const Feed = await loadFeed()
   const html = renderFeed(Feed)
 
@@ -123,13 +123,13 @@ test('Feed page renders a filter button for every news rubric except «Про н
     filterLabels(html),
     [
       'Всі новини',
-      'Економіка',
       'Міжнародні новини',
       'Спорт',
       'Інтерв\'ю',
+      'Економіка',
       'Політика',
       'Регіональні новини',
     ],
-    `expected «Всі новини» plus every news rubric except «Про нас» as feed filters:\n${html}`,
+    `expected «Всі новини» plus every CATEGORIES rubric as feed filters:\n${html}`,
   )
 })

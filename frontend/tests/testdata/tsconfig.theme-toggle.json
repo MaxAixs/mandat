@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-theme-toggle-tests"
+  },
+  "include": [
+    "../theme-toggle.test.tsx",
+    "../../src/hooks/use-theme.ts",
+    "../../src/components/ThemeToggle.tsx",
+    "assets.d.ts"
+  ]
+}

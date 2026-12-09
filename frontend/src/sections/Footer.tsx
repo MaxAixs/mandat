@@ -38,7 +38,7 @@ export default function Footer() {
             <MandatLogo className="h-14 sm:h-[72px]" />
           </a>
 
-          <p className="mt-7 text-[13px] font-medium uppercase tracking-[0.04em] text-white/85">
+          <p className="mt-7 text-[13px] font-medium uppercase tracking-[0.04em] text-mandat-strong/85">
             {t.footer.copyright(new Date().getFullYear())}
           </p>
 
@@ -50,7 +50,7 @@ export default function Footer() {
                 aria-label={social.label}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="grid size-12 place-items-center rounded-full border-2 border-white/80 text-white/90 no-underline transition-colors hover:border-mandat-red-bright hover:text-mandat-red-bright"
+                className="grid size-12 place-items-center rounded-full border-2 border-mandat-strong/80 text-mandat-strong/90 no-underline transition-colors hover:border-mandat-red-bright hover:text-mandat-red-bright"
               >
                 <SocialIcon id={social.id} className="size-[22px]" />
               </a>

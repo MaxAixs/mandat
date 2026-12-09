@@ -333,7 +333,7 @@ after(() => {
   moduleLoader._load = originalLoad
 })
 
-const FUEL_RATES_URL = 'http://localhost:8080/api/fuel/rates'
+const FUEL_RATES_URL = '/api/fuel/rates'
 const CONNECTION_ERROR =
   'Не вдалося з’єднатися з сервером. Перевірте, чи запущено backend.'
 const originalFetch = globalThis.fetch

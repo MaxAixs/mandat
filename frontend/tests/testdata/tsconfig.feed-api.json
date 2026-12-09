@@ -5,6 +5,7 @@
   },
   "include": [
     "../feed-api.test.ts",
-    "../../src/**/*.ts"
+    "../../src/**/*.ts",
+    "assets.d.ts"
   ]
 }

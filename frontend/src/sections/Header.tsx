@@ -4,10 +4,14 @@ import { Link, NavLink, useLocation } from 'react-router'
 
 import LanguageSwitcher from '@/components/LanguageSwitcher'
 import MandatLogo from '@/components/MandatLogo'
+import ThemeToggle from '@/components/ThemeToggle'
 import { cn } from '@/lib/utils'
 import { NAV_LINKS } from '@/constants'
 import { SEARCH_PATH } from '@/constants/search'
 import { useLocalizedPath, useT } from '@/i18n/hooks'
+
+const iconButtonClassName =
+  'grid size-10 place-items-center text-mandat-text no-underline transition-colors lg:size-[41px] lg:rounded-[8px] lg:border lg:border-mandat-line lg:hover:border-mandat-red-bright'
 
 export default function Header() {
   const { pathname } = useLocation()
@@ -30,11 +34,11 @@ export default function Header() {
   // Mobile: the header stays at the top of the page and scrolls away with it.
   // Desktop: sticky with a translucent blurred background.
   return (
-    <header className="relative top-0 z-50 border-b border-mandat-line bg-mandat-bg lg:sticky lg:bg-[color-mix(in_srgb,var(--mandat-bg)_92%,transparent)] lg:backdrop-blur-[12px]">
+    <header className="relative top-0 z-50 border-mandat-line bg-mandat-bg lg:sticky lg:border-b lg:bg-[color-mix(in_srgb,var(--mandat-bg)_92%,transparent)] lg:backdrop-blur-[12px]">
       <div className="w-full px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 lg:gap-x-6 h-[60px] lg:h-[95px]">
+        <div className="grid grid-cols-1 lg:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 lg:gap-x-6 h-16 lg:h-[95px]">
           <Link to={localize('/')} className="flex min-w-0 items-center gap-4 no-underline text-mandat-text justify-self-center lg:justify-self-start">
-            <MandatLogo className="h-7 shrink-0 lg:h-9" />
+            <MandatLogo className="h-[26px] shrink-0 max-[359px]:h-5 lg:h-9" />
           </Link>
 
           <nav className="hidden lg:flex min-w-0 gap-2 xl:gap-4 min-[1440px]:gap-5 min-[1680px]:gap-7 justify-self-center">
@@ -42,48 +46,53 @@ export default function Header() {
               <Link
                 key={link.href}
                 to={localize(link.href)}
-                className="relative font-header text-[16px] min-[1440px]:text-[18px] min-[1680px]:text-[20px] font-medium tracking-[0.5px] min-[1680px]:tracking-[1px] whitespace-nowrap py-2.5 group text-mandat-text"
+                className="relative font-header text-[15px] xl:text-[16px] min-[1440px]:text-[18px] min-[1680px]:text-[20px] font-medium tracking-[0.5px] min-[1680px]:tracking-[1px] whitespace-nowrap py-2.5 group text-mandat-text"
               >
                 {navLabel(link.href)}
                 <span className="absolute left-0 bottom-0 h-[2px] w-0 bg-mandat-red-bright transition-all duration-250 group-hover:w-full" />
               </Link>
             ))}
           </nav>
-          {/* Mobile: the switcher left and the magnifier right of the centred logo. Desktop: both in the last grid column. */}
-          <div className="max-lg:contents lg:flex lg:items-center lg:gap-3 lg:justify-self-end">
-            <LanguageSwitcher className="max-lg:absolute max-lg:left-2 max-lg:top-2.5 max-lg:h-10 sm:max-lg:left-4" />
-            <Link
-              to={localize(SEARCH_PATH)}
-              aria-label={t.search.label}
-              className="max-lg:absolute max-lg:right-4 max-lg:top-2.5 sm:max-lg:right-6 grid size-10 place-items-center border border-mandat-line text-mandat-muted no-underline transition-colors hover:border-mandat-red-bright hover:text-mandat-text"
-            >
-              <Search size={18} aria-hidden="true" />
-            </Link>
+          {/* Mobile: the theme left, language and search right of the centred logo. Desktop: all in the last grid column. */}
+          <div className="max-lg:contents lg:flex lg:items-center lg:gap-2 lg:justify-self-end">
+            <div className="flex items-center max-lg:absolute max-lg:right-1 max-lg:top-3 sm:max-lg:right-3 lg:gap-2">
+              <LanguageSwitcher />
+              <span className="h-8 w-px bg-mandat-line max-lg:hidden" aria-hidden="true" />
+              <Link to={localize(SEARCH_PATH)} aria-label={t.search.label} className={iconButtonClassName}>
+                <Search className="size-5 stroke-[1.75] lg:size-[21px] lg:stroke-2" aria-hidden="true" />
+              </Link>
+            </div>
+            <ThemeToggle
+              className={cn(iconButtonClassName, 'max-lg:absolute max-lg:left-1.5 max-lg:top-3 sm:max-lg:left-3.5')}
+            />
           </div>
         </div>
-        <nav
-          ref={mobileNavRef}
-          aria-label={t.nav.rubricsLabel}
-          className="lg:hidden -mx-4 flex h-[46px] items-center gap-5 overflow-x-auto overscroll-x-contain border-t border-mandat-line px-4 sm:-mx-6 sm:gap-6 sm:px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          {NAV_LINKS.map((link) => (
-            <NavLink
-              key={link.href}
-              to={localize(link.href)}
-              end
-              className={({ isActive }) =>
-                cn(
-                  'relative shrink-0 whitespace-nowrap py-3 font-header text-[13px] font-medium tracking-[0.5px] no-underline transition-colors',
-                  isActive
-                    ? 'text-white after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-mandat-red-bright'
-                    : 'text-mandat-muted hover:text-mandat-text',
-                )
-              }
-            >
-              {navLabel(link.href)}
-            </NavLink>
-          ))}
-        </nav>
+        {/* The lines keep the page margins while the rubrics scroll from edge to edge. */}
+        <div className="border-y border-mandat-line lg:hidden">
+          <nav
+            ref={mobileNavRef}
+            aria-label={t.nav.rubricsLabel}
+            className="-mx-4 flex h-[52px] items-center gap-7 overflow-x-auto overscroll-x-contain px-4 sm:-mx-6 sm:px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {NAV_LINKS.map((link) => (
+              <NavLink
+                key={link.href}
+                to={localize(link.href)}
+                end
+                className={({ isActive }) =>
+                  cn(
+                    'relative flex h-full shrink-0 items-center whitespace-nowrap font-header text-[15px] no-underline transition-colors',
+                    isActive
+                      ? 'font-semibold text-mandat-strong after:absolute after:inset-x-0 after:bottom-2 after:h-[3px] after:rounded-full after:bg-mandat-red-bright'
+                      : 'text-mandat-strong/70 hover:text-mandat-strong',
+                  )
+                }
+              >
+                {navLabel(link.href)}
+              </NavLink>
+            ))}
+          </nav>
+        </div>
       </div>
     </header>
   )

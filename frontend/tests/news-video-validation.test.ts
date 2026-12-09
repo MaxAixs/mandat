@@ -34,7 +34,7 @@ const payload: NewsFormValues = {
   title: 'Тестова новина',
   description: 'Короткий опис',
   text: 'Повний текст',
-  language: 'uk',
+  language: 'ua',
   status: 'draft',
   main_event: false,
   image_url: '',

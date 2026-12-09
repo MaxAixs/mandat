@@ -224,7 +224,9 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  /* Dark theme, the default. Photo and red blocks set data-theme="dark" to keep it in the light theme. */
+  :root,
+  [data-theme='dark'] {
     --background: 220 11% 10%;
     --foreground: 45 20% 94%;
     --card: 220 12% 13%;
@@ -254,14 +256,49 @@
     --mandat-red-bright: #B3233A;
     --mandat-text: #F2F0EA;
     --mandat-muted: #8A8D91;
+    /* Headings and the logo; RGB channels so opacity modifiers work. */
+    --mandat-strong: 255 255 255;
   }
 
   /* Mobile and tablet (below Tailwind `lg`): a slightly darker background. */
   @media (max-width: 1023px) {
-    :root {
+    :root,
+    [data-theme='dark'] {
       --mandat-bg: #101114;
       --mandat-surface: #17191D;
       --mandat-surface-2: #1D2025;
+    }
+  }
+
+  /* Light theme; the brand reds and the text on them stay the same. */
+  :root[data-theme='light'] {
+    --background: 240 7% 97%;
+    --foreground: 216 10% 9%;
+    --card: 0 0% 100%;
+    --card-foreground: 216 10% 9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 216 10% 9%;
+    --secondary: 220 9% 93%;
+    --secondary-foreground: 216 10% 9%;
+    --muted: 220 9% 93%;
+    --muted-foreground: 216 4% 38%;
+    --border: 220 7% 82%;
+    --input: 220 7% 82%;
+
+    --mandat-bg: #F7F7F8;
+    --mandat-surface: #FFFFFF;
+    --mandat-surface-2: #ECEDEF;
+    --mandat-line: #CFD1D5;
+    --mandat-text: #15171A;
+    --mandat-muted: #5E6165;
+    --mandat-strong: 14 15 17;
+  }
+
+  /* Mobile and tablet light theme: a pure white page, so the surfaces turn light gray. */
+  @media (max-width: 1023px) {
+    :root[data-theme='light'] {
+      --mandat-bg: #FFFFFF;
+      --mandat-surface: #F6F6F7;
     }
   }
 

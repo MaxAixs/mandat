@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-admin-schedule-tests"
+  },
+  "include": [
+    "../admin-schedule.test.tsx",
+    "../../src/components/admin/NewsScheduleField.tsx",
+    "../../src/components/admin/NewsEditorDialog.tsx",
+    "../../src/lib/schedule.ts",
+    "../../src/pages/Admin.tsx"
+  ]
+}

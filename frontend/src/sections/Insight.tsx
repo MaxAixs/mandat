@@ -45,7 +45,7 @@ export default function Insight() {
             </ul>
             <a
               href="#"
-              className="inline-block mt-8 px-9 py-3.5 border border-mandat-red-bright font-display text-[15px] tracking-[2px] uppercase transition-colors hover:bg-mandat-red-bright no-underline text-mandat-text"
+              className="inline-block mt-8 px-9 py-3.5 border border-mandat-red-bright font-display text-[15px] tracking-[2px] uppercase transition-colors hover:bg-mandat-red-bright hover:text-white no-underline text-mandat-text"
             >
               Читати розслідування
             </a>

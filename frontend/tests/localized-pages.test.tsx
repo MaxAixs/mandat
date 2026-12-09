@@ -20,10 +20,12 @@ interface ModuleInternals {
     isMain?: boolean,
     options?: unknown,
   ) => string
+  _load: (request: string, parent?: unknown, isMain?: boolean) => unknown
 }
 
 const moduleInternals = Module as unknown as ModuleInternals
 const originalResolveFilename = moduleInternals._resolveFilename
+const originalLoad = moduleInternals._load
 const compiledSrcRoot = path.resolve(__dirname, '..', 'src')
 const assetExtensions = new Set(['.jpg', '.jpeg', '.png', '.svg', '.webp'])
 
@@ -38,8 +40,40 @@ require.extensions['.jpg'] = (module, filename) => {
   module.exports = filename
 }
 
+interface CategoryNewsState {
+  articles: unknown[]
+  loading: boolean
+  error: string | null
+  page: number
+  hasNextPage: boolean
+  retry: () => Promise<void>
+  nextPage: () => void
+  previousPage: () => void
+}
+
+// Static rendering cannot reach the hook's error branch through fetch; the hook
+// is replaced with a controllable state so the error/retry markup is observable.
+const categoryNewsState: CategoryNewsState = {
+  articles: [],
+  loading: true,
+  error: null,
+  page: 1,
+  hasNextPage: false,
+  retry: async () => undefined,
+  nextPage: () => undefined,
+  previousPage: () => undefined,
+}
+
+moduleInternals._load = function loadWithCategoryNews(request, ...rest) {
+  if (request === '@/hooks/use-category-news') {
+    return { __esModule: true, default: () => categoryNewsState }
+  }
+  return originalLoad.call(moduleInternals, request, ...rest)
+}
+
 after(() => {
   moduleInternals._resolveFilename = originalResolveFilename
+  moduleInternals._load = originalLoad
   if (originalJpgLoader) require.extensions['.jpg'] = originalJpgLoader
   else delete require.extensions['.jpg']
 })
@@ -89,15 +123,18 @@ function textOf(html: string): string {
 /** Contents of elements that carry a lang attribute, to check fallback markup. */
 function contentsWithLang(html: string, lang: string): string[] {
   const found: string[] = []
-  const pattern = /<([a-z][a-z0-9]*)\b([^>]*)>([\s\S]*?)<\/\1>/gi
-  let match: RegExpExecArray | null = pattern.exec(html)
+  const startTags = /<([a-z][a-z0-9]*)\b([^>]*)>/gi
+  let match: RegExpExecArray | null = startTags.exec(html)
 
   while (match) {
+    const tag = match[1]
     const attributes = match[2]
     if (new RegExp(`(?:^|\\s)lang="${lang}"(?:\\s|$)`).test(attributes)) {
-      found.push(textOf(match[3]))
+      const rest = html.slice(startTags.lastIndex)
+      const end = rest.search(new RegExp(`</${tag}>`, 'i'))
+      if (end !== -1) found.push(textOf(rest.slice(0, end)))
     }
-    match = pattern.exec(html)
+    match = startTags.exec(html)
   }
 
   return found
@@ -106,7 +143,7 @@ function contentsWithLang(html: string, lang: string): string[] {
 function makeArticle(overrides: Partial<Article> = {}): Article {
   return {
     id: 'news-slug',
-    category: 'Спорт',
+    category: 'Політика',
     title: 'Заголовок новини',
     excerpt: 'Короткий опис',
     views: '10',
@@ -119,11 +156,11 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
 test('NewsCard uses the dictionary for labels and marks a fallback-language card', async () => {
   await loadComponents()
   assert.ok(NewsCard, 'NewsCard must be loaded')
-  assert.notEqual(DICTIONARIES.ru.categories['Спорт'], DICTIONARIES.uk.categories['Спорт'])
+  assert.notEqual(DICTIONARIES.ru.categories['Політика'], DICTIONARIES.ua.categories['Політика'])
 
   const Card = NewsCard
   const html = render(
-    <Card article={makeArticle({ lang: 'uk' })} showCategory />,
+    <Card article={makeArticle({ lang: 'ua' })} showCategory />,
     'ru',
   )
   const dictionary = DICTIONARIES.ru
@@ -134,7 +171,7 @@ test('NewsCard uses the dictionary for labels and marks a fallback-language card
     `expected the translated read-article label:\n${html}`,
   )
   assert.ok(
-    html.includes(dictionary.categories['Спорт']),
+    html.includes(dictionary.categories['Політика']),
     `expected the translated category badge:\n${html}`,
   )
 
@@ -168,7 +205,7 @@ test('Hero shows dictionary text, a localized link and the fallback lang attribu
   }
 
   const withEvent = render(
-    <HeroSection mainEvent={makeArticle({ title: 'Головна подія', excerpt: 'Анонс', lang: 'uk' })} />,
+    <HeroSection mainEvent={makeArticle({ title: 'Головна подія', excerpt: 'Анонс', lang: 'ua' })} />,
     'en',
   )
   assert.ok(
@@ -212,12 +249,16 @@ test('News, Feed and Category show translated loading, filter and pagination str
   assert.ok(newsHtml.includes(dictionary.news.next), `expected the translated «Далі»:\n${newsHtml}`)
   assert.ok(newsHtml.includes(dictionary.news.page(1)), `expected the translated page label:\n${newsHtml}`)
 
+  categoryNewsState.loading = false
+  categoryNewsState.error = 'Не вдалося завантажити новини'
   const feedHtml = render(<FeedPage />, 'en', '/en/news')
-  for (const label of [dictionary.news.allNews, dictionary.categories['Спорт'], dictionary.categories['Політика']]) {
+  for (const label of [dictionary.news.allNews, dictionary.categories['Політика'], dictionary.categories['Політика']]) {
     assert.ok(feedHtml.includes(label), `expected the translated filter «${label}»:\n${feedHtml}`)
   }
   assert.ok(feedHtml.includes(dictionary.news.filterLabel), `expected the filter label:\n${feedHtml}`)
   assert.ok(feedHtml.includes(dictionary.news.retry), `expected the retry label:\n${feedHtml}`)
+  categoryNewsState.loading = true
+  categoryNewsState.error = null
 
   const categoryHtml = render(<Category category="Політика" />, 'en', '/en/politics')
   assert.ok(
@@ -233,7 +274,7 @@ test('Article shows the translated source label and marks fallback content', asy
   const Content = ArticleContent
   const dictionary = DICTIONARIES.en
   const article: ArticleDetail = {
-    ...makeArticle({ title: 'Заголовок', excerpt: 'Опис', lang: 'uk' }),
+    ...makeArticle({ title: 'Заголовок', excerpt: 'Опис', lang: 'ua' }),
     text: 'Повний текст',
     source: 'Reuters',
   }
@@ -255,7 +296,7 @@ test('Search uses translated placeholder, label and messages', async () => {
   const dictionary = DICTIONARIES.ru
   assert.notEqual(
     dictionary.search.placeholder,
-    DICTIONARIES.uk.search.placeholder,
+    DICTIONARIES.ua.search.placeholder,
     'the Russian dictionary must be a real translation',
   )
   const html = render(<SearchPage />, 'ru', '/ru/search')
@@ -269,7 +310,7 @@ test('Search uses translated placeholder, label and messages', async () => {
     `expected the translated search label:\n${html}`,
   )
   assert.ok(
-    !html.includes(DICTIONARIES.uk.search.nothingFound),
+    !html.includes(DICTIONARIES.ua.search.nothingFound),
     `no Ukrainian empty-state message before a search:\n${html}`,
   )
 })

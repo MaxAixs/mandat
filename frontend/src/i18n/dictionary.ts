@@ -20,6 +20,8 @@ export interface Dictionary {
     copyright: (year: number) => string
   }
   languageSwitcher: string
+  /** Labels of the theme button: the theme it switches to. */
+  theme: { toLight: string; toDark: string }
   search: {
     label: string
     placeholder: string

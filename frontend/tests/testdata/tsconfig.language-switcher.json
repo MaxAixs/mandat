@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-language-switcher-tests"
+  },
+  "include": ["../language-switcher.test.tsx", "assets.d.ts"]
+}

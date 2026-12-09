@@ -99,7 +99,7 @@ class HookDriver {
   private pendingEffects: number[] = []
   private dirty = false
   private category: Category
-  private lang: Lang = 'uk'
+  private lang: Lang = 'ua'
   result: unknown
 
   constructor(
@@ -284,6 +284,7 @@ function requireDriver(): HookDriver {
 }
 
 const hookRuntime = {
+  createContext: <T,>(defaultValue: T): { _currentValue: T } => ({ _currentValue: defaultValue }),
   useState: <S,>(initial: S | (() => S)): [S, SetState<S>] => requireDriver().useState(initial),
   useReducer: <S, A>(
     reducer: (state: S, action: A) => S,
@@ -680,7 +681,7 @@ test('useCategoryNews requests lang only for translations and refetches on a lan
   assert.equal(
     requestParams(requests[0]).has('lang'),
     false,
-    'uk is the API default and must not be sent',
+    'ua is the API default and must not be sent',
   )
   requests[0].respond({ items: [], page: 1, limit: 20 })
   await settle(driver)

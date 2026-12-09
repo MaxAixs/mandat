@@ -39,14 +39,14 @@ export default function Feed() {
     <div className="min-h-screen bg-mandat-bg text-mandat-text">
       <Header />
       <main className="mx-auto min-h-[60vh] max-w-[1240px] px-6 py-[72px]">
-        <div className="mb-10">
-          <h1 className="text-[30px] font-bold tracking-[1px] md:text-[42px]">
+        <div className="mb-3">
+          <h1 className="text-[30px] font-bold leading-tight tracking-[1px] md:text-[42px]">
             <span className="inline-block w-2 h-[1cap] bg-mandat-red-bright mr-3.5 align-baseline" />
             {filterLabel(filter)}
           </h1>
         </div>
 
-        <div className="mb-10 flex flex-wrap gap-2.5" role="group" aria-label={t.news.filterLabel}>
+        <div className="mb-3 flex flex-wrap gap-2.5" role="group" aria-label={t.news.filterLabel}>
           {FILTERS.map((option) => (
             <button
               key={option ?? 'all'}

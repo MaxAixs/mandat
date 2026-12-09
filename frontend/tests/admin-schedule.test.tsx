@@ -1,0 +1,629 @@
+import { after, afterEach, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import Module from 'node:module'
+import path from 'node:path'
+
+import { act } from 'react'
+import type { ComponentType, ReactNode } from 'react'
+import type { Root } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
+
+import { AuthContext } from '../src/context/auth-context'
+import type { AdminNews, NewsFormValues } from '../src/types'
+
+// Compiled src modules import through the '@/...' alias; Node needs it resolved
+// at runtime, exactly like the other frontend suites do.
+interface ModuleInternals {
+  _resolveFilename: (
+    request: string,
+    parent?: unknown,
+    isMain?: boolean,
+    options?: unknown,
+  ) => string
+  _load: (request: string, parent?: unknown, isMain?: boolean) => unknown
+}
+
+const moduleInternals = Module as unknown as ModuleInternals
+const originalResolveFilename = moduleInternals._resolveFilename
+const originalLoad = moduleInternals._load
+const compiledSrcRoot = path.resolve(__dirname, '..', 'src')
+
+moduleInternals._resolveFilename = function resolveAlias(request, ...rest) {
+  const target = request.startsWith('@/') ? path.join(compiledSrcRoot, request.slice(2)) : request
+
+  return originalResolveFilename.call(moduleInternals, target, ...rest)
+}
+
+// The server renderer drops Radix portals; a passthrough keeps the real dialog
+// tree observable in static markup. Admin loads rows in useEffect, which SSR
+// never runs, so its own initial state is injected the same way the other admin
+// suites do. Only those two modules are patched.
+function PortalPassthrough({ children }: { children?: ReactNode }) {
+  return <>{children}</>
+}
+
+let realUseState: ((initial: unknown) => unknown) | undefined
+let articlesForRender: ScheduleArticle[] = []
+
+function adminUseState(initial: unknown) {
+  if (Array.isArray(initial)) {
+    return [articlesForRender, () => {}]
+  }
+  if (initial === true) {
+    return [false, () => {}]
+  }
+  if (!realUseState) throw new Error('react useState was not captured for Admin')
+
+  return realUseState(initial)
+}
+
+moduleInternals._load = function loadWithTestDoubles(request, parent, ...rest) {
+  const loaded = originalLoad.call(moduleInternals, request, parent, ...rest) as Record<string, unknown>
+  const parentFilename = (parent as { filename?: string } | undefined)?.filename ?? ''
+
+  if (request === '@radix-ui/react-dialog') {
+    return { ...loaded, Portal: PortalPassthrough }
+  }
+  if (request === 'react' && parentFilename.endsWith(path.join('pages', 'Admin.js'))) {
+    realUseState = loaded.useState as typeof realUseState
+    return { ...loaded, useState: adminUseState }
+  }
+
+  return loaded
+}
+
+// ---------------------------------------------------------------------------
+// Minimal DOM for the interaction tests, installed before any component mounts.
+// ---------------------------------------------------------------------------
+
+interface DomWindow {
+  close: () => void
+  document: Document
+  navigator: Navigator
+  HTMLElement: typeof HTMLElement
+  HTMLInputElement: typeof HTMLInputElement
+  HTMLTextAreaElement: typeof HTMLTextAreaElement
+  Node: typeof Node
+  NodeFilter: typeof NodeFilter
+  DocumentFragment: typeof DocumentFragment
+  Event: typeof Event
+  CustomEvent: typeof CustomEvent
+  MouseEvent: typeof MouseEvent
+  KeyboardEvent: typeof KeyboardEvent
+  MutationObserver: typeof MutationObserver
+  getComputedStyle: (element: Element) => CSSStyleDeclaration
+  localStorage: Storage
+}
+
+// Radix dialog/select need a few browser globals beyond the basic DOM ones.
+const DOM_GLOBALS = [
+  'window',
+  'document',
+  'navigator',
+  'HTMLElement',
+  'HTMLInputElement',
+  'HTMLTextAreaElement',
+  'Node',
+  'NodeFilter',
+  'DocumentFragment',
+  'Event',
+  'CustomEvent',
+  'MouseEvent',
+  'KeyboardEvent',
+  'MutationObserver',
+  'ResizeObserver',
+  'getComputedStyle',
+  'localStorage',
+] as const
+
+const globals = globalThis as unknown as Record<string, unknown>
+
+async function createDom(): Promise<DomWindow> {
+  // jsdom has no bundled types in this project; a variable specifier keeps tsc
+  // from demanding @types/jsdom while still loading the real package at runtime.
+  const jsdomSpecifier = 'jsdom'
+  const jsdom = (await import(jsdomSpecifier)) as {
+    JSDOM: new (html?: string, options?: { url?: string }) => { window: DomWindow }
+  }
+  return new jsdom.JSDOM('<!doctype html><html><body></body></html>', {
+    url: 'http://localhost/',
+  }).window
+}
+
+let savedGlobals: Array<[string, PropertyDescriptor | undefined]> = []
+
+function installDom(win: DomWindow): void {
+  savedGlobals = DOM_GLOBALS.map((name) => [
+    name,
+    Object.getOwnPropertyDescriptor(globalThis, name),
+  ])
+  const values: Record<string, unknown> = {
+    window: win,
+    document: win.document,
+    navigator: win.navigator,
+    HTMLElement: win.HTMLElement,
+    HTMLInputElement: win.HTMLInputElement,
+    HTMLTextAreaElement: win.HTMLTextAreaElement,
+    Node: win.Node,
+    NodeFilter: win.NodeFilter,
+    DocumentFragment: win.DocumentFragment,
+    Event: win.Event,
+    CustomEvent: win.CustomEvent,
+    MouseEvent: win.MouseEvent,
+    KeyboardEvent: win.KeyboardEvent,
+    MutationObserver: win.MutationObserver,
+    ResizeObserver: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    getComputedStyle: win.getComputedStyle.bind(win),
+    localStorage: win.localStorage,
+  }
+  for (const [name, value] of Object.entries(values)) {
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value })
+  }
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', {
+    configurable: true,
+    writable: true,
+    value: true,
+  })
+}
+
+function restoreDom(): void {
+  for (const [name, descriptor] of savedGlobals) {
+    if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+    else delete globals[name]
+  }
+  savedGlobals = []
+  delete globals.IS_REACT_ACT_ENVIRONMENT
+}
+
+// react-dom/client captures its DOM environment at import time, so it must be
+// loaded only after the jsdom globals are installed in the before hook.
+let createRoot: (container: Element | DocumentFragment) => Root
+let domWindow: DomWindow | undefined
+let root: Root | undefined
+let container: HTMLElement | undefined
+
+function cleanup(): void {
+  if (root) act(() => root!.unmount())
+  container?.remove()
+  document.body.replaceChildren()
+  root = undefined
+  container = undefined
+}
+
+function mount(node: ReactNode): void {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  act(() => {
+    root!.render(node)
+  })
+}
+
+before(async () => {
+  domWindow = await createDom()
+  installDom(domWindow)
+  createRoot = (await import('react-dom/client')).createRoot
+})
+
+after(() => {
+  domWindow?.close()
+  restoreDom()
+  moduleInternals._resolveFilename = originalResolveFilename
+  moduleInternals._load = originalLoad
+})
+
+afterEach(() => {
+  cleanup()
+  articlesForRender = []
+})
+
+// ---------------------------------------------------------------------------
+// Modules, fixtures and helpers
+// ---------------------------------------------------------------------------
+
+interface FieldProps {
+  value: string | null
+  error?: string
+  onChange: (value: string | null) => void
+}
+
+interface EditorProps {
+  article?: ScheduleArticle
+  busy?: boolean
+  error?: string | null
+  onClose: () => void
+  onSave: (values: NewsFormValues) => void
+}
+
+// The optional field keeps fixtures compiling before and after AdminNews gains
+// publish_at from NewsFormValues.
+type ScheduleArticle = Omit<AdminNews, 'publish_at'> & { publish_at?: string | null }
+
+async function loadField(): Promise<ComponentType<FieldProps>> {
+  // Missing module: keep the path a variable so RED is a runtime failure.
+  const modulePath: string = '../src/components/admin/NewsScheduleField'
+  const mod = (await import(modulePath)) as { default?: ComponentType<FieldProps> }
+
+  assert.equal(typeof mod.default, 'function', 'NewsScheduleField must default-export a component')
+  return mod.default as ComponentType<FieldProps>
+}
+
+async function loadEditor(): Promise<ComponentType<EditorProps>> {
+  const editorModule = await import('../src/components/admin/NewsEditorDialog')
+
+  return editorModule.default as unknown as ComponentType<EditorProps>
+}
+
+async function loadAdmin(): Promise<ComponentType> {
+  const adminModule = await import('../src/pages/Admin')
+
+  return adminModule.default as ComponentType
+}
+
+function makeArticle(overrides: Partial<ScheduleArticle> = {}): ScheduleArticle {
+  return {
+    id: 'news-1',
+    slug: 'news-1',
+    category: 'Міжнародні новини',
+    title: 'Тестова новина',
+    description: 'Короткий опис новини',
+    text: 'Повний текст новини',
+    language: 'ua',
+    status: 'published',
+    main_event: false,
+    hero: false,
+    image_url: '',
+    video: null,
+    views: 10,
+    published_at: '2026-10-25T11:35:00Z',
+    created_at: '2026-10-24T09:00:00Z',
+    updated_at: '2026-10-25T11:35:00Z',
+    ...overrides,
+  }
+}
+
+const planned = '2099-06-15T09:00:00.000Z'
+const scheduleError = 'Оберіть дату й час у майбутньому.'
+
+function localInput(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function visibleText(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+async function renderEditor(article?: ScheduleArticle): Promise<string> {
+  const Editor = await loadEditor()
+
+  return renderToStaticMarkup(
+    <Editor article={article} onClose={() => {}} onSave={() => {}} />,
+  )
+}
+
+const authValue = {
+  user: { id: 'staff-1', login: 'editor', role: 'admin' as const },
+  loading: false,
+  login: async () => {},
+  logout: async () => {},
+  clearUser: () => {},
+}
+
+async function renderAdmin(articles: ScheduleArticle[]): Promise<string> {
+  const Admin = await loadAdmin()
+  articlesForRender = articles
+
+  return renderToStaticMarkup(
+    <MemoryRouter initialEntries={['/admin']}>
+      <AuthContext.Provider value={authValue}>
+        <Admin />
+      </AuthContext.Provider>
+    </MemoryRouter>,
+  )
+}
+
+function tableRows(html: string): string[] {
+  return Array.from(html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g), (match) => match[1])
+}
+
+function rowForTitle(html: string, title: string): string {
+  const row = tableRows(html).find((candidate) => candidate.includes(title))
+
+  assert.ok(row, `expected a table row for «${title}» in:\n${html}`)
+  return row
+}
+
+function scheduleSwitch(): HTMLButtonElement {
+  const element = document.querySelector('#news-scheduled')
+
+  assert.ok(element, `expected #news-scheduled in:\n${document.body.innerHTML}`)
+  assert.equal(element.getAttribute('role'), 'switch', 'expected #news-scheduled to be a switch')
+  return element as HTMLButtonElement
+}
+
+function publishInput(): HTMLInputElement {
+  const element = document.querySelector('#news-publish-at')
+
+  assert.ok(element, `expected #news-publish-at in:\n${document.body.innerHTML}`)
+  assert.equal(
+    (element as HTMLInputElement).type,
+    'datetime-local',
+    'expected #news-publish-at to be a datetime-local input',
+  )
+  return element as HTMLInputElement
+}
+
+function click(element: Element): void {
+  act(() => {
+    element.dispatchEvent(
+      new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }),
+    )
+  })
+}
+
+function changeInput(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  act(() => {
+    const prototype =
+      input instanceof window.HTMLTextAreaElement
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype
+    const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set
+
+    assert.ok(setter, 'expected a native value setter')
+    setter.call(input, value)
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+}
+
+function inputById(id: string): HTMLInputElement | HTMLTextAreaElement {
+  const element = document.getElementById(id)
+
+  assert.ok(element, `expected #${id} in:\n${document.body.innerHTML}`)
+  return element as HTMLInputElement | HTMLTextAreaElement
+}
+
+function submitEditor(): void {
+  const form = document.querySelector('form')
+
+  assert.ok(form, `expected the editor form in:\n${document.body.innerHTML}`)
+  act(() => {
+    form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+  })
+}
+
+function submitLabel(html: string): string {
+  const buttons = Array.from(html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g))
+
+  for (const [, attributes, content] of buttons) {
+    if (attributes.includes('type="submit"')) return visibleText(content)
+  }
+  assert.fail(`expected a submit button in:\n${html}`)
+}
+
+// ---------------------------------------------------------------------------
+// NewsScheduleField
+// ---------------------------------------------------------------------------
+
+test('NewsScheduleField with null shows an off switch and no datetime input', async () => {
+  const Field = await loadField()
+  mount(<Field value={null} onChange={() => {}} />)
+
+  const button = scheduleSwitch()
+  assert.equal(button.getAttribute('aria-checked'), 'false', 'expected the switch to be off')
+  assert.equal(button.getAttribute('data-state'), 'unchecked', 'expected the unchecked state')
+  assert.equal(document.querySelector('#news-publish-at'), null, 'expected no datetime input')
+
+  const label = document.querySelector('label[for="news-scheduled"]')
+  assert.ok(label, `expected a label for #news-scheduled in:\n${document.body.innerHTML}`)
+  assert.ok(label.textContent?.includes('Відкласти публікацію'), 'expected the Ukrainian switch label')
+})
+
+test('NewsScheduleField with a value shows an on switch and the local time in the input', async () => {
+  const Field = await loadField()
+  const date = new Date(2030, 2, 4, 7, 5, 0, 0)
+  mount(<Field value={date.toISOString()} onChange={() => {}} />)
+
+  const button = scheduleSwitch()
+  assert.equal(button.getAttribute('aria-checked'), 'true', 'expected the switch to be on')
+  assert.equal(button.getAttribute('data-state'), 'checked', 'expected the checked state')
+  assert.equal(publishInput().value, localInput(date), 'expected the planned time in local time')
+})
+
+test('NewsScheduleField shows the validation error text', async () => {
+  const Field = await loadField()
+  mount(<Field value={null} error={scheduleError} onChange={() => {}} />)
+
+  assert.ok(
+    document.body.textContent?.includes(scheduleError),
+    `expected «${scheduleError}» in:\n${document.body.innerHTML}`,
+  )
+})
+
+test('turning the NewsScheduleField switch on calls onChange with tomorrow 07:00', async () => {
+  const Field = await loadField()
+  const changes: Array<string | null> = []
+  mount(<Field value={null} onChange={(value) => changes.push(value)} />)
+
+  const before = new Date()
+  click(scheduleSwitch())
+  const after = new Date()
+
+  assert.equal(changes.length, 1, `expected one onChange call, got ${JSON.stringify(changes)}`)
+  const value = changes[0]
+  assert.equal(typeof value, 'string', `expected an ISO time, got ${JSON.stringify(value)}`)
+  const received = new Date(value as string)
+  assert.ok(!Number.isNaN(received.getTime()), `expected a valid ISO time, got «${value}»`)
+
+  // Accept tomorrow as computed just before or just after the click, so the
+  // suite stays stable if the clock rolls over midnight during the test.
+  const tomorrow = (day: Date) =>
+    new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, 7, 0, 0, 0).getTime()
+
+  assert.ok(
+    received.getTime() === tomorrow(before) || received.getTime() === tomorrow(after),
+    `expected tomorrow 07:00 local time, got «${value}»`,
+  )
+})
+
+test('turning the NewsScheduleField switch off calls onChange(null)', async () => {
+  const Field = await loadField()
+  const changes: Array<string | null> = []
+  const date = new Date(2030, 2, 4, 7, 5, 0, 0)
+  mount(<Field value={date.toISOString()} onChange={(value) => changes.push(value)} />)
+
+  click(scheduleSwitch())
+
+  assert.deepEqual(changes, [null], 'expected the schedule to be cleared')
+})
+
+test('changing the NewsScheduleField datetime input calls onChange with the ISO time', async () => {
+  const Field = await loadField()
+  const changes: Array<string | null> = []
+  const initial = new Date(2030, 2, 4, 7, 5, 0, 0)
+  mount(<Field value={initial.toISOString()} onChange={(value) => changes.push(value)} />)
+
+  const picked = new Date(2031, 7, 9, 12, 30, 0, 0)
+  changeInput(publishInput(), localInput(picked))
+
+  assert.equal(changes.length, 1, `expected one onChange call, got ${JSON.stringify(changes)}`)
+  const value = changes[0]
+  assert.equal(typeof value, 'string', `expected an ISO time, got ${JSON.stringify(value)}`)
+  assert.equal(new Date(value as string).getTime(), picked.getTime(), 'expected the picked instant')
+})
+
+// ---------------------------------------------------------------------------
+// NewsEditorDialog
+// ---------------------------------------------------------------------------
+
+test('NewsEditorDialog shows the schedule field for new and draft articles only', async () => {
+  const cases = [
+    { name: 'a new article', article: undefined, expectField: true },
+    { name: 'a plain draft', article: makeArticle({ status: 'draft' }), expectField: true },
+    {
+      name: 'a scheduled draft',
+      article: makeArticle({ status: 'draft', publish_at: planned }),
+      expectField: true,
+    },
+    { name: 'a published article', article: makeArticle({ status: 'published' }), expectField: false },
+  ]
+
+  for (const { name, article, expectField } of cases) {
+    const html = await renderEditor(article)
+
+    assert.equal(
+      html.includes('id="news-scheduled"'),
+      expectField,
+      `${name}: unexpected #news-scheduled switch in:\n${html}`,
+    )
+    assert.equal(
+      html.includes('id="news-publish-at"'),
+      expectField,
+      `${name}: unexpected #news-publish-at input in:\n${html}`,
+    )
+  }
+})
+
+test('NewsEditorDialog shows «Запланувати» on the submit button for a scheduled article', async () => {
+  const scheduled = await renderEditor(makeArticle({ status: 'draft', publish_at: planned }))
+  const fresh = await renderEditor()
+
+  assert.ok(
+    submitLabel(scheduled).includes('Запланувати'),
+    `expected the scheduled submit button in:\n${scheduled}`,
+  )
+  assert.ok(
+    !submitLabel(fresh).includes('Запланувати'),
+    `expected no scheduling label for a new article in:\n${fresh}`,
+  )
+})
+
+test('saving a scheduled article calls onSave with status draft and its publish_at', async () => {
+  const Editor = await loadEditor()
+  const saved: NewsFormValues[] = []
+  const article = makeArticle({ status: 'draft', publish_at: planned })
+
+  mount(<Editor article={article} onClose={() => {}} onSave={(values) => saved.push(values)} />)
+  submitEditor()
+
+  assert.equal(saved.length, 1, `expected one onSave call, got ${saved.length}`)
+  const payload = saved[0] as { status?: string; publish_at?: string | null }
+
+  assert.equal(payload.status, 'draft', 'expected a scheduled article to stay a draft')
+  assert.equal(payload.publish_at, planned, 'expected the planned time in the saved payload')
+})
+
+test('saving without a schedule calls onSave with status published and publish_at null', async () => {
+  const Editor = await loadEditor()
+  const saved: NewsFormValues[] = []
+
+  mount(<Editor onClose={() => {}} onSave={(values) => saved.push(values)} />)
+  changeInput(inputById('news-title'), 'Нова новина')
+  changeInput(inputById('news-text'), 'Текст новини')
+  submitEditor()
+
+  assert.equal(saved.length, 1, `expected one onSave call, got ${saved.length}`)
+  const payload = saved[0] as { status?: string; publish_at?: string | null }
+
+  assert.equal(payload.status, 'published', 'expected an unscheduled article to be published at once')
+  assert.equal(payload.publish_at, null, 'expected an explicit null publish_at')
+})
+
+// ---------------------------------------------------------------------------
+// Admin list
+// ---------------------------------------------------------------------------
+
+test('Admin list marks a draft with publish_at as «Заплановано» and shows its planned time', async () => {
+  const html = await renderAdmin([
+    makeArticle({
+      id: 'scheduled',
+      slug: 'scheduled',
+      title: 'Запланована новина',
+      status: 'draft',
+      publish_at: planned,
+      published_at: null,
+      updated_at: '2026-10-25T11:35:00Z',
+    }),
+  ])
+  const row = rowForTitle(html, 'Запланована новина')
+  const formatter = new Intl.DateTimeFormat('uk-UA', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+
+  assert.ok(row.includes('Заплановано'), `expected the «Заплановано» status in:\n${row}`)
+  assert.ok(
+    visibleText(row).includes(visibleText(formatter.format(new Date(planned)))),
+    `expected the planned time in local time in:\n${row}`,
+  )
+  assert.ok(!row.includes('Чернетка'), `expected no plain-draft status in:\n${row}`)
+})
+
+test('Admin list still marks a plain draft as «Чернетка»', async () => {
+  const html = await renderAdmin([
+    makeArticle({
+      id: 'plain',
+      slug: 'plain',
+      title: 'Звичайна чернетка',
+      status: 'draft',
+      published_at: null,
+    }),
+  ])
+  const row = rowForTitle(html, 'Звичайна чернетка')
+
+  assert.ok(row.includes('Чернетка'), `expected the «Чернетка» status in:\n${row}`)
+  assert.ok(!row.includes('Заплановано'), `expected no «Заплановано» status in:\n${row}`)
+})

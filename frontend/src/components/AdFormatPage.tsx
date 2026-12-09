@@ -32,12 +32,12 @@ export default function AdFormatPage({ title, lead, principle, ctaTitle, childre
       <section className="mx-auto max-w-[1080px] px-6 pb-10 pt-10 md:pb-14 md:pt-14">
         <Link
           to={ADVERTISING_PATH}
-          className="inline-flex items-center gap-2 text-[15px] text-mandat-muted no-underline transition-colors hover:text-white"
+          className="inline-flex items-center gap-2 text-[15px] text-mandat-muted no-underline transition-colors hover:text-mandat-strong"
         >
           <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden="true" />
           {ADVERTISING_BACK_LABEL}
         </Link>
-        <h1 className="mt-6 text-[34px] font-bold leading-[1.1] text-white md:text-[54px]">
+        <h1 className="mt-6 text-[34px] font-bold leading-[1.1] text-mandat-strong md:text-[54px]">
           <HeadingMarker />
           {title}
         </h1>
@@ -45,13 +45,13 @@ export default function AdFormatPage({ title, lead, principle, ctaTitle, childre
       </section>
 
       <main className="mx-auto max-w-[1080px] px-6 pb-20">
-        <p className="m-0 max-w-[860px] border-l-4 border-mandat-red-bright bg-mandat-surface py-6 pl-6 pr-6 text-[20px] font-medium leading-snug text-white md:py-8 md:pl-8 md:text-[26px]">
+        <p className="m-0 max-w-[860px] border-l-4 border-mandat-red-bright bg-mandat-surface py-6 pl-6 pr-6 text-[20px] font-medium leading-snug text-mandat-strong md:py-8 md:pl-8 md:text-[26px]">
           {principle}
         </p>
         {children}
       </main>
 
-      <section className="bg-mandat-red">
+      <section data-theme="dark" className="bg-mandat-red">
         <div className="mx-auto flex max-w-[1080px] flex-col gap-8 px-6 py-12 md:flex-row md:items-end md:justify-between md:py-16">
           <MandatLogo className="h-8 self-start md:h-10 md:self-auto" barClassName="fill-white" />
           <div className="md:text-right">

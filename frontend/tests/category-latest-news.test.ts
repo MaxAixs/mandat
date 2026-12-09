@@ -45,7 +45,7 @@ after(() => {
   moduleInternals._resolveFilename = originalResolveFilename
 })
 
-const PUBLIC_NEWS_URL = 'http://localhost:8080/api/news'
+const PUBLIC_NEWS_URL = '/api/news'
 const SPORT_CATEGORY_ENCODED = '%D0%A1%D0%BF%D0%BE%D1%80%D1%82'
 const originalFetch = globalThis.fetch
 
@@ -77,7 +77,7 @@ function requireFunction<T>(fn: T | undefined, name: string): T {
 }
 
 function searchParams(url: string): URLSearchParams {
-  return new URL(url).searchParams
+  return new URL(url, 'http://localhost').searchParams
 }
 
 afterEach(() => {

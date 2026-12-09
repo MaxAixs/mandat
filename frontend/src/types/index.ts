@@ -113,6 +113,8 @@ export interface NewsFormValues {
   video_url?: string
   /** Ordered image list: pending upload keys, current image URLs or image links. */
   images?: string[]
+  /** ISO time when a draft goes live by itself; null means it is not scheduled. */
+  publish_at?: string | null
 }
 
 /** News article displayed in the administration panel. */

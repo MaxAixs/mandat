@@ -80,7 +80,7 @@ export default function Advertising() {
       <Header />
 
       <section className="mx-auto max-w-[1240px] px-6 pb-10 pt-12 md:pb-14 md:pt-16">
-        <h1 className="max-w-[820px] text-[34px] font-bold leading-[1.1] text-white md:text-[54px]">
+        <h1 className="max-w-[820px] text-[34px] font-bold leading-[1.1] text-mandat-strong md:text-[54px]">
           {ADVERTISING_TITLE}
         </h1>
         <p className="mt-6 max-w-[680px] text-[16px] leading-relaxed text-mandat-muted md:text-[18px]">
@@ -91,7 +91,7 @@ export default function Advertising() {
         </Link>
       </section>
 
-      <div className="overflow-hidden bg-mandat-red py-6 md:py-8" aria-hidden="true">
+      <div data-theme="dark" className="overflow-hidden bg-mandat-red py-6 md:py-8" aria-hidden="true">
         <div
           className="flex w-max items-center motion-reduce:!animate-none"
           style={{ animation: `scroll ${MARQUEE_SECONDS}s linear infinite` }}
@@ -103,11 +103,11 @@ export default function Advertising() {
       </div>
 
       <main className="mx-auto max-w-[1240px] px-6 pb-20 pt-12 md:pt-16">
-        <h2 className="text-[26px] font-bold leading-tight tracking-[0.3px] text-white md:text-[32px]">
+        <h2 className="text-[26px] font-bold leading-tight tracking-[0.3px] text-mandat-strong md:text-[32px]">
           <HeadingMarker />
           {ADVERTISING_AUDIENCE_TITLE}
         </h2>
-        <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {SOCIAL_LINKS.map((social) => (
             <a
               key={social.id}
@@ -117,26 +117,26 @@ export default function Advertising() {
               className="group flex flex-col justify-between gap-6 border border-mandat-line bg-mandat-surface p-4 no-underline transition-colors hover:border-mandat-red-bright sm:flex-row sm:items-end sm:p-5"
             >
               <span>
-                <span className="block text-[22px] font-bold leading-none tabular-nums text-white sm:text-[26px]">
+                <span className="block text-[22px] font-bold leading-none tabular-nums text-mandat-strong sm:text-[26px]">
                   {audience[social.id] ?? '—'}
                 </span>
                 <span className="mt-3 block text-[14px] text-mandat-muted">{social.label}</span>
               </span>
-              <span className="grid size-10 shrink-0 place-items-center rounded-full border border-mandat-line text-white/80 transition-colors group-hover:border-mandat-red-bright group-hover:text-mandat-red-bright">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full border border-mandat-line text-mandat-strong/80 transition-colors group-hover:border-mandat-red-bright group-hover:text-mandat-red-bright">
                 <SocialIcon id={social.id} className="size-[18px]" />
               </span>
             </a>
           ))}
         </div>
 
-        <h2 className="mt-16 text-[26px] font-bold leading-tight tracking-[0.3px] text-white md:mt-20 md:text-[32px]">
+        <h2 className="mt-16 text-[26px] font-bold leading-tight tracking-[0.3px] text-mandat-strong md:mt-20 md:text-[32px]">
           <HeadingMarker />
           {ADVERTISING_FORMATS_TITLE}
         </h2>
         <p className="mt-4 max-w-[760px] text-[16px] leading-relaxed text-mandat-muted md:text-[17px]">
           {ADVERTISING_FORMATS_LEAD}
         </p>
-        <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {formats.map((format) => {
             const pagePath = FORMAT_PAGES[format.title.trim()]
             return (
@@ -151,7 +151,7 @@ export default function Advertising() {
         </div>
       </main>
 
-      <section className="bg-mandat-red">
+      <section data-theme="dark" className="bg-mandat-red">
         <div className="mx-auto flex max-w-[1240px] flex-col gap-8 px-6 py-12 md:flex-row md:items-end md:justify-between md:py-16">
           <MandatLogo className="h-8 self-start md:h-10 md:self-auto" barClassName="fill-white" />
           <div className="md:text-right">

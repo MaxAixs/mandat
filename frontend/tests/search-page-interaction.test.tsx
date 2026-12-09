@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import type { ReactElement, ReactNode } from 'react'
 
-import NewsCard from '../src/components/NewsCard'
+import type NewsCardComponent from '../src/components/NewsCard'
 import type { PublicNews } from '../src/api/news'
 import { DICTIONARIES } from '../src/i18n/dictionaries'
 import type { Lang } from '../src/i18n/langs'
@@ -47,6 +47,10 @@ moduleInternals._resolveFilename = function resolveAlias(request, ...rest) {
 // ---------------------------------------------------------------------------
 
 type SetState<S> = (next: S | ((previous: S) => S)) => void
+
+// The site's default language; useContext falls back to it outside a driver
+// render (for example when a card is rendered to static markup).
+const DEFAULT_LANG: Lang = 'ua'
 
 interface StateSlot {
   kind: 'state'
@@ -92,7 +96,7 @@ class Driver {
   dirty = true
   result: ReactElement | null = null
   params: URLSearchParams
-  lang: Lang = 'uk'
+  lang: Lang = DEFAULT_LANG
   replaceCalls: Array<{ params: URLSearchParams; replace: boolean | undefined }> = []
 
   constructor(
@@ -211,11 +215,14 @@ moduleLoader._load = function loadIntercepted(request, parent, isMain) {
   const runtime = { ...real }
 
   if (request === 'react') {
+    runtime.createContext = <T,>(defaultValue: T): { _currentValue: T } => ({
+      _currentValue: defaultValue,
+    })
     runtime.useState = <S,>(initial: S | (() => S)): [S, SetState<S>] =>
       requireDriver().useState(initial)
     runtime.useEffect = (effect: () => void | (() => void), deps?: readonly unknown[]) =>
       requireDriver().useEffect(effect, deps)
-    runtime.useContext = () => requireDriver().useContext()
+    runtime.useContext = () => activeDriver?.useContext() ?? DEFAULT_LANG
   } else {
     runtime.useSearchParams = () => requireDriver().useSearchParams()
   }
@@ -225,6 +232,7 @@ moduleLoader._load = function loadIntercepted(request, parent, isMain) {
 
 type SearchComponent = () => ReactElement
 let Search: SearchComponent | undefined
+let NewsCard: typeof NewsCardComponent
 
 const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
 const originalDocumentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document')
@@ -244,6 +252,11 @@ before(() => {
 
 before(async () => {
   // Loaded dynamically so the alias and loader hooks are installed first.
+  // NewsCard reaches src/i18n/hooks, so it must bind to the stubbed useContext.
+  const cardModule = (await import('../src/components/NewsCard')) as {
+    default: typeof NewsCardComponent
+  }
+  NewsCard = cardModule.default
   const pageModule = (await import('../src/pages/Search')) as { default: SearchComponent }
   Search = pageModule.default
 })
@@ -561,10 +574,11 @@ test('Search sends lang for a translated page and uses its dictionary messages',
   installFetch()
   assert.notEqual(
     DICTIONARIES.ru.search.nothingFound,
-    DICTIONARIES.uk.search.nothingFound,
+    DICTIONARIES.ua.search.nothingFound,
     'the Russian dictionary must be a real translation',
   )
   const driver = await mount('Київ')
+  await waitFor(() => requests.length === 1, 'the initial search request')
 
   driver.setLang('ru')
   await settle(driver)

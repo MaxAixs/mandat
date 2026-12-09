@@ -18,7 +18,7 @@ export default function Rules() {
     <div className="min-h-screen bg-mandat-bg text-mandat-text">
       <Header />
 
-      <section className="bg-mandat-red">
+      <section data-theme="dark" className="bg-mandat-red">
         <div className="mx-auto max-w-[1080px] px-6 py-12 md:py-16">
           <MandatLogo className="h-7 opacity-60 md:h-8" barClassName="fill-white" />
           <h1 className="mt-8 max-w-[760px] text-[34px] font-bold leading-[1.1] text-white md:text-[54px]">
@@ -33,7 +33,7 @@ export default function Rules() {
             <section key={section.title}>
               <h2
                 className={cn(
-                  'text-[26px] font-bold leading-tight tracking-[0.3px] text-white md:text-[32px]',
+                  'text-[26px] font-bold leading-tight tracking-[0.3px] text-mandat-strong md:text-[32px]',
                   index > 0 && 'mt-7',
                 )}
               >

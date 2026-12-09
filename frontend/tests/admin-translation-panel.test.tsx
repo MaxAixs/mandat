@@ -51,6 +51,15 @@ function sameDeps(a: readonly unknown[] | undefined, b: readonly unknown[] | und
 
 let activeDriver: Driver | null = null
 
+function runWithDriver<T>(driver: Driver, run: () => T): T {
+  activeDriver = driver
+  try {
+    return run()
+  } finally {
+    activeDriver = null
+  }
+}
+
 function requireDriver(): Driver {
   assert.ok(activeDriver, 'a hook was called outside the panel driver')
   return activeDriver
@@ -69,12 +78,9 @@ class Driver {
     this.cursor = 0
     this.pendingEffects = []
     this.dirty = false
-    activeDriver = this
-    try {
+    runWithDriver(this, () => {
       this.result = this.component()
-    } finally {
-      activeDriver = null
-    }
+    })
   }
 
   commitEffects(): void {
@@ -164,7 +170,7 @@ class Driver {
   }
 
   useContext(): Lang {
-    return 'uk'
+    return 'ua'
   }
 }
 
@@ -179,6 +185,7 @@ const hookRuntime = {
   useLayoutEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) =>
     requireDriver().useEffect(effect, deps),
   useContext: () => requireDriver().useContext(),
+  createContext: (defaultValue: unknown) => ({ Provider: () => null, defaultValue }),
 }
 
 moduleInternals._load = function loadWithHookRuntime(request, ...rest) {
@@ -293,7 +300,7 @@ function makeArticle(lang: Lang, translation: NewsTranslation): AdminNews {
     title: 'Оригінальний заголовок',
     description: 'Оригінальний опис',
     text: 'Оригінальний текст',
-    language: 'uk',
+    language: 'ua',
     status: 'published',
     main_event: false,
     image_url: '',
@@ -363,10 +370,14 @@ function fieldValue(driver: Driver, label: string): string | undefined {
 }
 
 async function settle(driver: Driver): Promise<void> {
-  for (let turn = 0; turn < 50 && driver.dirty; turn += 1) {
-    driver.render()
-    driver.commitEffects()
-    await Promise.resolve()
+  for (let turn = 0; turn < 50; turn += 1) {
+    if (driver.dirty) {
+      driver.render()
+      driver.commitEffects()
+    }
+    // fetch() and its .then callbacks need a macrotask, not a single microtask.
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    if (!driver.dirty) break
   }
 }
 

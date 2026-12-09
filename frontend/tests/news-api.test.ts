@@ -22,7 +22,7 @@ const payload: NewsFormValues = {
   title: 'Тестова новина',
   description: 'Короткий опис',
   text: 'Повний текст',
-  language: 'uk',
+  language: 'ua',
   status: 'draft',
   main_event: true,
   image_url: '',
@@ -211,7 +211,7 @@ test('validation requires text for published news', () => {
 })
 
 test('validation accepts only the three original-language codes', () => {
-  for (const language of ['uk', 'ru', 'en']) {
+  for (const language of ['ua', 'ru', 'en']) {
     assert.equal(
       validateNewsPayload({ ...payload, language }).language,
       undefined,
@@ -219,7 +219,7 @@ test('validation accepts only the three original-language codes', () => {
     )
   }
 
-  for (const language of ['fr', 'ua', '12345678901']) {
+  for (const language of ['fr', 'uk', '12345678901']) {
     assert.equal(
       validateNewsPayload({ ...payload, language }).language,
       'Оберіть мову оригіналу.',

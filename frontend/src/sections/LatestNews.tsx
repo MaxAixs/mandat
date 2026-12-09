@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 
 import { useLang, useLocalizedPath, useT } from '@/i18n/hooks'
+import { LANG_HTML } from '@/i18n/langs'
 import { cn } from '@/lib/utils'
 import type { LatestNewsItem } from '@/types'
 
@@ -12,9 +13,9 @@ export default function LatestNews({ items }: { items: LatestNewsItem[] }) {
 
   return (
     <section id="latest" className="pb-[72px]">
-      <div className="mx-auto max-w-[1240px] px-6">
-        <div className="flex items-baseline justify-between mb-6">
-          <h2 className="text-[20px] sm:text-[30px] tracking-[1px] font-semibold">
+      <div className="mx-auto max-w-[1240px] px-4 sm:px-6">
+        <div className="flex items-baseline justify-between mb-3">
+          <h2 className="text-[20px] sm:text-[30px] leading-tight tracking-[1px] font-semibold">
             <span className="inline-block w-2 h-[1cap] bg-mandat-red-bright mr-3.5 align-baseline" />
             {t.news.latestNews}
           </h2>
@@ -39,7 +40,7 @@ export default function LatestNews({ items }: { items: LatestNewsItem[] }) {
               </div>
               <div className="mt-1.5 text-[15px] font-semibold leading-snug text-mandat-text group-hover:text-mandat-red-bright transition-colors">
                 {item.important && (
-                  <span className="inline-block align-middle mr-2 px-2 py-0.5 rounded-full bg-mandat-red-bright text-mandat-text text-[10px] font-display uppercase tracking-[1px]">
+                  <span className="inline-block align-middle mr-2 px-2 py-0.5 rounded-full bg-mandat-red-bright text-white text-[10px] font-display uppercase tracking-[1px]">
                     {t.news.important}
                   </span>
                 )}
@@ -54,7 +55,7 @@ export default function LatestNews({ items }: { items: LatestNewsItem[] }) {
                     {item.badge}
                   </span>
                 )}
-                <span lang={item.lang && item.lang !== pageLang ? item.lang : undefined}>{item.title}</span>
+                <span lang={item.lang && item.lang !== pageLang ? LANG_HTML[item.lang] : undefined}>{item.title}</span>
               </div>
             </Link>
           ))}

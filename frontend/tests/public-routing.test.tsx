@@ -113,13 +113,13 @@ const PUBLIC_PATHS = [
 ]
 
 function prefixFor(lang: Lang): string {
-  return lang === 'uk' ? '' : `/${lang}`
+  return lang === 'ua' ? '' : `/${lang}`
 }
 
 test('every public route renders unprefixed and under /ru and /en', async () => {
-  for (const lang of ['uk', 'ru', 'en'] as Lang[]) {
+  for (const lang of ['ua', 'ru', 'en'] as Lang[]) {
     for (const sitePath of PUBLIC_PATHS) {
-      const entry = `${prefixFor(lang)}${sitePath === '/' && lang !== 'uk' ? '' : sitePath}`
+      const entry = `${prefixFor(lang)}${sitePath === '/' && lang !== 'ua' ? '' : sitePath}`
       const html = await renderApp(entry)
 
       assert.ok(html.includes('<header'), `${entry}: expected the public header in:\n${html}`)
@@ -133,19 +133,19 @@ test('every public route renders unprefixed and under /ru and /en', async () => 
 })
 
 test('a prefixed news page renders its navigation labels in that language', async () => {
-  const ukSport = DICTIONARIES.uk.nav.links['/sport'].label
-  const ruSport = DICTIONARIES.ru.nav.links['/sport'].label
-  const enSport = DICTIONARIES.en.nav.links['/sport'].label
+  const ukEconomy = DICTIONARIES.ua.nav.links['/economics'].label
+  const ruEconomy = DICTIONARIES.ru.nav.links['/economics'].label
+  const enEconomy = DICTIONARIES.en.nav.links['/economics'].label
 
-  assert.notEqual(ruSport, ukSport, 'the Russian dictionary must be a real translation')
-  assert.notEqual(enSport, ukSport, 'the English dictionary must be a real translation')
+  assert.notEqual(ruEconomy, ukEconomy, 'the Russian dictionary must be a real translation')
+  assert.notEqual(enEconomy, ukEconomy, 'the English dictionary must be a real translation')
 
   const ruHtml = await renderApp('/ru/news')
   const enHtml = await renderApp('/en/news')
 
-  assert.ok(ruHtml.includes(ruSport), `expected «${ruSport}» in the /ru header:\n${ruHtml}`)
-  assert.ok(enHtml.includes(enSport), `expected «${enSport}» in the /en header:\n${enHtml}`)
-  assert.ok(!enHtml.includes(ukSport), `the /en header must not use Ukrainian labels:\n${enHtml}`)
+  assert.ok(ruHtml.includes(ruEconomy), `expected «${ruEconomy}» in the /ru header:\n${ruHtml}`)
+  assert.ok(enHtml.includes(enEconomy), `expected «${enEconomy}» in the /en header:\n${enHtml}`)
+  assert.ok(!enHtml.includes(ukEconomy), `the /en header must not use Ukrainian labels:\n${enHtml}`)
 })
 
 test('admin routes exist only unprefixed and stay Ukrainian', async () => {

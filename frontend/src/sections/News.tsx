@@ -14,9 +14,9 @@ export default function News() {
 
   return (
     <section id="news" className="pt-9 pb-4">
-      <div className="mx-auto max-w-[1240px] px-6">
-        <div className="flex items-baseline justify-between mb-6">
-          <h2 className="text-[22px] sm:text-[34px] tracking-[1px] font-semibold">
+      <div className="mx-auto max-w-[1240px] px-4 sm:px-6">
+        <div className="flex items-baseline justify-between mb-3">
+          <h2 className="text-[22px] sm:text-[34px] leading-tight tracking-[1px] font-semibold">
             <span className="inline-block w-2 h-[1cap] bg-mandat-red-bright mr-3.5 align-baseline" />
             {t.news.mainNews}
           </h2>

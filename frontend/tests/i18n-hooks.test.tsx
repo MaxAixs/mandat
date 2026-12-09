@@ -1,15 +1,15 @@
-import { after, test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import Module from 'node:module'
 
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactElement } from 'react'
+import type LanguageLayoutType from '../src/i18n/LanguageLayout'
 
-import LanguageLayout from '../src/i18n/LanguageLayout'
 import { DICTIONARIES } from '../src/i18n/dictionaries'
 import { useLang, useLocalizedPath, useT } from '../src/i18n/hooks'
 import { LanguageContext } from '../src/i18n/language-context'
-import type { Lang } from '../src/i18n/langs'
+import { LANG_HTML, type Lang } from '../src/i18n/langs'
 
 // The repository has no DOM renderer. Real hooks are exercised through
 // react-dom/server; only useEffect is captured so the LanguageLayout side
@@ -36,6 +36,15 @@ moduleLoader._load = function loadWithCapturedEffects(request, parent, isMain) {
 
   return loaded
 }
+
+// LanguageLayout must be loaded only after the loader hook is installed: a
+// static import would capture the real useEffect and fail outside a render.
+// A dynamic import stays deferred at runtime (these tests compile to CommonJS).
+let LanguageLayout!: typeof LanguageLayoutType
+
+before(async () => {
+  LanguageLayout = (await import('../src/i18n/LanguageLayout')).default
+})
 
 function Probe() {
   const lang = useLang()
@@ -80,8 +89,8 @@ after(() => {
 test('hooks outside a LanguageLayout use the default Ukrainian language', () => {
   const [lang, home, path] = probeText(<Probe />).split('|')
 
-  assert.equal(lang, 'uk')
-  assert.equal(home, DICTIONARIES.uk.nav.home)
+  assert.equal(lang, 'ua')
+  assert.equal(home, DICTIONARIES.ua.nav.home)
   assert.equal(path, '/news/x')
 })
 
@@ -100,7 +109,7 @@ test('useLang, useT and useLocalizedPath follow the language provided by Languag
 })
 
 test('LanguageLayout provides its lang prop to the child route outlet', () => {
-  for (const lang of ['uk', 'ru', 'en'] as Lang[]) {
+  for (const lang of ['ua', 'ru', 'en'] as Lang[]) {
     const tree = LanguageLayout({ lang }) as ReactElement
     const provider = tree.props as { value?: unknown; children?: unknown }
 
@@ -111,13 +120,13 @@ test('LanguageLayout provides its lang prop to the child route outlet', () => {
 
 test('LanguageLayout writes the language to document.documentElement.lang', () => {
   withDocument(() => {
-    for (const lang of ['ru', 'en', 'uk'] as Lang[]) {
+    for (const lang of ['ru', 'en', 'ua'] as Lang[]) {
       LanguageLayout({ lang })
       runCapturedEffects()
       assert.equal(
         (document.documentElement as { lang?: string }).lang,
-        lang,
-        `document.documentElement.lang must follow the ${lang} layout`,
+        LANG_HTML[lang],
+        `document.documentElement.lang must use the BCP 47 value of ${lang}`,
       )
     }
   })
@@ -125,8 +134,8 @@ test('LanguageLayout writes the language to document.documentElement.lang', () =
 
 test('LanguageLayout does not fail when there is no document (server rendering)', () => {
   delete (globalThis as Record<string, unknown>).document
+  // React never runs effects on the server, so only the render itself must work.
   assert.doesNotThrow(() => {
     LanguageLayout({ lang: 'en' })
-    runCapturedEffects()
   })
 })

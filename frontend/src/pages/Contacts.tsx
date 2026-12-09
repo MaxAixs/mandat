@@ -32,13 +32,13 @@ export default function Contacts() {
       <Header />
 
       <main className="mx-auto max-w-[1080px] px-6 pb-20 pt-10 md:pb-28 md:pt-14">
-        <h1 className="text-[34px] font-bold leading-[1.1] text-white md:text-[54px]">
+        <h1 className="text-[34px] font-bold leading-[1.1] text-mandat-strong md:text-[54px]">
           <HeadingMarker />
           {CONTACTS_TITLE}
         </h1>
 
         {contacts.length > 0 && (
-          <div className="mt-10 md:mt-12">
+          <div className="mt-4">
             <ContactList contacts={contacts} />
           </div>
         )}

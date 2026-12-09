@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 
 import heroBg from '@/assets/hero-bg.jpg'
 import { useLang, useLocalizedPath, useT } from '@/i18n/hooks'
+import { LANG_HTML } from '@/i18n/langs'
 import type { Article } from '@/types'
 
 const headingClassName = 'text-[clamp(34px,4.8vw,68px)] font-bold leading-[1.05] tracking-[0.5px]'
@@ -17,10 +18,10 @@ export default function Hero({ mainEvent }: HeroProps) {
   const localize = useLocalizedPath()
   // A main event not yet translated into the page language keeps its own lang attribute.
   const pageLang = useLang()
-  const textLang = mainEvent?.lang && mainEvent.lang !== pageLang ? mainEvent.lang : undefined
+  const textLang = mainEvent?.lang && mainEvent.lang !== pageLang ? LANG_HTML[mainEvent.lang] : undefined
 
   return (
-    <section className="relative flex min-h-[280px] items-center overflow-hidden isolate border-b border-mandat-line py-[72px] pb-14 sm:min-h-[420px] lg:min-h-[560px]">
+    <section data-theme="dark" className="relative flex min-h-[280px] items-center overflow-hidden isolate border-b border-mandat-line text-mandat-text py-[72px] pb-14 sm:min-h-[420px] lg:min-h-[560px]">
       {/* Background photo with a dark gradient so the text stays readable */}
       <img
         src={backgroundImage}

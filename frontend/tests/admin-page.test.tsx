@@ -83,7 +83,7 @@ function makeArticle(overrides: Partial<AdminNews> = {}): AdminNews {
     title: 'Тестова новина',
     description: 'Короткий опис новини',
     text: 'Повний текст новини',
-    language: 'uk',
+    language: 'ua',
     status: 'published',
     main_event: false,
     image_url: '',
@@ -171,7 +171,7 @@ test('Admin renders the stats without a «Чернетки на сторінці
   )
 })
 
-test('Admin shows a «Подія дня» badge by the title only for main_event articles', async () => {
+test('Admin marks the main event with a category icon only for main_event articles', async () => {
   const html = await renderAdmin([
     makeArticle({ id: 'main', slug: 'main', title: 'Головна подія', main_event: true }),
     makeArticle({ id: 'regular', slug: 'regular', title: 'Звичайна новина', main_event: false }),
@@ -180,16 +180,20 @@ test('Admin shows a «Подія дня» badge by the title only for main_event
   const regularCell = titleCellFor(html, 'Звичайна новина')
 
   assert.ok(
-    visibleText(mainCell).includes('Подія дня'),
-    `expected the «Подія дня» badge next to the main-event title in:\n${mainCell}`,
+    mainCell.includes('title="Головна новина категорії"'),
+    `expected the category-icon marker next to the main-event title in:\n${mainCell}`,
   )
   assert.ok(
-    !visibleText(regularCell).includes('Подія дня'),
-    `expected no «Подія дня» badge next to a regular title in:\n${regularCell}`,
+    mainCell.includes('aria-label="Головна новина категорії"'),
+    `expected the accessible category-icon marker next to the main-event title in:\n${mainCell}`,
+  )
+  assert.ok(
+    !regularCell.includes('Головна новина категорії'),
+    `expected no category-icon marker next to a regular title in:\n${regularCell}`,
   )
 })
 
-test('Admin keeps the main-event badge visible for a draft article', async () => {
+test('Admin keeps the main-event marker visible for a draft article', async () => {
   const html = await renderAdmin([
     makeArticle({
       title: 'Чернетка події дня',
@@ -200,8 +204,30 @@ test('Admin keeps the main-event badge visible for a draft article', async () =>
   const cell = titleCellFor(html, 'Чернетка події дня')
 
   assert.ok(
-    visibleText(cell).includes('Подія дня'),
-    `expected the badge to follow main_event regardless of status in:\n${cell}`,
+    cell.includes('aria-label="Головна новина категорії"'),
+    `expected the category-icon marker to follow main_event regardless of status in:\n${cell}`,
+  )
+})
+
+test('Admin marks the site hero with a crown only for hero articles', async () => {
+  const html = await renderAdmin([
+    makeArticle({ id: 'hero', slug: 'hero', title: 'Головна на сайті', hero: true }),
+    makeArticle({ id: 'regular', slug: 'regular', title: 'Звичайна новина', hero: false }),
+  ])
+  const heroCell = titleCellFor(html, 'Головна на сайті')
+  const regularCell = titleCellFor(html, 'Звичайна новина')
+
+  assert.ok(
+    heroCell.includes('title="Головна подія"'),
+    `expected the crown marker next to the hero title in:\n${heroCell}`,
+  )
+  assert.ok(
+    heroCell.includes('aria-label="Головна подія"'),
+    `expected the accessible crown marker next to the hero title in:\n${heroCell}`,
+  )
+  assert.ok(
+    !regularCell.includes('Головна подія'),
+    `expected no crown marker next to a regular title in:\n${regularCell}`,
   )
 })
 

@@ -339,7 +339,7 @@ after(() => {
   moduleLoader._load = originalLoad
 })
 
-const EXCHANGE_RATES_URL = 'http://localhost:8080/api/exchange/rates'
+const EXCHANGE_RATES_URL = '/api/exchange/rates'
 const CONNECTION_ERROR =
   'Не вдалося з’єднатися з сервером. Перевірте, чи запущено backend.'
 const originalFetch = globalThis.fetch
