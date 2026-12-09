@@ -204,22 +204,36 @@ function mount(node: ReactNode): void {
   })
 }
 
+// Radix FocusScope (Dialog/Select) schedules setTimeout(0) callbacks while
+// unmounting that dispatch a CustomEvent on their container. Those callbacks
+// must run while the jsdom globals are still installed: on Node 22 a native
+// global CustomEvent shadows jsdom's after restoreDom(), so a late callback
+// dispatches an event from the wrong realm and throws
+// "parameter 1 is not of type 'Event'". Flush a couple of macrotask ticks
+// before the window closes / globals are restored or the hook returns.
+async function flushPendingTimers(): Promise<void> {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0))
+  await new Promise<void>((resolve) => setTimeout(resolve, 0))
+}
+
 before(async () => {
   domWindow = await createDom()
   installDom(domWindow)
   createRoot = (await import('react-dom/client')).createRoot
 })
 
-after(() => {
+after(async () => {
+  await flushPendingTimers()
   domWindow?.close()
   restoreDom()
   moduleInternals._resolveFilename = originalResolveFilename
   moduleInternals._load = originalLoad
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
   articlesForRender = []
+  await flushPendingTimers()
 })
 
 // ---------------------------------------------------------------------------
