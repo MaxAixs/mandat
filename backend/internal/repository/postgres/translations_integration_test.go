@@ -147,11 +147,13 @@ func TestTranslationRepo_OriginalChangeKeepsDoneAndManualRows(t *testing.T) {
 	changed.Text = "Новий текст оригіналу"
 	require.NoError(t, repo.Update(ctx, &changed))
 	afterChange := translationRows(t, pool, news.ID)
-	assert.Equal(t, models.TranslationPending, afterChange[models.LangRU].status)
-	assert.Zero(t, afterChange[models.LangRU].attempts)
-	assert.Equal(t, models.TranslationDone, afterChange[models.LangEN].status)
-	assert.Equal(t, before[models.LangEN].title, afterChange[models.LangEN].title,
-		"an automatic row that was done is reset, but its text is not carried over")
+	assert.Equal(t, models.TranslationDone, afterChange[models.LangRU].status,
+		"a manual row is not reset")
+	assert.Equal(t, before[models.LangRU].title, afterChange[models.LangRU].title,
+		"a manual row keeps its title")
+	assert.Equal(t, models.TranslationPending, afterChange[models.LangEN].status,
+		"the automatic row is reset")
+	assert.Zero(t, afterChange[models.LangEN].attempts)
 }
 
 func TestTranslationRepo_ChangingOriginalLanguageMovesPendingRow(t *testing.T) {
@@ -260,7 +262,9 @@ func TestTranslationRepo_ClaimTranslationsQueue(t *testing.T) {
 		done := seedArticleWithLanguage(t, repo, "claim-done", "ua")
 		saveText(t, translations, done.ID, models.LangRU, "Готовий переклад")
 		later := seedArticleWithLanguage(t, repo, "claim-later", "ua")
+		setRowDue(t, pool, done.ID, models.LangEN, time.Now().Add(time.Hour))
 		setRowDue(t, pool, later.ID, models.LangRU, time.Now().Add(time.Hour))
+		setRowDue(t, pool, later.ID, models.LangEN, time.Now().Add(time.Hour))
 
 		jobs, err := translations.ClaimTranslations(ctx, 10, time.Minute)
 
@@ -273,6 +277,7 @@ func TestTranslationRepo_ClaimTranslationsQueue(t *testing.T) {
 		ctx := context.Background()
 		news := seedArticleWithLanguage(t, repo, "claim-lease", "ua")
 		setRowDue(t, pool, news.ID, models.LangRU, time.Now().Add(-time.Hour))
+		setRowDue(t, pool, news.ID, models.LangEN, time.Now().Add(time.Hour))
 
 		first, err := translations.ClaimTranslations(ctx, 1, time.Hour)
 		require.NoError(t, err)
@@ -508,11 +513,15 @@ func TestTranslationRepo_LocalizedReadsReplaceTextsOrFallBack(t *testing.T) {
 }
 
 func TestTranslationRepo_ListTranslationsKeysRowsByIDAndLang(t *testing.T) {
-	repo, translations, _ := setupTranslationRepo(t)
+	repo, translations, pool := setupTranslationRepo(t)
 	ctx := context.Background()
 	first := seedArticleWithLanguage(t, repo, "list-translations-first", "ua")
 	second := seedArticleWithLanguage(t, repo, "list-translations-second", "ua")
 	saveText(t, translations, first.ID, models.LangRU, "Переклад第一")
+
+	// Create queues rows for both articles; remove the second one's rows.
+	_, err := pool.Exec(ctx, "DELETE FROM news_translations WHERE news_id = $1", second.ID)
+	require.NoError(t, err)
 
 	unknown := uuid.New()
 	rows, err := translations.ListTranslations(ctx, []uuid.UUID{first.ID, second.ID, unknown})

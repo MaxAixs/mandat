@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/maxaixs/mandat/backend/internal/errs"
@@ -24,10 +25,14 @@ func setupContactRepo(t *testing.T) *newsrepo.ContactRepo {
 }
 
 func contactSeed(contactType models.ContactType, value string) *models.Contact {
+	now := time.Now().UTC()
+
 	return &models.Contact{
-		ID:    uuid.New(),
-		Type:  contactType,
-		Value: value,
+		ID:        uuid.New(),
+		Type:      contactType,
+		Value:     value,
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 }
 
@@ -98,10 +103,11 @@ func TestContactRepo_UpdatePersistsFields(t *testing.T) {
 	require.Len(t, before, 1)
 
 	updated := &models.Contact{
-		ID:    seed.ID,
-		Type:  models.ContactTelegram,
-		Value: "mandat",
-		Label: "Редакція",
+		ID:        seed.ID,
+		Type:      models.ContactTelegram,
+		Value:     "mandat",
+		Label:     "Редакція",
+		UpdatedAt: time.Now().UTC(),
 	}
 	require.NoError(t, repo.Update(ctx, updated))
 	assert.Equal(t, 1, updated.Position, "update must fill Position back into the struct")
