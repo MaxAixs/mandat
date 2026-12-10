@@ -52,7 +52,7 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
     excerpt: 'Короткий опис новини для картки',
     views: '12,4\u00A0тис.',
     publishedAt: '25.10.2026, 14:35',
-    imageUrl: 'https://cdn.example.com/news-card.jpg',
+    coverUrl: 'https://cdn.example.com/news-card.jpg',
     ...overrides,
   }
 }

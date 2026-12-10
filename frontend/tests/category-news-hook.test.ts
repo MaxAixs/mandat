@@ -462,7 +462,7 @@ function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
     category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис',
-    image_url: '',
+    cover_url: '',
     main_event: false,
     views: 0,
     published_at: null,
@@ -535,7 +535,7 @@ test('useCategoryNews reports hasNextPage when a full page is returned', async (
     publishedAt: '25.10.2026, 12:00',
     mainEvent: false,
     hero: false,
-    imageUrl: undefined,
+    coverUrl: undefined,
   })
 })
 

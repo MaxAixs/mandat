@@ -116,7 +116,7 @@ function makeArticle(overrides: Partial<HeroArticle> = {}): HeroArticle {
     status: 'published',
     main_event: false,
     hero: false,
-    image_url: '',
+    cover_url: '',
     video: null,
     views: 10,
     published_at: '2026-10-25T11:35:00Z',

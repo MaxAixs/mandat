@@ -54,7 +54,7 @@ async function loadArticleImage(): Promise<ComponentType<ArticleImageProps>> {
   return imageModule.default as ComponentType<ArticleImageProps>
 }
 
-async function loadArticleContent(): Promise<ComponentType<{ article: ArticleDetail }>> {
+async function loadArticleContent(): Promise<ComponentType<{ article: ImageArticle }>> {
   // Loaded dynamically so the alias hook above is installed before Node
   // resolves Article's '@/...' imports.
   const articleModule = (await import('../src/pages/Article')) as {
@@ -85,18 +85,28 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
     views: '12,4\u00A0тис.',
     publishedAt: '25.10.2026, 14:35',
     comments: '32 коментарі',
-    imageUrl: COVER_URL,
+    coverUrl: COVER_URL,
     ...overrides,
   }
 }
 
-function makeArticleDetail(overrides: Partial<ArticleDetail> = {}): ArticleDetail {
+function makeArticleDetail(overrides: Partial<ImageArticle> = {}): ImageArticle {
   return {
     ...makeArticle(),
     text: 'Перший абзац статті.',
     ...overrides,
   }
 }
+
+// The new article image shape is an object ({url, caption, author}). A local
+// fixture type keeps this suite compiling before and after ArticleDetail changes.
+interface ArticleImageFixture {
+  url: string
+  caption?: string
+  author?: string
+}
+
+type ImageArticle = Omit<ArticleDetail, 'images'> & { images?: ArticleImageFixture[] }
 
 function attribute(attributes: string, name: string): string | undefined {
   const match = attributes.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`))
@@ -131,9 +141,11 @@ function imageOpenerButtons(html: string): { attributes: string; content: string
   )
 }
 
-function imageImgTags(html: string, images: string[]): string[] {
+function imageImgTags(html: string, images: ArticleImageFixture[]): string[] {
+  const sources = images.map((image) => image.url)
+
   return imgTags(html).filter((attributes) =>
-    images.includes(decodeHtml(attribute(attributes, 'src') ?? '')),
+    sources.includes(decodeHtml(attribute(attributes, 'src') ?? '')),
   )
 }
 
@@ -151,7 +163,7 @@ function assertOrder(html: string, needles: string[]): void {
 }
 
 let articleImagePromise: Promise<ComponentType<ArticleImageProps>> | undefined
-let articleContentPromise: Promise<ComponentType<{ article: ArticleDetail }>> | undefined
+let articleContentPromise: Promise<ComponentType<{ article: ImageArticle }>> | undefined
 
 async function renderArticleImage(props: ArticleImageProps): Promise<string> {
   articleImagePromise ??= loadArticleImage()
@@ -160,7 +172,7 @@ async function renderArticleImage(props: ArticleImageProps): Promise<string> {
   return renderToStaticMarkup(<ArticleImage {...props} />)
 }
 
-async function renderArticleContent(article: ArticleDetail): Promise<string> {
+async function renderArticleContent(article: ImageArticle): Promise<string> {
   articleContentPromise ??= loadArticleContent()
   const ArticleContent = await articleContentPromise
 
@@ -211,7 +223,7 @@ test('ArticleContent spreads two images through four paragraphs', async () => {
   const html = await renderArticleContent(
     makeArticleDetail({
       text: 'P1\n\nP2\n\nP3\n\nP4',
-      images: [IMAGE_A, IMAGE_B],
+      images: [{ url: IMAGE_A }, { url: IMAGE_B }],
     }),
   )
 
@@ -223,7 +235,7 @@ test('ArticleContent interleaves the file video with two images', async () => {
     makeArticleDetail({
       text: 'P1\n\nP2\n\nP3\n\nP4',
       video: { kind: 'file', url: FILE_VIDEO_URL },
-      images: [IMAGE_A, IMAGE_B],
+      images: [{ url: IMAGE_A }, { url: IMAGE_B }],
     }),
   )
 
@@ -231,7 +243,7 @@ test('ArticleContent interleaves the file video with two images', async () => {
 })
 
 test('ArticleContent renders each image with the article title, lazy loading and an opener button', async () => {
-  const images = [IMAGE_A, IMAGE_B]
+  const images = [{ url: IMAGE_A }, { url: IMAGE_B }]
   const html = await renderArticleContent(
     makeArticleDetail({
       text: 'P1\n\nP2\n\nP3\n\nP4',
@@ -261,16 +273,16 @@ test('ArticleContent renders each image with the article title, lazy loading and
     images.length,
     `expected one "Відкрити фото" button per image in:\n${html}`,
   )
-  for (const src of images) {
+  for (const { url } of images) {
     assert.ok(
-      openers.some((button) => decodeHtml(button.content).includes(src)),
-      `expected the image ${src} inside a "Відкрити фото" button in:\n${html}`,
+      openers.some((button) => decodeHtml(button.content).includes(url)),
+      `expected the image ${url} inside a "Відкрити фото" button in:\n${html}`,
     )
   }
 })
 
 test('ArticleContent renders three images after a single paragraph in order', async () => {
-  const images = [IMAGE_A, IMAGE_B, IMAGE_C]
+  const images = [{ url: IMAGE_A }, { url: IMAGE_B }, { url: IMAGE_C }]
   const html = await renderArticleContent(
     makeArticleDetail({
       text: 'Only paragraph.',
@@ -282,7 +294,7 @@ test('ArticleContent renders three images after a single paragraph in order', as
 })
 
 test('ArticleContent renders only the images for empty text', async () => {
-  const images = [IMAGE_A, IMAGE_B]
+  const images = [{ url: IMAGE_A }, { url: IMAGE_B }]
   const html = await renderArticleContent(
     makeArticleDetail({
       text: '',

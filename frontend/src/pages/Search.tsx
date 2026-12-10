@@ -11,7 +11,7 @@ import type { Article } from '@/types'
 
 const DEBOUNCE_MS = 250
 // Mirrors the backend cap on a search query.
-const MAX_QUERY_LENGTH = 20
+const MAX_QUERY_LENGTH = 40
 
 // The results belong to the query and language they were loaded for, so a stale answer is never shown.
 interface SearchState {

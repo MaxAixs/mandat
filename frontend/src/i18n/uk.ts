@@ -62,6 +62,8 @@ export const uk: Dictionary = {
     loading: 'Завантаження новини…',
     notFound: 'Новину не знайдено.',
     openPhoto: 'Відкрити фото',
+    photoBy: 'Фото:',
+    tags: 'Теги',
     close: 'Закрити',
     video: (title) => `Відео: ${title}`,
   },

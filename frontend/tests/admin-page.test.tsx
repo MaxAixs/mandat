@@ -86,7 +86,7 @@ function makeArticle(overrides: Partial<AdminNews> = {}): AdminNews {
     language: 'ua',
     status: 'published',
     main_event: false,
-    image_url: '',
+    cover_url: '',
     views: 10,
     published_at: '2026-10-25T11:35:00Z',
     created_at: '2026-10-24T09:00:00Z',
@@ -239,6 +239,10 @@ function translation(
     title: 'Переклад',
     description: 'Опис',
     text: 'Текст',
+    meta_description: '',
+    tags: [],
+    cover_caption: '',
+    image_captions: [],
     status,
     manual: false,
     error: '',
@@ -299,4 +303,10 @@ test('Admin badges distinguish failed, manual and single-language translations',
     !visibleText(none).includes('РОС') && !visibleText(none).includes('ENG'),
     `an article without translations needs no badges:\n${none}`,
   )
+})
+
+test('Admin offers the image archive section in its navigation', async () => {
+  const html = await renderAdmin([makeArticle()])
+
+  assert.ok(visibleText(html).includes('Архів зображень'), `expected the archive section in:\n${visibleText(html)}`)
 })

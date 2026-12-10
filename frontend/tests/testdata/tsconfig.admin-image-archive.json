@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-admin-image-archive-tests"
+  },
+  "include": ["../admin-image-archive.test.tsx"]
+}

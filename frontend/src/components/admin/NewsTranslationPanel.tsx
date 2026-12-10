@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { LoaderCircle, RefreshCw } from 'lucide-react'
 
 import { getAdminNews, getNewsErrorMessage, retranslateNews, saveNewsTranslation } from '@/api/news'
+import NewsTagsField from '@/components/admin/NewsTagsField'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { MAX_CAPTION_LENGTH, MAX_META_DESCRIPTION_LENGTH } from '@/lib/news-validation'
 import type { Lang } from '@/i18n/langs'
 import type { AdminNews, NewsTranslation, TranslationFormValues } from '@/types'
 
@@ -24,12 +26,13 @@ interface NewsTranslationPanelProps {
 
 /**
  * NewsTranslationPanel edits one translation of a saved article: its status, the title,
- * description and text fields, «Зберегти переклад» and «Перекласти знову». While the
- * translation is pending it re-fetches the article every 5 seconds.
+ * description, text, SEO description, tags and photo captions, «Зберегти переклад» and
+ * «Перекласти знову». While the translation is pending it re-fetches the article every 5 seconds.
  */
 export default function NewsTranslationPanel({ article, lang, onArticleChange }: NewsTranslationPanelProps) {
   const translation = article.translations?.[lang]
-  const [values, setValues] = useState<TranslationFormValues>(() => formValues(translation))
+  const images = article.images ?? []
+  const [values, setValues] = useState<TranslationFormValues>(() => formValues(translation, images.length))
   // The fields follow the stored translation until the editor changes them.
   const [source, setSource] = useState(translation)
   const [busy, setBusy] = useState(false)
@@ -39,7 +42,7 @@ export default function NewsTranslationPanel({ article, lang, onArticleChange }:
 
   if (source !== translation) {
     setSource(translation)
-    setValues(formValues(translation))
+    setValues(formValues(translation, images.length))
   }
 
   useEffect(() => {
@@ -113,6 +116,64 @@ export default function NewsTranslationPanel({ article, lang, onArticleChange }:
         />
       </div>
 
+      <div className="space-y-2">
+        <label htmlFor={fieldId('meta-description')} className={labelClassName}>SEO-ОПИС</label>
+        <Textarea
+          id={fieldId('meta-description')}
+          value={values.meta_description}
+          maxLength={MAX_META_DESCRIPTION_LENGTH}
+          onChange={(event) => setValues((current) => ({ ...current, meta_description: event.target.value }))}
+          className="min-h-16 rounded-none border-mandat-line bg-mandat-bg text-mandat-text"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <label htmlFor={fieldId('tags')} className={labelClassName}>ТЕГИ</label>
+        <NewsTagsField
+          id={fieldId('tags')}
+          value={values.tags}
+          onChange={(tags) => setValues((current) => ({ ...current, tags }))}
+        />
+      </div>
+
+      {article.cover_url && (
+        <div className="space-y-2">
+          <label htmlFor={fieldId('image-caption')} className={labelClassName}>ПІДПИС ДО ОБКЛАДИНКИ</label>
+          <Input
+            id={fieldId('image-caption')}
+            value={values.cover_caption}
+            maxLength={MAX_CAPTION_LENGTH}
+            onChange={(event) => setValues((current) => ({ ...current, cover_caption: event.target.value }))}
+            className={inputClassName}
+          />
+        </div>
+      )}
+
+      {images.map((image, index) => (
+        <div key={`${image.url}-${index}`} className="flex gap-3">
+          <img src={image.url} alt="" className="size-11 shrink-0 object-cover" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <label htmlFor={fieldId(`image-caption-${index}`)} className={labelClassName}>
+              ПІДПИС ДО ФОТО {index + 1}
+            </label>
+            <Input
+              id={fieldId(`image-caption-${index}`)}
+              value={values.image_captions[index] ?? ''}
+              maxLength={MAX_CAPTION_LENGTH}
+              onChange={(event) =>
+                setValues((current) => ({
+                  ...current,
+                  image_captions: current.image_captions.map((caption, position) =>
+                    position === index ? event.target.value : caption,
+                  ),
+                }))
+              }
+              className={inputClassName}
+            />
+          </div>
+        </div>
+      ))}
+
       {error && <p role="alert" className="text-sm text-mandat-red-bright">{error}</p>}
 
       <div className="flex flex-wrap justify-end gap-3">
@@ -140,11 +201,19 @@ export default function NewsTranslationPanel({ article, lang, onArticleChange }:
   )
 }
 
-function formValues(translation: NewsTranslation | undefined): TranslationFormValues {
+// formValues fills the form from a stored translation with one caption per current image:
+// captions of images added later start empty, those of removed images are dropped.
+function formValues(translation: NewsTranslation | undefined, imageCount: number): TranslationFormValues {
+  const captions = translation?.image_captions ?? []
+
   return {
     title: translation?.title ?? '',
     description: translation?.description ?? '',
     text: translation?.text ?? '',
+    meta_description: translation?.meta_description ?? '',
+    tags: translation?.tags ?? [],
+    cover_caption: translation?.cover_caption ?? '',
+    image_captions: Array.from({ length: imageCount }, (_, index) => captions[index] ?? ''),
   }
 }
 

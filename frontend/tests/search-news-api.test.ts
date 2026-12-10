@@ -47,7 +47,7 @@ function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
     category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис',
-    image_url: '',
+    cover_url: '',
     main_event: false,
     views: 0,
     published_at: null,
@@ -77,7 +77,7 @@ test('searchNews requests the encoded query with limit 20 and maps items like th
             slug: 'київ-1',
             title: 'Новини Києва',
             description: 'Опис київської новини',
-            image_url: 'https://example.com/photo.jpg',
+            cover_url: 'https://example.com/photo.jpg',
             main_event: true,
             views: 12345,
             published_at: localIsoDate(25, 12, 30),
@@ -107,18 +107,18 @@ test('searchNews requests the encoded query with limit 20 and maps items like th
       publishedAt: '25.10.2026, 12:30',
       mainEvent: true,
       hero: false,
-      imageUrl: 'https://example.com/photo.jpg',
+      coverUrl: 'https://example.com/photo.jpg',
     },
   ])
 })
 
-test('searchNews maps an empty image_url to undefined and formats each item', async () => {
+test('searchNews maps an empty cover_url to undefined and formats each item', async () => {
   globalThis.fetch = async () =>
     new Response(
       JSON.stringify({
         items: [
           makeItem({ slug: 'one', views: 1500, published_at: localIsoDate(1, 9, 5) }),
-          makeItem({ slug: 'two', image_url: '', published_at: 'bogus-date' }),
+          makeItem({ slug: 'two', cover_url: '', published_at: 'bogus-date' }),
         ],
         page: 1,
         limit: 20,
@@ -129,10 +129,10 @@ test('searchNews maps an empty image_url to undefined and formats each item', as
   const articles = await api().searchNews('тест')
 
   assert.equal(articles.length, 2)
-  assert.equal(articles[0].imageUrl, undefined)
+  assert.equal(articles[0].coverUrl, undefined)
   assert.equal(articles[0].views, api().formatViews(1500))
   assert.equal(articles[0].publishedAt, '01.10.2026, 09:05')
-  assert.equal(articles[1].imageUrl, undefined)
+  assert.equal(articles[1].coverUrl, undefined)
   assert.equal(articles[1].publishedAt, '')
 })
 

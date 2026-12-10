@@ -55,7 +55,7 @@ function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
     category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис',
-    image_url: '',
+    cover_url: '',
     main_event: false,
     views: 0,
     published_at: null,

@@ -279,11 +279,24 @@ interface PanelProps {
 let Panel: (props: PanelProps) => ReactNode = () => null
 let panelLoaded = false
 
-function makeTranslation(overrides: Partial<NewsTranslation> = {}): NewsTranslation {
+// The SEO fields are not on NewsTranslation in the RED state; the local fixture
+// type accepts both shapes while keeping the suite type-correct.
+type TranslationFixture = NewsTranslation & {
+  meta_description?: string
+  tags?: string[]
+  cover_caption?: string
+  image_captions?: string[]
+}
+
+function makeTranslation(overrides: Partial<TranslationFixture> = {}): TranslationFixture {
   return {
     title: 'Перекладений заголовок',
     description: 'Перекладений опис',
     text: 'Перекладений текст',
+    meta_description: 'Перекладений SEO опис',
+    tags: ['Космос', 'NASA'],
+    cover_caption: 'Перекладена обкладинка',
+    image_captions: ['Перше фото', 'Друге фото'],
     status: 'done',
     manual: false,
     error: '',
@@ -292,7 +305,7 @@ function makeTranslation(overrides: Partial<NewsTranslation> = {}): NewsTranslat
   }
 }
 
-function makeArticle(lang: Lang, translation: NewsTranslation): AdminNews {
+function makeArticle(lang: Lang, translation: TranslationFixture): AdminNews {
   return {
     id: 'news-1',
     slug: 'news-1',
@@ -303,18 +316,23 @@ function makeArticle(lang: Lang, translation: NewsTranslation): AdminNews {
     language: 'ua',
     status: 'published',
     main_event: false,
-    image_url: '',
+    cover_url: '',
     views: 1,
     published_at: null,
     created_at: '2026-10-24T09:00:00Z',
     updated_at: '2026-10-25T11:35:00Z',
+    // One translated caption per article photo: the fixture translation has two.
+    images: [
+      { url: 'https://cdn.example.com/images/first.webp', caption: 'Перше фото UA', author: '' },
+      { url: 'https://cdn.example.com/images/second.webp', caption: 'Друге фото UA', author: '' },
+    ],
     translations: { [lang]: translation },
   }
 }
 
 let current: { article: AdminNews; lang: Lang; changed: AdminNews[] }
 
-async function mount(lang: Lang, translation: NewsTranslation): Promise<Driver> {
+async function mount(lang: Lang, translation: TranslationFixture): Promise<Driver> {
   if (!panelLoaded) {
     panelLoaded = true
     Panel = (await import('../src/components/admin/NewsTranslationPanel')).default
@@ -433,6 +451,10 @@ test('«Зберегти переклад» saves the edited translation and rep
     title: 'Перекладений заголовок',
     description: 'Перекладений опис',
     text: 'Перекладений текст',
+    meta_description: 'Перекладений SEO опис',
+    tags: ['Космос', 'NASA'],
+    cover_caption: 'Перекладена обкладинка',
+    image_captions: ['Перше фото', 'Друге фото'],
   })
   assert.deepEqual(current.changed, [updated])
   driver.unmount()

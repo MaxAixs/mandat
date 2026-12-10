@@ -117,7 +117,7 @@ function makeArticle(overrides: Partial<AdminNews> = {}): AdminNews {
     language: 'uk',
     status: 'published',
     main_event: false,
-    image_url: '',
+    cover_url: '',
     views: 10,
     published_at: '2026-10-25T11:35:00Z',
     created_at: '2026-10-24T09:00:00Z',

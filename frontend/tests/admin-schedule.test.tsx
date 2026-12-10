@@ -287,11 +287,13 @@ function makeArticle(overrides: Partial<ScheduleArticle> = {}): ScheduleArticle 
     title: 'Тестова новина',
     description: 'Короткий опис новини',
     text: 'Повний текст новини',
+    // Publishing and scheduling need an SEO description.
+    meta_description: 'Тестова новина: головне',
     language: 'ua',
     status: 'published',
     main_event: false,
     hero: false,
-    image_url: '',
+    cover_url: '',
     video: null,
     views: 10,
     published_at: '2026-10-25T11:35:00Z',
@@ -646,6 +648,7 @@ test('saving without a schedule calls onSave with status published and publish_a
   mount(<Editor onClose={() => {}} onSave={(values) => saved.push(values)} />)
   changeInput(inputById('news-title'), 'Нова новина')
   changeInput(inputById('news-text'), 'Текст новини')
+  changeInput(inputById('news-meta-description'), 'Нова новина: головне')
   submitEditor()
 
   assert.equal(saved.length, 1, `expected one onSave call, got ${saved.length}`)

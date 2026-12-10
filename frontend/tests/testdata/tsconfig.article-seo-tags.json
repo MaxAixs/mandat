@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-article-seo-tags-tests"
+  },
+  "include": ["../article-seo-tags.test.tsx"]
+}

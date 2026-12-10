@@ -37,9 +37,9 @@ export default function NewsCard({
               : 'relative aspect-[21/9] overflow-hidden'
           }
         >
-          {article.imageUrl ? (
+          {article.coverUrl ? (
             <img
-              src={article.imageUrl}
+              src={article.coverUrl}
               alt=""
               loading="lazy"
               className="absolute inset-0 w-full h-full object-cover"

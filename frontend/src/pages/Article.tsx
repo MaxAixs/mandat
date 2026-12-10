@@ -1,13 +1,16 @@
 import { useEffect } from 'react'
 // TODO: restore Eye in this import when view counts are shown again.
 import { CalendarDays, LoaderCircle, RefreshCw } from 'lucide-react'
-import { useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 
 import ArticleImage from '@/components/ArticleImage'
+import ArticleTags from '@/components/ArticleTags'
 import ArticleVideo from '@/components/ArticleVideo'
+import PhotoCaption from '@/components/PhotoCaption'
+import useDocumentMeta from '@/hooks/use-document-meta'
 import usePublicArticle from '@/hooks/use-public-article'
 import { useLang, useT } from '@/i18n/hooks'
-import { LANG_HTML } from '@/i18n/langs'
+import { LANG_HTML, localizePath } from '@/i18n/langs'
 import { placeMedia } from '@/lib/media-placement'
 import Footer from '@/sections/Footer'
 import Header from '@/sections/Header'
@@ -22,35 +25,39 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
   // An article not yet translated into the page language keeps its own lang attribute.
   const pageLang = useLang()
   const textLang = article.lang && article.lang !== pageLang ? LANG_HTML[article.lang] : undefined
+  useDocumentMeta(article.title, article.metaDescription || article.excerpt)
 
   return (
     <article className="w-full pb-8 md:pb-12">
       <div className="mx-auto w-full max-w-[900px] px-6">
-        <div className="relative mt-6 h-[280px] w-full overflow-hidden border-y border-mandat-line bg-mandat-surface-2 sm:h-[340px] md:mt-8 md:h-[380px]">
-          {article.imageUrl ? (
-            <img
-              src={article.imageUrl}
-              alt={article.title}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <>
-              <div
-                className="absolute inset-0"
-                style={{
-                  background: `
-                    linear-gradient(160deg, rgba(23,25,28,0.2), rgba(23,25,28,0.85)),
-                    repeating-linear-gradient(45deg, #262a31 0 14px, #1d2025 14px 28px)
-                  `,
-                }}
+        <figure className="mt-6 md:mt-8">
+          <div className="relative h-[280px] w-full overflow-hidden border-y border-mandat-line bg-mandat-surface-2 sm:h-[340px] md:h-[380px]">
+            {article.coverUrl ? (
+              <img
+                src={article.coverUrl}
+                alt={article.coverCaption || article.title}
+                className="h-full w-full object-cover"
               />
-              <div
-                className="absolute inset-0"
-                style={{ background: 'radial-gradient(circle at 80% 20%, rgba(179,35,58,0.35), transparent 55%)' }}
-              />
-            </>
-          )}
-        </div>
+            ) : (
+              <>
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background: `
+                      linear-gradient(160deg, rgba(23,25,28,0.2), rgba(23,25,28,0.85)),
+                      repeating-linear-gradient(45deg, #262a31 0 14px, #1d2025 14px 28px)
+                    `,
+                  }}
+                />
+                <div
+                  className="absolute inset-0"
+                  style={{ background: 'radial-gradient(circle at 80% 20%, rgba(179,35,58,0.35), transparent 55%)' }}
+                />
+              </>
+            )}
+          </div>
+          {article.coverUrl && <PhotoCaption caption={article.coverCaption} author={article.coverAuthor} />}
+        </figure>
 
         <h1 lang={textLang} className="mt-6 text-left text-[30px] font-bold leading-tight tracking-[0.01em] md:mt-8 md:text-[40px]">
           {article.title}
@@ -99,16 +106,25 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
                   )
                 case 'video':
                   return article.video ? (
-                    <ArticleVideo key="video" video={article.video} title={article.title} poster={article.imageUrl} />
+                    <ArticleVideo key="video" video={article.video} title={article.title} poster={article.coverUrl} />
                   ) : null
                 case 'image':
-                  return <ArticleImage key={`image-${segment.index}`} src={images[segment.index]} alt={article.title} />
+                  return (
+                    <ArticleImage
+                      key={`image-${segment.index}`}
+                      src={images[segment.index].url}
+                      alt={article.title}
+                      caption={images[segment.index].caption}
+                      author={images[segment.index].author}
+                    />
+                  )
               }
             })}
           </div>
         ) : (
           <div lang={textLang} className={`mt-8 ${textClassName}`}>{article.text}</div>
         )}
+        {article.tags && <ArticleTags tags={article.tags} />}
       </div>
     </article>
   )
@@ -118,6 +134,16 @@ export default function Article() {
   const { slug } = useParams<{ slug: string }>()
   const { article, loading, error, retry } = usePublicArticle(slug)
   const t = useT()
+  const navigate = useNavigate()
+  const lang = useLang()
+  const currentSlug = article?.id
+
+  // An old link still opens the article; the address bar then shows its current link.
+  useEffect(() => {
+    if (currentSlug && slug && currentSlug !== slug) {
+      navigate(localizePath(`/news/${encodeURIComponent(currentSlug)}`, lang), { replace: true })
+    }
+  }, [currentSlug, slug, navigate, lang])
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })

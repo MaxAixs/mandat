@@ -81,7 +81,7 @@ function makeArticle(overrides: Partial<EditorArticle> = {}): EditorArticle {
     text: 'Повний текст новини',
     language: 'uk',
     status: 'published',
-    image_url: '',
+    cover_url: '',
     video: null,
     views: 10,
     published_at: '2026-10-25T11:35:00Z',

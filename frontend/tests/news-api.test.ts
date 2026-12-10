@@ -25,7 +25,7 @@ const payload: NewsFormValues = {
   language: 'ua',
   status: 'draft',
   main_event: true,
-  image_url: '',
+  cover_url: '',
 }
 
 const publicNewsItem: PublicNews = {
@@ -33,7 +33,7 @@ const publicNewsItem: PublicNews = {
   category: 'Міжнародні новини',
   title: 'Головна подія дня',
   description: 'Короткий опис головної події',
-  image_url: 'https://cdn.example.com/main-event.jpg',
+  cover_url: 'https://cdn.example.com/main-event.jpg',
   main_event: true,
   views: 120,
   published_at: '2026-10-25T11:35:00Z',
@@ -229,7 +229,7 @@ test('validation accepts only the three original-language codes', () => {
 })
 
 test('validation rejects an invalid cover URL', () => {
-  const errors = validateNewsPayload({ ...payload, image_url: 'not-a-url' })
+  const errors = validateNewsPayload({ ...payload, cover_url: 'not-a-url' })
 
-  assert.equal(errors.image_url, 'Введіть коректне посилання, яке починається з http:// або https://.')
+  assert.equal(errors.cover_url, 'Введіть коректне посилання, яке починається з http:// або https://.')
 })

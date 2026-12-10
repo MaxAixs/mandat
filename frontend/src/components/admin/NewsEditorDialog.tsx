@@ -1,8 +1,11 @@
 import { useCallback, useState, type FormEvent } from 'react'
-import { CalendarDays, Crown, Image, LoaderCircle } from 'lucide-react'
+import { CalendarDays, Crown, Image, Images, LoaderCircle } from 'lucide-react'
 
+import ImageArchiveDialog from '@/components/admin/ImageArchiveDialog'
 import NewsImagesField from '@/components/admin/NewsImagesField'
 import NewsScheduleField from '@/components/admin/NewsScheduleField'
+import NewsTagsField from '@/components/admin/NewsTagsField'
+import SeoChecklist from '@/components/admin/SeoChecklist'
 import NewsTranslationPanel from '@/components/admin/NewsTranslationPanel'
 import NewsVideoField from '@/components/admin/NewsVideoField'
 import { Button } from '@/components/ui/button'
@@ -28,22 +31,38 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import useImageUploads from '@/hooks/use-image-uploads'
+import useSeoUniqueness from '@/hooks/use-seo-uniqueness'
 import useVideoUpload from '@/hooks/use-video-upload'
 import { LANG_LABELS, LANGS, type Lang } from '@/i18n/langs'
-import { validateNewsPayload, type NewsValidationErrors } from '@/lib/news-validation'
+import {
+  MAX_AUTHOR_LENGTH,
+  MAX_CAPTION_LENGTH,
+  MAX_META_DESCRIPTION_LENGTH,
+  MAX_PUBLISHED_META_DESCRIPTION_LENGTH,
+  validateNewsPayload,
+  type NewsValidationErrors,
+} from '@/lib/news-validation'
+import { hasBlockingSeoProblem, seoChecks } from '@/lib/seo-checks'
+import { fileNameFromUrl, normalizeFileName, validateFileName } from '@/lib/file-name'
+import { defaultSlug, slugHasKeyword, validateSlug } from '@/lib/slug'
 import { cn } from '@/lib/utils'
-import type { AdminNews, Category, NewsFormValues } from '@/types'
+import type { AdminNews, ArchiveImage, Category, NewsFormValues } from '@/types'
 
 const emptyNews: NewsFormValues = {
+  slug: '',
   category: 'Міжнародні новини',
   title: '',
   description: '',
   text: '',
+  meta_description: '',
+  tags: [],
   language: 'ua',
   status: 'published',
   main_event: false,
   hero: false,
-  image_url: '',
+  cover_url: '',
+  cover_caption: '',
+  cover_author: '',
   source: '',
   source_url: '',
   video_key: '',
@@ -75,15 +94,20 @@ export default function NewsEditorDialog({
   const [values, setValues] = useState<NewsFormValues>(() =>
     article
       ? {
+          slug: article.slug,
           category: article.category,
           title: article.title,
           description: article.description,
           text: article.text,
+          meta_description: article.meta_description ?? '',
+          tags: article.tags ?? [],
           language: article.language,
           status: 'published',
           main_event: article.main_event,
           hero: article.hero ?? false,
-          image_url: article.image_url,
+          cover_url: article.cover_url,
+          cover_caption: article.cover_caption ?? '',
+          cover_author: article.cover_author ?? '',
           source: article.source ?? '',
           source_url: article.source_url ?? '',
           video_key: '',
@@ -93,9 +117,45 @@ export default function NewsEditorDialog({
       : emptyNews,
   )
 
+  // The cover's stored file name: shown for editing, sent only when it is new.
+  const storedCoverName = fileNameFromUrl(article?.cover_url ?? '')
+  const [coverFileName, setCoverFileName] = useState(storedCoverName)
+  const coverName = normalizeFileName(coverFileName)
+  const coverNameError = validateFileName(coverFileName)
+  const coverRenamed =
+    coverName !== '' && !(values.cover_url === (article?.cover_url ?? '') && coverName === storedCoverName)
+
   const publishAt = values.publish_at ?? null
+  const metaLength = values.meta_description?.trim().length ?? 0
+  const currentSlug = article?.slug ?? ''
+  const typedSlug = values.slug?.trim() ?? ''
+  const derivedSlug = defaultSlug(values.title)
+  // An unchanged link is kept as is, so old links with digits stay valid.
+  const slugChanged = typedSlug !== '' && typedSlug !== currentSlug
+  // The link the article gets on save: the typed one, else the title's for a new article.
+  const shownSlug = typedSlug || (article ? currentSlug : derivedSlug)
+  const checkedSlug = slugChanged || (!article && !typedSlug) ? shownSlug : ''
+  const uniqueness = useSeoUniqueness(
+    values.title,
+    values.meta_description ?? '',
+    currentSlug,
+    checkedSlug && validateSlug(checkedSlug) === null ? checkedSlug : '',
+  )
+  const slugTaken = uniqueness.slugTaken === true
+  const keywordMissing = !slugHasKeyword(shownSlug, `${values.title} ${values.description} ${values.text}`)
+  const checks = seoChecks({
+    title: values.title,
+    metaDescription: values.meta_description ?? '',
+    titleTaken: uniqueness.titleTaken,
+    metaDescriptionTaken: uniqueness.metaDescriptionTaken,
+    failed: uniqueness.failed,
+  })
+  // The editor always publishes or schedules, so a failed SEO check blocks every save.
+  const seoBlocked = hasBlockingSeoProblem(checks)
   const scheduled = publishAt !== null
   const [errors, setErrors] = useState<NewsValidationErrors>({})
+  // Where a photo picked from the image archive goes; null keeps the archive closed.
+  const [archiveTarget, setArchiveTarget] = useState<'cover' | 'images' | null>(null)
   // The saved article as the translation tabs last saw it; null tab is the original-language form.
   const [savedArticle, setSavedArticle] = useState(article)
   const [translationTab, setTranslationTab] = useState<Lang | null>(null)
@@ -132,6 +192,28 @@ export default function NewsEditorDialog({
     })
   }
 
+  // changeCover sets another cover; the old cover's file name is not carried over to it.
+  const changeCover = (url: string) => {
+    update('cover_url', url)
+    if (storedCoverName && normalizeFileName(coverFileName) === storedCoverName) setCoverFileName('')
+  }
+
+  // pickFromArchive puts a stored photo where the editor asked for it. A cover keeps the
+  // caption and author already typed and fills only the empty ones.
+  const pickFromArchive = (image: ArchiveImage) => {
+    if (archiveTarget === 'cover') {
+      changeCover(image.url)
+      setValues((current) => ({
+        ...current,
+        cover_caption: current.cover_caption?.trim() ? current.cover_caption : image.caption,
+        cover_author: current.cover_author?.trim() ? current.cover_author : image.author,
+      }))
+    } else {
+      imageUploads.addLink(image.url, { caption: image.caption, author: image.author })
+    }
+    setArchiveTarget(null)
+  }
+
   const removeVideo = () => {
     videoUpload.cancel()
     setVideo('', '')
@@ -139,15 +221,24 @@ export default function NewsEditorDialog({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (uploading) return
-    const payload: NewsFormValues = { ...values, status: scheduled ? 'draft' : 'published' }
+    if (uploading || seoBlocked || slugTaken) return
+    const payload: NewsFormValues = { ...values, slug: typedSlug, status: scheduled ? 'draft' : 'published' }
     const nextErrors = validateNewsPayload(payload)
+    if (slugChanged) {
+      const slugError = validateSlug(typedSlug)
+      if (slugError) nextErrors.slug = slugError
+    } else if (!article && !typedSlug && !derivedSlug) {
+      nextErrors.slug = 'Із заголовка не вийшло посилання: вкажіть його'
+    }
+    if (coverNameError) nextErrors.cover_file_name = coverNameError
+    const photoNameError = imageUploads.items.map((item) => validateFileName(item.fileName)).find(Boolean)
+    if (photoNameError) nextErrors.images = photoNameError
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
       return
     }
 
-    onSave({ ...payload, images: imageUploads.values })
+    onSave({ ...payload, ...(coverRenamed && { cover_file_name: coverName }), images: imageUploads.values })
   }
 
   return (
@@ -226,6 +317,78 @@ export default function NewsEditorDialog({
                 {errors.title && <p className="text-xs text-mandat-red-bright">{errors.title}</p>}
               </div>
 
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="news-slug" className="text-xs tracking-wide text-mandat-muted">
+                  ПОСИЛАННЯ (SLUG)
+                </Label>
+                <div className="flex">
+                  <span className="flex items-center border border-r-0 border-mandat-line px-3 text-sm text-mandat-muted">
+                    /news/
+                  </span>
+                  <Input
+                    id="news-slug"
+                    value={values.slug ?? ''}
+                    onChange={(event) => update('slug', event.target.value)}
+                    placeholder={(article ? currentSlug : derivedSlug) || 'novyi-biudzhet-ukrainy'}
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    aria-invalid={Boolean(errors.slug) || slugTaken}
+                    className={inputClassName}
+                  />
+                </div>
+                <p className="text-xs text-mandat-muted">
+                  Латинські слова через дефіс, без цифр і символів. Порожнє поле —{' '}
+                  {article ? 'поточне посилання' : 'посилання із заголовка'}.
+                  {article && slugChanged && ' Старе посилання вестиме на нове.'}
+                </p>
+                {errors.slug && <p className="text-xs text-mandat-red-bright">{errors.slug}</p>}
+                {!errors.slug && slugTaken && (
+                  <p className="text-xs text-mandat-red-bright">Таке посилання вже є в іншій новині</p>
+                )}
+                {keywordMissing && (
+                  <p className="text-xs text-mandat-text">
+                    У посиланні немає ключового слова з перших 100 слів новини (заголовок, опис, текст).
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2 md:col-span-2">
+                <div className="flex items-center justify-between gap-4">
+                  <Label htmlFor="news-meta-description" className="text-xs tracking-wide text-mandat-muted">
+                    SEO-ОПИС
+                  </Label>
+                  <span
+                    className={cn(
+                      'text-xs text-mandat-muted',
+                      metaLength > MAX_PUBLISHED_META_DESCRIPTION_LENGTH && 'text-mandat-red-bright',
+                    )}
+                  >
+                    {metaLength} / {MAX_PUBLISHED_META_DESCRIPTION_LENGTH}
+                  </span>
+                </div>
+                <Textarea
+                  id="news-meta-description"
+                  value={values.meta_description ?? ''}
+                  onChange={(event) => update('meta_description', event.target.value)}
+                  maxLength={MAX_META_DESCRIPTION_LENGTH}
+                  placeholder="Опис для пошукових систем (meta description)"
+                  aria-invalid={Boolean(errors.meta_description)}
+                  className={`${inputClassName} min-h-16 resize-none`}
+                />
+                <p className="text-xs text-mandat-muted">
+                  Обов'язковий для публікації: до {MAX_PUBLISHED_META_DESCRIPTION_LENGTH} символів, без повторів з іншими
+                  новинами.
+                </p>
+                {errors.meta_description && (
+                  <p className="text-xs text-mandat-red-bright">{errors.meta_description}</p>
+                )}
+              </div>
+
+              <div className="md:col-span-2">
+                <SeoChecklist checks={checks} blocking={seoBlocked} />
+              </div>
+
               <div className="space-y-2">
                 <Label htmlFor="news-category" className="text-xs tracking-wide text-mandat-muted">КАТЕГОРІЯ</Label>
                 <Select value={values.category} onValueChange={(value) => update('category', value as Category)}>
@@ -275,18 +438,92 @@ export default function NewsEditorDialog({
                 <Label htmlFor="news-image" className="text-xs tracking-wide text-mandat-muted">
                   ПОСИЛАННЯ НА ОБКЛАДИНКУ
                 </Label>
-                <div className="relative">
-                  <Image className="absolute left-3 top-3.5 size-4 text-mandat-muted" />
-                  <Input
-                    id="news-image"
-                    value={values.image_url}
-                    onChange={(event) => update('image_url', event.target.value)}
-                    placeholder="https://..."
-                    aria-invalid={Boolean(errors.image_url)}
-                    className={`${inputClassName} pl-10`}
-                  />
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="relative flex-1">
+                    <Image className="absolute left-3 top-3.5 size-4 text-mandat-muted" />
+                    <Input
+                      id="news-image"
+                      value={values.cover_url}
+                      onChange={(event) => changeCover(event.target.value)}
+                      placeholder="https://..."
+                      aria-invalid={Boolean(errors.cover_url)}
+                      className={`${inputClassName} pl-10`}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label="Вибрати обкладинку з архіву"
+                    onClick={() => setArchiveTarget('cover')}
+                    className="h-11 rounded-none border border-mandat-line text-mandat-text hover:bg-mandat-surface-2"
+                  >
+                    <Images className="size-4" />
+                    З архіву
+                  </Button>
                 </div>
-                {errors.image_url && <p className="text-xs text-mandat-red-bright">{errors.image_url}</p>}
+                {errors.cover_url && <p className="text-xs text-mandat-red-bright">{errors.cover_url}</p>}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="news-image-caption" className="text-xs tracking-wide text-mandat-muted">
+                  ПІДПИС ДО ОБКЛАДИНКИ
+                </Label>
+                <Input
+                  id="news-image-caption"
+                  value={values.cover_caption ?? ''}
+                  onChange={(event) => update('cover_caption', event.target.value)}
+                  maxLength={MAX_CAPTION_LENGTH}
+                  placeholder="Необов'язково"
+                  aria-invalid={Boolean(errors.cover_caption)}
+                  className={inputClassName}
+                />
+                {errors.cover_caption && <p className="text-xs text-mandat-red-bright">{errors.cover_caption}</p>}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="news-image-author" className="text-xs tracking-wide text-mandat-muted">
+                  АВТОР ФОТО
+                </Label>
+                <Input
+                  id="news-image-author"
+                  value={values.cover_author ?? ''}
+                  onChange={(event) => update('cover_author', event.target.value)}
+                  maxLength={MAX_AUTHOR_LENGTH}
+                  placeholder="Необов'язково"
+                  aria-invalid={Boolean(errors.cover_author)}
+                  className={inputClassName}
+                />
+                {errors.cover_author && <p className="text-xs text-mandat-red-bright">{errors.cover_author}</p>}
+              </div>
+
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="news-cover-file-name" className="text-xs tracking-wide text-mandat-muted">
+                  НАЗВА ФАЙЛУ ОБКЛАДИНКИ
+                </Label>
+                <Input
+                  id="news-cover-file-name"
+                  value={coverFileName}
+                  onChange={(event) => {
+                    setCoverFileName(event.target.value)
+                    setErrors((current) => {
+                      const next = { ...current }
+                      delete next.cover_file_name
+                      return next
+                    })
+                  }}
+                  placeholder="Автоматично"
+                  aria-invalid={Boolean(errors.cover_file_name ?? coverNameError)}
+                  className={inputClassName}
+                />
+                {errors.cover_file_name || coverNameError ? (
+                  <p className="text-xs text-mandat-red-bright">{errors.cover_file_name ?? coverNameError}</p>
+                ) : (
+                  <p className="break-all text-xs text-mandat-muted">
+                    {coverRenamed
+                      ? `Збережеться як covers/${coverName}.webp; якщо назва зайнята, додамо -2.`
+                      : 'Можна писати кирилицею й з пробілами. Порожньо: назва за посиланням новини.'}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2 md:col-span-2">
@@ -311,8 +548,21 @@ export default function NewsEditorDialog({
                   error={imageUploads.notice ?? errors.images}
                   onAddFiles={imageUploads.addFiles}
                   onAddLink={imageUploads.addLink}
+                  onPickFromArchive={() => setArchiveTarget('images')}
                   onMove={imageUploads.move}
                   onRemove={imageUploads.remove}
+                  onDescribe={imageUploads.describe}
+                />
+              </div>
+
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="news-tags" className="text-xs tracking-wide text-mandat-muted">
+                  ТЕГИ
+                </Label>
+                <NewsTagsField
+                  value={values.tags ?? []}
+                  error={errors.tags}
+                  onChange={(tags) => update('tags', tags)}
                 />
               </div>
 
@@ -423,7 +673,7 @@ export default function NewsEditorDialog({
               </Button>
               <Button
                 type="submit"
-                disabled={busy || uploading}
+                disabled={busy || uploading || seoBlocked}
                 className="rounded-none bg-mandat-red px-6 text-white hover:bg-mandat-red-bright"
               >
                 {busy && <LoaderCircle className="size-4 animate-spin" />}
@@ -432,6 +682,12 @@ export default function NewsEditorDialog({
             </DialogFooter>
           </form>
         )}
+        <ImageArchiveDialog
+          open={archiveTarget !== null}
+          title={archiveTarget === 'cover' ? 'Обкладинка з архіву' : 'Фото з архіву'}
+          onClose={() => setArchiveTarget(null)}
+          onPick={pickFromArchive}
+        />
       </DialogContent>
     </Dialog>
   )

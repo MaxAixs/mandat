@@ -300,10 +300,12 @@ function makeArticle(overrides: Partial<AdminNews> = {}): AdminNews {
     title: 'Тестова новина',
     description: 'Короткий опис',
     text: 'Повний текст новини',
+    // Publishing needs an SEO description.
+    meta_description: 'Тестова новина: головне',
     language: 'ua',
     status: 'published',
     main_event: false,
-    image_url: '',
+    cover_url: '',
     views: 10,
     published_at: '2026-10-25T11:35:00Z',
     created_at: '2026-10-24T09:00:00Z',
@@ -475,7 +477,7 @@ test('news validation accepts only the three original languages', () => {
     language: base.language,
     status: base.status,
     main_event: base.main_event,
-    image_url: base.image_url,
+    cover_url: base.cover_url,
   }
 
   for (const lang of ['ua', 'ru', 'en']) {

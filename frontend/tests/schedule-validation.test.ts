@@ -36,7 +36,7 @@ const base: Payload = {
   language: 'ua',
   status: 'draft',
   main_event: false,
-  image_url: '',
+  cover_url: '',
 }
 
 const future = '2099-06-15T09:00:00.000Z'

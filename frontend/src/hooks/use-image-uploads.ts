@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { getNewsErrorMessage, MAX_IMAGES, requestImageUpload, uploadFile } from '@/api/news'
+import { fileNameFromUrl, normalizeFileName } from '@/lib/file-name'
 import { validateImageFile, validateImageLink } from '@/lib/news-validation'
+import type { NewsImage } from '@/types'
 
 export interface ImageItem {
   id: string
@@ -13,19 +15,31 @@ export interface ImageItem {
   /** Uploaded share of the file, 0..1. */
   progress: number
   error: string | null
+  /** Optional photo caption and author, sent with the image. */
+  caption: string
+  author: string
+  /** Stored file name the editor types; '' means automatic. */
+  fileName: string
+  /** The name a saved photo is stored under now; '' for a new one. */
+  storedName: string
 }
 
 // useImageUploads keeps the editor's ordered image list: saved images, files uploading
-// straight to storage and pasted links. Unmounting aborts running uploads.
-export default function useImageUploads(initial: string[]) {
+// straight to storage and pasted links, each with its caption and author. Unmounting aborts
+// running uploads.
+export default function useImageUploads(initial: NewsImage[]) {
   const [items, setItems] = useState<ImageItem[]>(() =>
-    initial.map((url, index) => ({
+    initial.map((image, index) => ({
       id: `saved-${index}`,
-      value: url,
-      preview: url,
+      value: image.url,
+      preview: image.url,
       status: 'ready',
       progress: 1,
       error: null,
+      caption: image.caption ?? '',
+      author: image.author ?? '',
+      fileName: fileNameFromUrl(image.url),
+      storedName: fileNameFromUrl(image.url),
     })),
   )
   const [notice, setNotice] = useState<string | null>(null)
@@ -73,12 +87,24 @@ export default function useImageUploads(initial: string[]) {
       previews.current.set(id, preview)
       if (!invalid) void upload(id, file)
 
-      return { id, value: '', preview, status: invalid ? 'error' : 'uploading', progress: 0, error: invalid }
+      return {
+        id,
+        value: '',
+        preview,
+        status: invalid ? 'error' : 'uploading',
+        progress: 0,
+        error: invalid,
+        caption: '',
+        author: '',
+        fileName: '',
+        storedName: '',
+      }
     })
     setItems((current) => [...current, ...added])
   }
 
-  const addLink = (url: string): boolean => {
+  // addLink appends a photo by its link; a photo from the archive brings its caption and author.
+  const addLink = (url: string, credits: { caption?: string; author?: string } = {}): boolean => {
     const link = url.trim()
     const problem =
       validateImageLink(link) ??
@@ -88,7 +114,21 @@ export default function useImageUploads(initial: string[]) {
     if (problem) return false
 
     const id = `new-${++counter.current}`
-    setItems((current) => [...current, { id, value: link, preview: link, status: 'ready', progress: 1, error: null }])
+    setItems((current) => [
+      ...current,
+      {
+        id,
+        value: link,
+        preview: link,
+        status: 'ready',
+        progress: 1,
+        error: null,
+        caption: credits.caption ?? '',
+        author: credits.author ?? '',
+        fileName: '',
+        storedName: '',
+      },
+    ])
     return true
   }
 
@@ -115,13 +155,25 @@ export default function useImageUploads(initial: string[]) {
     setItems((current) => current.filter((item) => item.id !== id))
   }
 
+  const describe = (id: string, change: Partial<Pick<ImageItem, 'caption' | 'author' | 'fileName'>>) =>
+    patch(id, change)
+
   return {
     items,
     notice,
     uploading: items.some((item) => item.status === 'uploading'),
     /** The ordered list the form sends; failed uploads are left out. */
-    values: items.filter((item) => item.status === 'ready').map((item) => item.value),
+    values: items
+      .filter((item) => item.status === 'ready')
+      .map((item): NewsImage => {
+        const image: NewsImage = { url: item.value, caption: item.caption.trim(), author: item.author.trim() }
+        // A name is sent only when it is new: the same name keeps the stored file where it is.
+        const fileName = normalizeFileName(item.fileName)
+        if (fileName && fileName !== item.storedName) image.file_name = fileName
+        return image
+      }),
     addFiles,
+    describe,
     addLink,
     move,
     remove,

@@ -65,7 +65,7 @@ function toArticle(news: PublicNews, lang: Lang): Article {
     publishedAt: formatDate(news.published_at, publishedAtFormatters[lang]),
     mainEvent: news.main_event,
     hero: Boolean(news.hero),
-    imageUrl: news.image_url || undefined,
+    coverUrl: news.cover_url || undefined,
   }
   if (isLang(news.lang)) article.lang = news.lang
 
@@ -103,6 +103,10 @@ export async function getPublicNewsArticle(slug: string, lang: Lang = 'ua'): Pro
   const news = await getPublicNews(slug, lang)
 
   const article: ArticleDetail = { ...toArticle(news, lang), text: news.text }
+  if (news.meta_description) article.metaDescription = news.meta_description
+  if (news.tags?.length) article.tags = news.tags
+  if (news.cover_caption) article.coverCaption = news.cover_caption
+  if (news.cover_author) article.coverAuthor = news.cover_author
   if (news.source) article.source = news.source
   if (news.source_url) article.sourceUrl = news.source_url
   if (news.video) article.video = news.video

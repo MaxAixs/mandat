@@ -10,6 +10,7 @@ import {
   Landmark,
   LayoutDashboard,
   LoaderCircle,
+  Images,
   LogOut,
   MapPin,
   ContactRound,
@@ -35,6 +36,7 @@ import {
 } from '@/api/news'
 import AdFormatsPanel from '@/components/admin/AdFormatsPanel'
 import ContactsPanel from '@/components/admin/ContactsPanel'
+import ImageArchivePanel, { IMAGE_ARCHIVE_ADMIN_SECTION } from '@/components/admin/ImageArchivePanel'
 import NewsEditorDialog from '@/components/admin/NewsEditorDialog'
 import TranslationBadges from '@/components/admin/TranslationBadges'
 import { CATEGORIES } from '@/constants'
@@ -72,10 +74,11 @@ import type { AdminNews, Category, NewsFormValues } from '@/types'
 
 const PAGE_SIZE = 20
 
-type AdminSection = 'news' | 'ads' | 'contacts'
+type AdminSection = 'news' | 'images' | 'ads' | 'contacts'
 
 const ADMIN_SECTIONS: { id: AdminSection; label: string; icon: LucideIcon }[] = [
   { id: 'news', label: 'Керування новинами', icon: Newspaper },
+  { id: 'images', label: IMAGE_ARCHIVE_ADMIN_SECTION, icon: Images },
   { id: 'ads', label: 'Формати реклами', icon: Megaphone },
   { id: 'contacts', label: CONTACTS_ADMIN_SECTION, icon: ContactRound },
 ]
@@ -335,7 +338,13 @@ export default function Admin() {
               <LayoutDashboard className="size-4" />
               <span>Адмінпанель</span>
               <span className="text-mandat-line">/</span>
-              <span className="text-mandat-text">{section === 'ads' ? ADVERTISING_ADMIN_SECTION : section === 'contacts' ? CONTACTS_ADMIN_SECTION : 'Новини'}</span>
+              <span className="text-mandat-text">{section === 'ads'
+                  ? ADVERTISING_ADMIN_SECTION
+                  : section === 'contacts'
+                    ? CONTACTS_ADMIN_SECTION
+                    : section === 'images'
+                      ? IMAGE_ARCHIVE_ADMIN_SECTION
+                      : 'Новини'}</span>
             </div>
             <div className="flex items-center gap-3">
               <div className="hidden text-right sm:block">
@@ -364,12 +373,14 @@ export default function Admin() {
             <AdminSectionNav
               active={section}
               onSelect={setSection}
-              className="mb-6 grid grid-cols-3 border border-mandat-line bg-mandat-surface lg:hidden"
+              className="mb-6 grid grid-cols-2 border border-mandat-line bg-mandat-surface sm:grid-cols-4 lg:hidden"
             />
             {section === 'ads' ? (
               <AdFormatsPanel />
             ) : section === 'contacts' ? (
               <ContactsPanel />
+            ) : section === 'images' ? (
+              <ImageArchivePanel />
             ) : (
               <>
               <div className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">

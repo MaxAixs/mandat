@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-document-meta-tests"
+  },
+  "include": ["../document-meta.test.tsx", "../../src/hooks/use-document-meta.ts"]
+}

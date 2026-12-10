@@ -62,6 +62,8 @@ export const en: Dictionary = {
     loading: 'Loading the article…',
     notFound: 'Article not found.',
     openPhoto: 'Open photo',
+    photoBy: 'Photo:',
+    tags: 'Tags',
     close: 'Close',
     video: (title) => `Video: ${title}`,
   },

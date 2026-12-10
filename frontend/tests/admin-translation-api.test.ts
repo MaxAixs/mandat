@@ -67,7 +67,7 @@ function article(overrides: Record<string, unknown> = {}) {
     language: 'uk',
     status: 'published',
     main_event: false,
-    image_url: '',
+    cover_url: '',
     views: 1,
     published_at: null,
     created_at: '2026-10-24T09:00:00Z',
@@ -100,7 +100,15 @@ test('getAdminNews loads the encoded detail endpoint and returns its article', a
 })
 
 test('saveNewsTranslation PUTs the translation body to the language endpoint', async () => {
-  const values = { title: 'Новий заголовок', description: 'Новий опис', text: 'Новий текст' }
+  const values = {
+    title: 'Новий заголовок',
+    description: 'Новий опис',
+    text: 'Новий текст',
+    meta_description: 'Новий SEO опис',
+    tags: ['Космос', 'NASA'],
+    cover_caption: 'Нова обкладинка',
+    image_captions: ['Перше фото', 'Друге фото'],
+  }
 
   for (const lang of ['ru', 'en'] as const) {
     requested = []
@@ -150,6 +158,10 @@ test('admin translation helpers surface the server error message', async () => {
           title: 'Заголовок',
           description: 'Опис',
           text: 'Текст',
+          meta_description: 'SEO опис',
+          tags: ['Космос'],
+          cover_caption: 'Обкладинка',
+          image_captions: ['Фото'],
         }),
     },
     { name: 'retranslateNews', call: () => requireApi().retranslateNews('missing', 'en') },

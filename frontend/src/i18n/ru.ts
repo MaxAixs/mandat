@@ -62,6 +62,8 @@ export const ru: Dictionary = {
     loading: 'Загрузка новости…',
     notFound: 'Новость не найдена.',
     openPhoto: 'Открыть фото',
+    photoBy: 'Фото:',
+    tags: 'Теги',
     close: 'Закрыть',
     video: (title) => `Видео: ${title}`,
   },

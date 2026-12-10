@@ -37,7 +37,7 @@ const payload: NewsFormValues = {
   language: 'ua',
   status: 'draft',
   main_event: false,
-  image_url: '',
+  cover_url: '',
 }
 
 const MAX_VIDEO_BYTES = 500 * 1024 * 1024
@@ -139,6 +139,8 @@ test('validateNewsPayload allows two [video] lines in the text', async () => {
   const errors = validateNewsPayload({
     ...payload,
     status: 'published',
+    // Publishing needs an SEO description.
+    meta_description: 'Опис для пошуку',
     text: 'A\n[video]\nB\n[video]\nC',
   })
 

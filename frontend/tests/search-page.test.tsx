@@ -82,7 +82,7 @@ test('Search page renders the site header and footer around a centred search inp
     'type="search"',
     'aria-label="Пошук новин"',
     'placeholder="Пошук новин…"',
-    'maxLength="20"',
+    'maxLength="40"', // tags are up to 40 characters, and a tag click searches for it
     'autofocus',
     'value=""',
   ]) {

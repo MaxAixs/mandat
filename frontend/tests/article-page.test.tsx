@@ -63,7 +63,7 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
     views: '12,4\u00A0тис.',
     publishedAt: '25.10.2026, 14:35',
     comments: '32 коментарі',
-    imageUrl: 'https://cdn.example.com/news-card.jpg',
+    coverUrl: 'https://cdn.example.com/news-card.jpg',
     ...overrides,
   }
 }
@@ -75,7 +75,7 @@ function makeArticleDetail(overrides: Partial<ArticleDetail> = {}): ArticleDetai
       category: 'Міжнародні новини',
       title: 'Повний заголовок статті',
       excerpt: 'Стислий опис статті',
-      imageUrl: 'https://cdn.example.com/article-cover.jpg',
+      coverUrl: 'https://cdn.example.com/article-cover.jpg',
     }),
     text:
       'Перший абзац із <strong>розміткою</strong>.\n\n' +
@@ -246,9 +246,9 @@ test('ArticleContent renders a complete article as escaped plain text', async ()
   )
 
   const cover = Array.from(html.matchAll(/<img\b([^>]*)>/g), (match) => match[1]).find(
-    (attributes) => decodeHtml(attribute(attributes, 'src') ?? '') === article.imageUrl,
+    (attributes) => decodeHtml(attribute(attributes, 'src') ?? '') === article.coverUrl,
   )
-  assert.ok(cover, `expected the cover image ${article.imageUrl} in:\n${html}`)
+  assert.ok(cover, `expected the cover image ${article.coverUrl} in:\n${html}`)
 
   const alt = decodeHtml(attribute(cover, 'alt') ?? '')
   assert.ok(alt.length > 0, 'the cover image must have a non-empty alt')
@@ -279,7 +279,7 @@ test('ArticleContent renders a complete article as escaped plain text', async ()
 
 test('ArticleContent renders the pattern cover fallback when the image is missing', async () => {
   const { ArticleContent } = await loadArticlePage()
-  const article = makeArticleDetail({ imageUrl: undefined })
+  const article = makeArticleDetail({ coverUrl: undefined })
 
   const html = renderToStaticMarkup(
     <MemoryRouter>
@@ -304,6 +304,6 @@ test('ArticleContent renders the pattern cover fallback when the image is missin
   )
   assert.ok(
     !/<img\b/i.test(coverMarkup),
-    `expected no cover image when imageUrl is absent, got:\n${coverMarkup}`,
+    `expected no cover image when coverUrl is absent, got:\n${coverMarkup}`,
   )
 })

@@ -5,6 +5,13 @@ import type { NewsFormValues } from '@/types'
 
 export type NewsValidationErrors = Partial<Record<keyof NewsFormValues, string>>
 
+// Limits of the SEO description and photo credits; they mirror the backend. A draft may keep
+// up to MAX_META_DESCRIPTION_LENGTH, publishing needs at most MAX_PUBLISHED_META_DESCRIPTION_LENGTH.
+export const MAX_META_DESCRIPTION_LENGTH = 300
+export const MAX_PUBLISHED_META_DESCRIPTION_LENGTH = 160
+export const MAX_CAPTION_LENGTH = 300
+export const MAX_AUTHOR_LENGTH = 100
+
 export function validateNewsPayload(values: NewsFormValues): NewsValidationErrors {
   const errors: NewsValidationErrors = {}
 
@@ -25,8 +32,8 @@ export function validateNewsPayload(values: NewsFormValues): NewsValidationError
   if (!isLang(values.language)) {
     errors.language = 'Оберіть мову оригіналу.'
   }
-  if (values.image_url && !isHttpUrl(values.image_url)) {
-    errors.image_url = 'Введіть коректне посилання, яке починається з http:// або https://.'
+  if (values.cover_url && !isHttpUrl(values.cover_url)) {
+    errors.cover_url = 'Введіть коректне посилання, яке починається з http:// або https://.'
   }
   if (values.source_url && !isHttpUrl(values.source_url)) {
     errors.source_url = 'Введіть коректне посилання, яке починається з http:// або https://.'
@@ -36,6 +43,21 @@ export function validateNewsPayload(values: NewsFormValues): NewsValidationError
   }
   if (values.video_url && !isHttpUrl(values.video_url)) {
     errors.video_url = 'Введіть коректне посилання на YouTube або Vimeo.'
+  }
+  const metaLength = values.meta_description?.trim().length ?? 0
+  const publishing = values.status === 'published' || scheduled
+  if (metaLength > MAX_META_DESCRIPTION_LENGTH) {
+    errors.meta_description = `SEO-опис має бути не довшим за ${MAX_META_DESCRIPTION_LENGTH} символів.`
+  } else if (publishing && metaLength === 0) {
+    errors.meta_description = 'Заповніть SEO-опис перед публікацією.'
+  } else if (publishing && metaLength > MAX_PUBLISHED_META_DESCRIPTION_LENGTH) {
+    errors.meta_description = `SEO-опис має бути не довшим за ${MAX_PUBLISHED_META_DESCRIPTION_LENGTH} символів.`
+  }
+  if ((values.cover_caption?.trim().length ?? 0) > MAX_CAPTION_LENGTH) {
+    errors.cover_caption = `Підпис має бути не довшим за ${MAX_CAPTION_LENGTH} символів.`
+  }
+  if ((values.cover_author?.trim().length ?? 0) > MAX_AUTHOR_LENGTH) {
+    errors.cover_author = `Ім'я автора має бути не довшим за ${MAX_AUTHOR_LENGTH} символів.`
   }
 
   return errors

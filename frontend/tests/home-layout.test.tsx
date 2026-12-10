@@ -75,7 +75,7 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
     excerpt: 'Короткий опис новини для картки',
     views: '12,4\u00A0тис.',
     publishedAt: '25.10.2026, 14:35',
-    imageUrl: 'https://cdn.example.com/news-card.jpg',
+    coverUrl: 'https://cdn.example.com/news-card.jpg',
     ...overrides,
   }
 }
@@ -220,7 +220,7 @@ test('Hero renders the selected main event title, description, cover and news li
     id: 'main-event-slug',
     title: 'Обрана головна подія',
     excerpt: 'Короткий опис обраної головної події',
-    imageUrl: 'https://cdn.example.com/main-event-cover.jpg',
+    coverUrl: 'https://cdn.example.com/main-event-cover.jpg',
   })
   const html = renderToStaticMarkup(
     <MemoryRouter>
@@ -308,7 +308,7 @@ test('Hero keeps the bundled background when the selected article has no cover',
   const mainEvent = makeArticle({
     id: 'main-event-without-cover',
     title: 'Головна подія без обкладинки',
-    imageUrl: undefined,
+    coverUrl: undefined,
   })
   const html = renderToStaticMarkup(
     <MemoryRouter>

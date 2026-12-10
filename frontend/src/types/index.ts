@@ -22,7 +22,7 @@ export interface Article {
   /** The site-wide «Головна подія» shown in the home-page hero. */
   hero?: boolean
   /** Cover image served by the backend; a pattern is used when absent. */
-  imageUrl?: string
+  coverUrl?: string
   /** Language of title and excerpt: the page language, or the original as a fallback. */
   lang?: Lang
 }
@@ -37,12 +37,26 @@ export interface NewsVideo {
 }
 
 /** A complete news article with its plain-text body. */
+/** An inline article photo with its optional caption and author. */
+export interface ArticleImageItem {
+  url: string
+  caption?: string
+  author?: string
+}
+
 export interface ArticleDetail extends Article {
   text: string
+  /** SEO description for <meta name="description">; the excerpt is used when absent. */
+  metaDescription?: string
+  /** Keywords shown at the end of the article; each links to the search page. */
+  tags?: string[]
+  /** Cover photo caption and author. */
+  coverCaption?: string
+  coverAuthor?: string
   /** Rendered in the middle of the text. */
   video?: NewsVideo
   /** Extra images spread through the text, in display order. */
-  images?: string[]
+  images?: ArticleImageItem[]
   /** Source outlet name shown as «Джерело: …» at the end of the article. */
   source?: string
   /** Optional hyperlink attached to the source name. */
@@ -94,7 +108,19 @@ export interface AuthUser {
 export type NewsStatus = 'draft' | 'published'
 
 /** Editable news fields, mirroring the backend request DTO. */
+/** An article image as the admin API sends and receives it. */
+export interface NewsImage {
+  /** A saved image URL, a pending upload key or an image link. */
+  url: string
+  caption: string
+  author: string
+  /** Stored file name to give the photo; a new name on a saved photo moves its file. */
+  file_name?: string
+}
+
 export interface NewsFormValues {
+  /** Article link; empty derives it from the title (new article) or keeps the current one. */
+  slug?: string
   category: Category
   title: string
   description: string
@@ -104,17 +130,45 @@ export interface NewsFormValues {
   main_event: boolean
   /** «Головна подія»: the article for the home-page hero. */
   hero?: boolean
-  image_url: string
+  cover_url: string
   source?: string
   source_url?: string
   /** Key of a finished direct upload; wins over video_url. */
   video_key?: string
   /** YouTube/Vimeo link or the current video file URL; empty removes the video. */
   video_url?: string
-  /** Ordered image list: pending upload keys, current image URLs or image links. */
-  images?: string[]
+  /** SEO description; empty means the short description is used. */
+  meta_description?: string
+  tags?: string[]
+  /** Cover photo caption and author. */
+  cover_caption?: string
+  cover_author?: string
+  /** Stored file name of the cover; sent only when the editor gives a new one. */
+  cover_file_name?: string
+  /** Ordered image list: pending upload keys, current image URLs or image links, with credits. */
+  images?: NewsImage[]
   /** ISO time when a draft goes live by itself; null means it is not scheduled. */
   publish_at?: string | null
+}
+
+/** A photo kept in the storage: an article cover or one of its photos. */
+export interface ArchiveImage {
+  url: string
+  kind: 'cover' | 'image'
+  caption: string
+  author: string
+  /** The article that uses the photo. */
+  news_slug: string
+  news_title: string
+  news_created_at: string
+}
+
+/** One page of the admin image archive. */
+export interface ArchiveImagesPage {
+  items: ArchiveImage[]
+  page: number
+  limit: number
+  has_more: boolean
 }
 
 /** News article displayed in the administration panel. */
@@ -122,8 +176,8 @@ export interface AdminNews extends NewsFormValues {
   id: string
   /** Always sent by the backend; null when the article has no video. */
   video?: NewsVideo | null
-  /** Saved image URLs in display order. */
-  images?: string[]
+  /** Saved images in display order. */
+  images?: NewsImage[]
   slug: string
   views: number
   published_at: string | null
@@ -141,6 +195,11 @@ export interface NewsTranslation {
   title: string
   description: string
   text: string
+  meta_description: string
+  tags: string[]
+  cover_caption: string
+  /** One caption per article image, in order. */
+  image_captions: string[]
   status: TranslationStatus
   /** Hand-edited: automatic translation never overwrites it. */
   manual: boolean
@@ -154,6 +213,11 @@ export interface TranslationFormValues {
   title: string
   description: string
   text: string
+  meta_description: string
+  tags: string[]
+  cover_caption: string
+  /** One caption per article image, in order. */
+  image_captions: string[]
 }
 
 /** An ad format card of the advertising page, managed from the admin panel. */

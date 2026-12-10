@@ -66,7 +66,7 @@ function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
     category: 'Міжнародні новини',
     title: 'Тестова новина',
     description: 'Короткий опис',
-    image_url: '',
+    cover_url: '',
     main_event: false,
     views: 0,
     published_at: null,
@@ -101,7 +101,7 @@ test('listPublicNews uses the public endpoint with default pagination', async ()
     category: 'Міжнародні новини',
     title: 'Заголовок',
     description: 'Опис',
-    image_url: 'https://cdn.example.com/1.jpg',
+    cover_url: 'https://cdn.example.com/1.jpg',
     views: 12400,
     published_at: localIsoDate(25, 14, 35),
   })
@@ -166,7 +166,7 @@ test('getPublicNews uses the detail endpoint and encodes the slug', async () => 
       category: 'Міжнародні новини',
       title: 'Заголовок деталі',
       description: 'Опис деталі',
-      image_url: 'https://cdn.example.com/detail.jpg',
+      cover_url: 'https://cdn.example.com/detail.jpg',
       views: 321,
       published_at: localIsoDate(25, 14, 35),
       text: 'Перший абзац.\n\nДругий абзац.',
@@ -207,7 +207,7 @@ test('getPublicNewsArticle maps a complete article', async () => {
     category: 'Міжнародні новини',
     title: 'Повний матеріал',
     description: 'Стислий опис матеріалу',
-    image_url: 'https://cdn.example.com/complete.jpg',
+    cover_url: 'https://cdn.example.com/complete.jpg',
     views: 12400,
     published_at: localIsoDate(25, 14, 35),
     text,
@@ -230,7 +230,7 @@ test('getPublicNewsArticle maps a complete article', async () => {
     publishedAt: '25.10.2026, 14:35',
     mainEvent: false,
     hero: false,
-    imageUrl: 'https://cdn.example.com/complete.jpg',
+    coverUrl: 'https://cdn.example.com/complete.jpg',
     text,
   })
   assert.equal(article.text, text)
@@ -272,11 +272,11 @@ test('getPublicNewsArticle formats views compactly', async () => {
 test('getPublicNewsArticle handles missing images and dates', async () => {
   const getArticle = requireFunction(getPublicNewsArticle, 'getPublicNewsArticle')
 
-  mockResponse(makeDetail({ image_url: '', published_at: null, views: 0, text: '' }))
+  mockResponse(makeDetail({ cover_url: '', published_at: null, views: 0, text: '' }))
   let article = await getArticle('no-image')
 
-  assert.equal('imageUrl' in article, true)
-  assert.equal(article.imageUrl, undefined)
+  assert.equal('coverUrl' in article, true)
+  assert.equal(article.coverUrl, undefined)
   assert.equal(article.publishedAt, '')
   assert.equal(article.text, '')
 

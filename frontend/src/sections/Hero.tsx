@@ -13,7 +13,7 @@ interface HeroProps {
 }
 
 export default function Hero({ mainEvent }: HeroProps) {
-  const backgroundImage = mainEvent?.imageUrl || heroBg
+  const backgroundImage = mainEvent?.coverUrl || heroBg
   const t = useT()
   const localize = useLocalizedPath()
   // A main event not yet translated into the page language keeps its own lang attribute.

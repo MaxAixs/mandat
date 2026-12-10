@@ -77,7 +77,7 @@ function makeItem(overrides: Partial<PublicNews> = {}): PublicNews {
     category: 'Політика',
     title: 'Заголовок',
     description: 'Опис',
-    image_url: '',
+    cover_url: '',
     main_event: false,
     views: 12400,
     published_at: PUBLISHED_AT,

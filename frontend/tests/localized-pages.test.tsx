@@ -148,7 +148,7 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
     excerpt: 'Короткий опис',
     views: '10',
     publishedAt: '12:00',
-    imageUrl: '',
+    coverUrl: '',
     ...overrides,
   }
 }

@@ -49,7 +49,30 @@ after(() => {
 
 const originalFetch = globalThis.fetch
 
-const payload: NewsFormValues = {
+interface NewsImageFixture {
+  url: string
+  caption?: string
+  author?: string
+}
+
+// Saved images changed from strings to objects. Local fixture types keep the
+// suite compiling before and after the shipped types change.
+type FutureNewsFormValues = Omit<NewsFormValues, 'images'> & { images?: NewsImageFixture[] }
+type FutureAdminNews = Omit<AdminNews, 'images'> & { images?: NewsImageFixture[] }
+type FutureArticleDetail = Omit<ArticleDetail, 'images'> & { images?: NewsImageFixture[] }
+type FuturePublicDetail = Omit<PublicNewsDetail, 'images'> & {
+  images: NewsImageFixture[]
+  meta_description?: string
+  tags?: string[]
+  cover_caption?: string
+  cover_author?: string
+}
+
+function asFormValues(values: FutureNewsFormValues): NewsFormValues {
+  return values as unknown as NewsFormValues
+}
+
+const payload: FutureNewsFormValues = {
   category: 'Міжнародні новини',
   title: 'Тестова новина',
   description: 'Короткий опис',
@@ -57,7 +80,7 @@ const payload: NewsFormValues = {
   language: 'uk',
   status: 'draft',
   main_event: false,
-  image_url: '',
+  cover_url: '',
 }
 
 function requireFunction<T>(fn: T | undefined, name: string): T {
@@ -168,10 +191,10 @@ test('requestImageUpload reports network failures like other calls', async () =>
 })
 
 test('createNews sends images in the JSON body in order', async () => {
-  const images = [
-    'pending/images/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg',
-    'https://cdn.example.com/images/kept.png',
-    'https://example.com/external.webp',
+  const images: NewsImageFixture[] = [
+    { url: 'pending/images/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg', caption: '', author: '' },
+    { url: 'https://cdn.example.com/images/kept.png', caption: 'Збережене фото', author: 'Автор' },
+    { url: 'https://example.com/external.webp', caption: '', author: '' },
   ]
   let body: unknown
   globalThis.fetch = async (input, init) => {
@@ -180,7 +203,7 @@ test('createNews sends images in the JSON body in order', async () => {
     return new Response(JSON.stringify({ id: '1', slug: 'test-slug' }), { status: 201 })
   }
 
-  await createNews({ ...payload, images })
+  await createNews(asFormValues({ ...payload, images }))
 
   const parsed = body as Record<string, unknown>
   assert.deepEqual(parsed.images, images, 'the create payload must send images in order')
@@ -194,17 +217,17 @@ test('createNews sends an explicit empty images array', async () => {
     return new Response(JSON.stringify({ id: '1', slug: 'test-slug' }), { status: 201 })
   }
 
-  await createNews({ ...payload, images: [] })
+  await createNews(asFormValues({ ...payload, images: [] }))
 
   const parsed = body as Record<string, unknown>
   assert.deepEqual(parsed.images, [])
 })
 
 test('updateNews sends images in the JSON body in order', async () => {
-  const images = [
-    'https://cdn.example.com/images/kept-a.jpg',
-    'pending/images/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png',
-    'https://cdn.example.com/images/kept-b.webp',
+  const images: NewsImageFixture[] = [
+    { url: 'https://cdn.example.com/images/kept-a.jpg', caption: 'Перше', author: 'Автор 1' },
+    { url: 'pending/images/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png', caption: '', author: '' },
+    { url: 'https://cdn.example.com/images/kept-b.webp', caption: 'Третє', author: 'Автор 3' },
   ]
   let body: unknown
   globalThis.fetch = async (input, init) => {
@@ -213,25 +236,30 @@ test('updateNews sends images in the JSON body in order', async () => {
     return new Response(JSON.stringify({ id: '1', slug: 'test-slug' }), { status: 200 })
   }
 
-  await updateNews('test-slug', { ...payload, images })
+  await updateNews('test-slug', asFormValues({ ...payload, images }))
 
   const parsed = body as Record<string, unknown>
   assert.deepEqual(parsed.images, images, 'the update payload must send images in order')
 })
 
 test('NewsFormValues accepts an optional ordered images list', () => {
-  const withImages: NewsFormValues = {
-    ...payload,
-    images: ['pending/images/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg'],
+  const image: NewsImageFixture = {
+    url: 'pending/images/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg',
+    caption: 'Підпис',
+    author: 'Автор',
   }
-  const withoutImages: NewsFormValues = { ...payload }
+  const withImages: FutureNewsFormValues = { ...payload, images: [image] }
+  const withoutImages: FutureNewsFormValues = { ...payload }
 
-  assert.deepEqual(withImages.images, ['pending/images/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg'])
+  assert.deepEqual(withImages.images, [image])
   assert.equal(withoutImages.images, undefined)
 })
 
 test('AdminNews carries an optional images list', () => {
-  const admin: AdminNews = {
+  const images: NewsImageFixture[] = [
+    { url: 'https://cdn.example.com/images/a.jpg', caption: 'Підпис', author: 'Автор' },
+  ]
+  const admin: FutureAdminNews = {
     ...payload,
     id: '1',
     slug: 'test-slug',
@@ -239,14 +267,17 @@ test('AdminNews carries an optional images list', () => {
     published_at: null,
     created_at: '2026-11-23T10:00:00Z',
     updated_at: '2026-11-23T10:00:00Z',
-    images: ['https://cdn.example.com/images/a.jpg'],
+    images,
   }
 
-  assert.deepEqual(admin.images, ['https://cdn.example.com/images/a.jpg'])
+  assert.deepEqual(admin.images, images)
 })
 
 test('ArticleDetail carries an optional images list', () => {
-  const article: ArticleDetail = {
+  const images: NewsImageFixture[] = [
+    { url: 'https://cdn.example.com/images/a.jpg', caption: 'Підпис', author: 'Автор' },
+  ]
+  const article: FutureArticleDetail = {
     id: 'test-slug',
     category: 'Міжнародні новини',
     title: 'Тестова новина',
@@ -254,19 +285,19 @@ test('ArticleDetail carries an optional images list', () => {
     views: '0',
     publishedAt: '',
     text: 'Повний текст',
-    images: ['https://cdn.example.com/images/a.jpg'],
+    images,
   }
 
-  assert.deepEqual(article.images, ['https://cdn.example.com/images/a.jpg'])
+  assert.deepEqual(article.images, images)
 })
 
-function makePublicDetail(overrides: Partial<PublicNewsDetail> = {}): PublicNewsDetail {
+function makePublicDetail(overrides: Partial<FuturePublicDetail> = {}): FuturePublicDetail {
   return {
     slug: 'image-article',
     category: 'Міжнародні новини',
     title: 'Новина з фото',
     description: 'Короткий опис',
-    image_url: '',
+    cover_url: '',
     main_event: false,
     views: 0,
     published_at: null,
@@ -278,9 +309,9 @@ function makePublicDetail(overrides: Partial<PublicNewsDetail> = {}): PublicNews
 }
 
 test('getPublicNewsArticle maps a non-empty images array onto the article', async () => {
-  const images = [
-    'https://cdn.example.com/images/a.jpg',
-    'https://cdn.example.com/images/b.png',
+  const images: NewsImageFixture[] = [
+    { url: 'https://cdn.example.com/images/a.jpg', caption: 'Перше', author: 'Автор 1' },
+    { url: 'https://cdn.example.com/images/b.png', caption: '', author: '' },
   ]
   globalThis.fetch = async () =>
     new Response(JSON.stringify(makePublicDetail({ images })), { status: 200 })

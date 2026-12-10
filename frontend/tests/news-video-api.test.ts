@@ -58,7 +58,7 @@ const payload: NewsFormValues = {
   language: 'uk',
   status: 'draft',
   main_event: true,
-  image_url: '',
+  cover_url: '',
 }
 
 function requireFunction<T>(fn: T | undefined, name: string): T {
@@ -457,7 +457,7 @@ function makeDetailWithVideo(video: NewsVideo | null): PublicNewsDetail {
     category: 'Міжнародні новини',
     title: 'Новина з відео',
     description: 'Короткий опис',
-    image_url: '',
+    cover_url: '',
     main_event: false,
     views: 0,
     published_at: null,

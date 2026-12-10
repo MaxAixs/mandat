@@ -50,6 +50,10 @@ export interface Dictionary {
     loading: string
     notFound: string
     openPhoto: string
+    /** Label before the photo author: «Фото: …». */
+    photoBy: string
+    /** Accessible name of the tag list at the end of an article. */
+    tags: string
     close: string
     video: (title: string) => string
   }

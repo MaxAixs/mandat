@@ -62,7 +62,21 @@ interface ImageItem {
   status: ImageStatus
   progress: number
   error: string | null
+  caption?: string
+  author?: string
+  fileName?: string
+  storedName?: string
 }
+
+interface ImageFixture {
+  url: string
+  caption?: string
+  author?: string
+}
+
+// The saved image list changed from strings to objects. A local fixture type
+// keeps the suite compiling before and after AdminNews changes.
+type ImageArticle = Omit<AdminNews, 'images'> & { images?: ImageFixture[] }
 
 type ImageMoveDirection = 'up' | 'down'
 
@@ -76,7 +90,7 @@ interface NewsImagesFieldProps {
 }
 
 interface NewsEditorDialogProps {
-  article?: AdminNews
+  article?: ImageArticle
   busy?: boolean
   error?: string | null
   onClose: () => void
@@ -116,6 +130,8 @@ function imageItem(overrides: Partial<ImageItem> = {}): ImageItem {
     status: 'ready',
     progress: 1,
     error: null,
+    fileName: '',
+    storedName: '',
     ...overrides,
   }
 }
@@ -131,7 +147,7 @@ function fieldProps(overrides: Partial<NewsImagesFieldProps> = {}): NewsImagesFi
   }
 }
 
-function makeArticle(overrides: Partial<AdminNews> = {}): AdminNews {
+function makeArticle(overrides: Partial<ImageArticle> = {}): ImageArticle {
   return {
     id: 'news-1',
     slug: 'news-1',
@@ -142,7 +158,7 @@ function makeArticle(overrides: Partial<AdminNews> = {}): AdminNews {
     language: 'uk',
     status: 'published',
     main_event: false,
-    image_url: '',
+    cover_url: '',
     video: null,
     views: 10,
     published_at: '2026-10-25T11:35:00Z',
@@ -221,7 +237,7 @@ async function renderField(overrides: Partial<NewsImagesFieldProps> = {}): Promi
   return renderToStaticMarkup(<NewsImagesField {...fieldProps(overrides)} />)
 }
 
-async function renderEditor(article?: AdminNews): Promise<string> {
+async function renderEditor(article?: ImageArticle): Promise<string> {
   editorPromise ??= loadNewsEditorDialog()
   const NewsEditorDialog = await editorPromise
 
@@ -430,7 +446,9 @@ test('NewsEditorDialog renders a «ФОТО» section backed by the images field
 })
 
 test('NewsEditorDialog previews the saved images in order on edit', async () => {
-  const html = await renderEditor(makeArticle({ images: [IMAGE_A, IMAGE_B] }))
+  const html = await renderEditor(
+    makeArticle({ images: [{ url: IMAGE_A }, { url: IMAGE_B }] }),
+  )
   const thumbnails = images(html).filter(
     (attributes) => attribute(attributes, 'src') === IMAGE_A || attribute(attributes, 'src') === IMAGE_B,
   )

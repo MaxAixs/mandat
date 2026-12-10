@@ -1,8 +1,18 @@
 import type { Lang } from '@/i18n/langs'
-import type { AdminNews, Category, NewsFormValues, NewsStatus, NewsVideo, TranslationFormValues } from '@/types'
+import type {
+  AdminNews,
+  ArchiveImagesPage,
+  Category,
+  NewsFormValues,
+  NewsImage,
+  NewsStatus,
+  NewsVideo,
+  TranslationFormValues,
+} from '@/types'
 
 const NEWS_API_URL = '/api/admin/news'
 const PUBLIC_NEWS_API_URL = '/api/news'
+const ARCHIVE_API_URL = '/api/admin/images'
 
 // DEFAULT_SEARCH_LIMIT is the suggestion count used by the header search box.
 export const DEFAULT_SEARCH_LIMIT = 7
@@ -32,7 +42,7 @@ export interface PublicNews {
   category: Category
   title: string
   description: string
-  image_url: string
+  cover_url: string
   main_event: boolean
   hero?: boolean
   views: number
@@ -43,10 +53,15 @@ export interface PublicNews {
 
 export interface PublicNewsDetail extends PublicNews {
   text: string
+  /** SEO description; empty when the editor left it out. */
+  meta_description?: string
+  tags?: string[]
+  cover_caption?: string
+  cover_author?: string
   source?: string
   source_url?: string
   video: NewsVideo | null
-  images: string[]
+  images: NewsImage[]
 }
 
 /** A presigned direct upload: PUT the file to upload_url, then send key with the article. */
@@ -252,6 +267,41 @@ export function uploadFile(
 // getAdminNews loads one article with its translations for the editor.
 export function getAdminNews(slug: string): Promise<AdminNews> {
   return request<AdminNews>(NEWS_API_URL, `/${encodeURIComponent(slug)}`)
+}
+
+// listArchiveImages loads a page of the photos kept in the storage, newest article first;
+// q searches the article title, the caption and the photographer.
+export function listArchiveImages(
+  params: { page: number; limit?: number; q?: string },
+  signal?: AbortSignal,
+): Promise<ArchiveImagesPage> {
+  const query = new URLSearchParams({ page: String(params.page) })
+  if (params.limit) query.set('limit', String(params.limit))
+  if (params.q) query.set('q', params.q)
+
+  return request<ArchiveImagesPage>(ARCHIVE_API_URL, `?${query}`, { signal })
+}
+
+/** Which SEO texts and link another article already uses. */
+export interface SeoCheckResult {
+  title_taken: boolean
+  meta_description_taken: boolean
+  slug_taken: boolean
+}
+
+// checkNewsSeo asks whether another article already has this title, SEO description or link
+// new_slug (empty skips the link); slug is the edited article (empty for a new one), which is
+// not compared with itself.
+export function checkNewsSeo(
+  values: { title: string; meta_description: string; slug: string; new_slug: string },
+  signal?: AbortSignal,
+): Promise<SeoCheckResult> {
+  return request<SeoCheckResult>(NEWS_API_URL, '/seo-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(values),
+    signal,
+  })
 }
 
 // saveNewsTranslation stores a hand-edited translation and returns the updated article.

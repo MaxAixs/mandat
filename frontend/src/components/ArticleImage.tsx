@@ -1,15 +1,20 @@
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 
+import PhotoCaption from '@/components/PhotoCaption'
 import { useT } from '@/i18n/hooks'
 
 interface ArticleImageProps {
   src: string
+  /** Used when the photo has no caption. */
   alt: string
+  caption?: string
+  author?: string
 }
 
-// ArticleImage shows an article image inline; a click opens it full screen.
-export default function ArticleImage({ src, alt }: ArticleImageProps) {
+// ArticleImage shows an article photo inline with its caption and author; a click opens it
+// full screen.
+export default function ArticleImage({ src, alt, caption, author }: ArticleImageProps) {
   const [open, setOpen] = useState(false)
   const t = useT()
 
@@ -30,26 +35,32 @@ export default function ArticleImage({ src, alt }: ArticleImageProps) {
     }
   }, [open])
 
+  const description = caption || alt
+
   return (
-    <>
+    <figure>
       <button
         type="button"
         aria-label={t.article.openPhoto}
         onClick={() => setOpen(true)}
         className="block w-full cursor-zoom-in border border-mandat-line bg-mandat-surface-2"
       >
-        <img src={src} alt={alt} loading="lazy" className="max-h-[560px] w-full object-cover" />
+        <img src={src} alt={description} loading="lazy" className="max-h-[560px] w-full object-cover" />
       </button>
+      <PhotoCaption caption={caption} author={author} />
 
       {open && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={alt}
+          aria-label={description}
           onClick={(event) => event.target === event.currentTarget && setOpen(false)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 md:p-10"
         >
-          <img src={src} alt={alt} className="max-h-full max-w-full object-contain" />
+          <figure className="flex max-h-full max-w-full flex-col items-center">
+            <img src={src} alt={description} className="min-h-0 max-w-full flex-1 object-contain" />
+            <PhotoCaption caption={caption} author={author} className="text-center text-white/80" />
+          </figure>
           <button
             type="button"
             aria-label={t.article.close}
@@ -61,6 +72,6 @@ export default function ArticleImage({ src, alt }: ArticleImageProps) {
           </button>
         </div>
       )}
-    </>
+    </figure>
   )
 }
