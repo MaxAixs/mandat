@@ -25,7 +25,8 @@ The superpowers workflow is unchanged; only the model performing each role diffe
 
 - The primary session runs in Claude Code and dispatches the opencode agents from the repo root:
   `opencode run --agent test-author "<task brief>"` and `opencode run --agent reviewer "<scope>"`.
-- Tests are never written by the primary agent: dispatch `test-author` before implementing a task.
+- Tests are written by `test-author`: dispatch it before implementing a task. Fallback: when `test-author`
+  cannot run (e.g. `Free usage limit reached`), the primary agent writes the tests itself, still before the code.
 - `reviewer` writes its report to `.superpowers/reviews/*.txt` (git-ignored); the primary agent reads that file and fixes the findings.
 - Directory-specific routing rules live in the local `AGENTS.md` (see `backend/AGENTS.md`).
 
