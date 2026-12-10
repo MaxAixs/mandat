@@ -4,7 +4,9 @@ import { defineConfig } from "vite"
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: './',
+  // Absolute asset URLs: the Go server serves nested pages such as /news/<slug>,
+  // where relative ones would resolve to /news/assets/*.
+  base: '/',
   plugins: [react()],
   server: {
     port: 3000,
