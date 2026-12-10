@@ -37,9 +37,15 @@ const (
 
 // TranslationText is the translatable part of an article.
 type TranslationText struct {
-	Title       string
-	Description string
-	Text        string
+	Title           string
+	Description     string
+	Text            string
+	MetaDescription string
+	Tags            []string
+	// CoverCaption is the cover caption; ImageCaptions follow the article's images in order.
+	// Photo authors are names and are never translated.
+	CoverCaption  string
+	ImageCaptions []string
 }
 
 // Translation is an article's text in one non-original language.

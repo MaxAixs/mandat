@@ -13,6 +13,8 @@ const (
 	AdminAdFormats = AdminBase + "/ad-formats"
 	// AdminContacts is the root of the contacts administration endpoints.
 	AdminContacts = AdminBase + "/contacts"
+	// AdminImages lists the photos kept in the storage for the editor's image archive.
+	AdminImages = AdminBase + "/images"
 	// Auth is the root of the staff authentication endpoints.
 	Auth = API + "/auth"
 	// PublicNews is the root of the public news endpoints.

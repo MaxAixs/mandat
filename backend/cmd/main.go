@@ -14,7 +14,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/maxaixs/mandat/backend/internal/config"
-	"github.com/maxaixs/mandat/backend/internal/imgdownloader"
+	"github.com/maxaixs/mandat/backend/internal/image/imgconverter"
+	"github.com/maxaixs/mandat/backend/internal/image/imgdownloader"
 	"github.com/maxaixs/mandat/backend/internal/models"
 	newsrepo "github.com/maxaixs/mandat/backend/internal/repository/postgres"
 	redisrepo "github.com/maxaixs/mandat/backend/internal/repository/redis"
@@ -101,6 +102,7 @@ func run() error {
 		imgdownloader.NewDownloader(cfg.Download),
 		translationRepo,
 		translationService,
+		imgconverter.Converter{},
 	)
 	authRepo := newsrepo.NewAuthRepo(pool)
 	sessionStore := redisrepo.NewSessionStore(redisClient)

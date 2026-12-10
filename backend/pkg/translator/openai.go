@@ -28,24 +28,36 @@ var languageNames = map[models.Lang]string{
 	models.LangEN: "English",
 }
 
+// stringArraySchema is the JSON schema of a list of strings.
+var stringArraySchema = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+
 // resultSchema is the strict JSON schema of a translation result.
 var resultSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"title":       map[string]any{"type": "string"},
-		"description": map[string]any{"type": "string"},
-		"text":        map[string]any{"type": "string"},
+		"title":            map[string]any{"type": "string"},
+		"description":      map[string]any{"type": "string"},
+		"text":             map[string]any{"type": "string"},
+		"meta_description": map[string]any{"type": "string"},
+		"tags":             stringArraySchema,
+		"cover_caption":    map[string]any{"type": "string"},
+		"image_captions":   stringArraySchema,
 	},
-	"required":             []string{"title", "description", "text"},
+	"required": []string{
+		"title", "description", "text", "meta_description", "tags", "cover_caption", "image_captions",
+	},
 	"additionalProperties": false,
 }
 
 // instructionsTemplate tells the model how to translate a news article; %s are language names.
 const instructionsTemplate = `You are a professional news translator. Translate the news article ` +
-	`from %s into %s. The input is a JSON object with "title", "description" and "text"; ` +
-	`return the same three fields translated. Translate faithfully: keep the meaning, names, ` +
-	`numbers, dates, quotes and paragraph breaks; add, omit or comment on nothing. Use the ` +
-	`standard %s spelling of people, places and organisations. Keep an empty field empty.`
+	`from %s into %s. The input is a JSON object with "title", "description", "text", ` +
+	`"meta_description" (an SEO summary), "tags" (short keywords), "cover_caption" (the cover photo ` +
+	`caption) and "image_captions" (one caption per photo); return the same fields translated. ` +
+	`Translate faithfully: keep the meaning, names, numbers, dates, quotes and paragraph breaks; ` +
+	`add, omit or comment on nothing. Use the standard %s spelling of people, places and ` +
+	`organisations. Keep an empty field or list entry empty, and keep every list the same length ` +
+	`and order.`
 
 // Config selects the OpenAI model and bounds one translation request.
 type Config struct {
@@ -97,9 +109,13 @@ func New(cfg Config) (*OpenAI, error) {
 
 // translationJSON is the wire form of the translatable fields; nil marks a missing field.
 type translationJSON struct {
-	Title       *string `json:"title"`
-	Description *string `json:"description"`
-	Text        *string `json:"text"`
+	Title           *string   `json:"title"`
+	Description     *string   `json:"description"`
+	Text            *string   `json:"text"`
+	MetaDescription *string   `json:"meta_description"`
+	Tags            *[]string `json:"tags"`
+	CoverCaption    *string   `json:"cover_caption"`
+	ImageCaptions   *[]string `json:"image_captions"`
 }
 
 // Translate translates in from one site language into another.
@@ -111,7 +127,11 @@ func (t *OpenAI) Translate(
 	to models.Lang,
 	in models.TranslationText,
 ) (models.TranslationText, error) {
-	input, err := json.Marshal(translationJSON{Title: &in.Title, Description: &in.Description, Text: &in.Text})
+	tags, captions := nonNil(in.Tags), nonNil(in.ImageCaptions)
+	input, err := json.Marshal(translationJSON{
+		Title: &in.Title, Description: &in.Description, Text: &in.Text, MetaDescription: &in.MetaDescription,
+		Tags: &tags, CoverCaption: &in.CoverCaption, ImageCaptions: &captions,
+	})
 	if err != nil {
 		return models.TranslationText{}, fmt.Errorf("encode translation input: %w", err)
 	}
@@ -127,7 +147,7 @@ func (t *OpenAI) Translate(
 			Format: responses.ResponseFormatTextConfigUnionParam{
 				OfJSONSchema: &responses.ResponseFormatTextJSONSchemaConfigParam{
 					Name:        "news_translation",
-					Description: openai.String("The translated title, description and text of a news article"),
+					Description: openai.String("The translated texts, tags and photo captions of a news article"),
 					Schema:      resultSchema,
 					Strict:      openai.Bool(true),
 				},
@@ -166,23 +186,40 @@ func classifyError(err error) error {
 	return fmt.Errorf("openai answered %d", apiErr.StatusCode)
 }
 
-// decodeResult parses the model output and checks every field is present and that
-// a non-empty source field did not come back empty.
+// decodeResult parses the model output and checks every field is present, every list kept
+// its length and a non-empty source field or list entry did not come back empty.
 func decodeResult(output string, source models.TranslationText) (models.TranslationText, error) {
 	var result translationJSON
 	if err := json.Unmarshal([]byte(output), &result); err != nil {
 		return models.TranslationText{}, errors.New("output is not a JSON object")
 	}
-	if result.Title == nil || result.Description == nil || result.Text == nil {
+	if result.Title == nil || result.Description == nil || result.Text == nil || result.MetaDescription == nil ||
+		result.Tags == nil || result.CoverCaption == nil || result.ImageCaptions == nil {
 		return models.TranslationText{}, errors.New("output misses a field")
+	}
+	if len(*result.Tags) != len(source.Tags) || len(*result.ImageCaptions) != len(source.ImageCaptions) {
+		return models.TranslationText{}, errors.New("output changed a list length")
 	}
 
 	text := models.TranslationText{
-		Title:       strings.TrimSpace(*result.Title),
-		Description: strings.TrimSpace(*result.Description),
-		Text:        strings.TrimSpace(*result.Text),
+		Title:           strings.TrimSpace(*result.Title),
+		Description:     strings.TrimSpace(*result.Description),
+		Text:            strings.TrimSpace(*result.Text),
+		MetaDescription: strings.TrimSpace(*result.MetaDescription),
+		Tags:            trimAll(*result.Tags),
+		CoverCaption:    strings.TrimSpace(*result.CoverCaption),
+		ImageCaptions:   trimAll(*result.ImageCaptions),
 	}
-	if emptied(source.Title, text.Title) || emptied(source.Description, text.Description) || emptied(source.Text, text.Text) {
+	emptiedAny := emptied(source.Title, text.Title) || emptied(source.Description, text.Description) ||
+		emptied(source.Text, text.Text) || emptied(source.MetaDescription, text.MetaDescription) ||
+		emptied(source.CoverCaption, text.CoverCaption)
+	for i := range source.Tags {
+		emptiedAny = emptiedAny || emptied(source.Tags[i], text.Tags[i])
+	}
+	for i := range source.ImageCaptions {
+		emptiedAny = emptiedAny || emptied(source.ImageCaptions[i], text.ImageCaptions[i])
+	}
+	if emptiedAny {
 		return models.TranslationText{}, errors.New("output emptied a non-empty field")
 	}
 
@@ -192,4 +229,23 @@ func decodeResult(output string, source models.TranslationText) (models.Translat
 // emptied reports a translated field that came back empty for a non-empty source.
 func emptied(source string, translated string) bool {
 	return strings.TrimSpace(source) != "" && translated == ""
+}
+
+// trimAll trims every entry; the result is never nil.
+func trimAll(values []string) []string {
+	trimmed := make([]string, 0, len(values))
+	for _, value := range values {
+		trimmed = append(trimmed, strings.TrimSpace(value))
+	}
+
+	return trimmed
+}
+
+// nonNil turns a nil list into an empty one, so it is sent as [] rather than null.
+func nonNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+
+	return values
 }

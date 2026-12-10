@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/maxaixs/mandat/backend/internal/imgdownloader"
+	"github.com/maxaixs/mandat/backend/internal/image/imgdownloader"
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/storage/r2"
 	"github.com/maxaixs/mandat/backend/internal/transport/http"

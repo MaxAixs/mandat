@@ -36,7 +36,7 @@ func setupRouter(t *testing.T) (http.Handler, *testsupport.StubRepo) {
 	t.Helper()
 	repo := testsupport.NewStubRepo()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil)
+	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil, nil)
 
 	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
 		AllowedOrigins: []string{allowedOrigin},
@@ -114,13 +114,21 @@ func seedAdminArticles(t *testing.T, router http.Handler, n int) {
 	t.Helper()
 
 	for i := 0; i < n; i++ {
+		// Digits leave the derived slug, so each article names its own link.
 		body := fmt.Sprintf(
-			`{"category":"Економіка","title":"Стаття номер %d","text":"Повний текст"}`,
-			i+1,
+			`{"category":"Економіка","title":"Стаття номер %d","text":"Повний текст","slug":"stattia-%c"}`,
+			i+1, 'a'+i,
 		)
 		rec := doRequest(t, router, http.MethodPost, "/api/admin/news", body)
 		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	}
+}
+
+// archiveCall is one ListArchiveImages call of the recording stub.
+type archiveCall struct {
+	page  int
+	limit int
+	query string
 }
 
 // r2ArticleSlug is the slug the recording stub returns for every write.
@@ -135,6 +143,14 @@ type recordingNewsService struct {
 	updateCalls int
 	coverBodies [][]byte
 	createErr   error
+
+	archiveCalls  []archiveCall
+	archiveResult *service.ArchiveImagesResult
+	archiveErr    error
+
+	// seoChecks holds title, SEO description, edited slug and requested slug per CheckSEO call.
+	seoChecks [][4]string
+	seoResult models.SEODuplicates
 
 	videoCalls           int
 	videoLastContentType string
@@ -199,6 +215,34 @@ func (s *recordingNewsService) Delete(_ context.Context, slug string) error {
 	return nil
 }
 
+// ListArchiveImages records the page, limit and query and returns archiveResult.
+func (s *recordingNewsService) ListArchiveImages(
+	_ context.Context,
+	page int,
+	limit int,
+	query string,
+) (*service.ArchiveImagesResult, error) {
+	s.archiveCalls = append(s.archiveCalls, archiveCall{page: page, limit: limit, query: query})
+	if s.archiveErr != nil {
+		return nil, s.archiveErr
+	}
+
+	return s.archiveResult, nil
+}
+
+// CheckSEO records the slugs it is asked about and returns seoResult.
+func (s *recordingNewsService) CheckSEO(
+	_ context.Context,
+	title string,
+	metaDescription string,
+	slug string,
+	newSlug string,
+) (models.SEODuplicates, error) {
+	s.seoChecks = append(s.seoChecks, [4]string{title, metaDescription, slug, newSlug})
+
+	return s.seoResult, nil
+}
+
 // SaveTranslation is not exercised by these tests.
 func (s *recordingNewsService) SaveTranslation(
 	_ context.Context,
@@ -260,22 +304,38 @@ func (s *recordingNewsService) recordCover(input service.NewsInput) {
 func r2Article(input service.NewsInput) *models.News {
 	now := time.Now().UTC()
 
+	imageURLs := make([]string, 0, len(input.Images))
+	imageCaptions := make([]string, 0, len(input.Images))
+	imageAuthors := make([]string, 0, len(input.Images))
+	for _, image := range input.Images {
+		imageURLs = append(imageURLs, image.URL)
+		imageCaptions = append(imageCaptions, image.Caption)
+		imageAuthors = append(imageAuthors, image.Author)
+	}
+
 	return &models.News{
-		ID:          uuid.New(),
-		Slug:        r2ArticleSlug,
-		Category:    input.Category,
-		Title:       input.Title,
-		Description: input.Description,
-		Text:        input.Text,
-		Language:    input.Language,
-		Status:      models.StatusDraft,
-		MainEvent:   input.MainEvent,
-		ImageURL:    input.ImageURL,
-		Source:      input.Source,
-		SourceURL:   input.SourceURL,
-		PublishAt:   input.PublishAt,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:              uuid.New(),
+		Slug:            r2ArticleSlug,
+		Category:        input.Category,
+		Title:           input.Title,
+		Description:     input.Description,
+		MetaDescription: input.MetaDescription,
+		Tags:            input.Tags,
+		Text:            input.Text,
+		Language:        input.Language,
+		Status:          models.StatusDraft,
+		MainEvent:       input.MainEvent,
+		CoverURL:        input.CoverURL,
+		CoverCaption:    input.CoverCaption,
+		CoverAuthor:     input.CoverAuthor,
+		Source:          input.Source,
+		SourceURL:       input.SourceURL,
+		ImageURLs:       imageURLs,
+		ImageCaptions:   imageCaptions,
+		ImageAuthors:    imageAuthors,
+		PublishAt:       input.PublishAt,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 }
 
@@ -439,6 +499,16 @@ func (s *stubNewsVideoService) Update(
 	return news, nil
 }
 
+// ListArchiveImages is not exercised by these tests.
+func (s *stubNewsVideoService) ListArchiveImages(_ context.Context, _ int, _ int, _ string) (*service.ArchiveImagesResult, error) {
+	return &service.ArchiveImagesResult{}, nil
+}
+
+// CheckSEO is not exercised by these tests.
+func (s *stubNewsVideoService) CheckSEO(_ context.Context, _ string, _ string, _ string, _ string) (models.SEODuplicates, error) {
+	return models.SEODuplicates{}, nil
+}
+
 func (s *stubNewsVideoService) Delete(_ context.Context, _ string) error {
 	return nil
 }
@@ -556,6 +626,16 @@ func (s *stubNewsImageService) Update(
 	return news, nil
 }
 
+// ListArchiveImages is not exercised by these tests.
+func (s *stubNewsImageService) ListArchiveImages(_ context.Context, _ int, _ int, _ string) (*service.ArchiveImagesResult, error) {
+	return &service.ArchiveImagesResult{}, nil
+}
+
+// CheckSEO is not exercised by these tests.
+func (s *stubNewsImageService) CheckSEO(_ context.Context, _ string, _ string, _ string, _ string) (models.SEODuplicates, error) {
+	return models.SEODuplicates{}, nil
+}
+
 func (s *stubNewsImageService) Delete(_ context.Context, _ string) error {
 	return nil
 }
@@ -618,6 +698,250 @@ func setupNewsImageRouter(
 }
 
 const imagePendingKey = "pending/images/0123456789abcdef0123456789abcdef.jpg"
+
+const seoCreateBody = `{"category":"Економіка","title":"SEO стаття","text":"Повний текст",` +
+	`"meta_description":"Короткий SEO опис",` +
+	`"tags":["Технології","Космос"],` +
+	`"cover_caption":"Підпис обкладинки","cover_author":"Автор обкладинки",` +
+	`"images":[{"url":"https://example.com/first.jpg","caption":"Перше фото","author":"Перший автор"},` +
+	`{"url":"https://example.com/second.jpg"}]}`
+
+// --- A service double that records the language of every public call and the
+// arguments of the two translation write endpoints. ---
+
+type translationRecordingService struct {
+	article   *models.News
+	list      *service.ListResult
+	publicErr error
+
+	langs map[string]string
+
+	saveCalls        int
+	retranslateCalls int
+	lastSlug         string
+	lastLang         string
+	lastText         models.TranslationText
+	saveErr          error
+	retranslateErr   error
+}
+
+var (
+	_ handler.NewsService       = (*translationRecordingService)(nil)
+	_ handler.PublicNewsService = (*translationRecordingService)(nil)
+)
+
+func newTranslationRecordingService() *translationRecordingService {
+	now := time.Date(2026, time.December, 4, 10, 0, 0, 0, time.UTC)
+	article := &models.News{
+		ID:          uuid.New(),
+		Slug:        "article",
+		Category:    models.CategoryAnalytics,
+		Title:       "Перекладений заголовок",
+		Description: "Перекладений опис",
+		Text:        "Перекладений текст",
+		Language:    string(models.LangRU),
+		Status:      models.StatusPublished,
+		PublishedAt: &now,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+		Translations: map[models.Lang]*models.Translation{
+			models.LangRU: {
+				Lang:            models.LangRU,
+				TranslationText: models.TranslationText{Title: "Перекладений заголовок", Description: "Перекладений опис", Text: "Перекладений текст"},
+				Status:          models.TranslationDone,
+				Manual:          true,
+				Error:           "",
+				UpdatedAt:       now,
+			},
+		},
+	}
+	svc := &translationRecordingService{
+		article: article,
+		langs:   map[string]string{},
+	}
+	svc.list = &service.ListResult{Items: []*models.News{article}, Page: 1, Limit: 20}
+
+	return svc
+}
+
+func (s *translationRecordingService) record(name, lang string) {
+	if s.langs == nil {
+		s.langs = map[string]string{}
+	}
+	s.langs[name] = lang
+}
+
+func (s *translationRecordingService) GetPublishedBySlug(
+	_ context.Context,
+	_ string,
+	lang string,
+) (*models.News, error) {
+	s.record("detail", lang)
+	if s.publicErr != nil {
+		return nil, s.publicErr
+	}
+
+	return s.article, nil
+}
+
+func (s *translationRecordingService) ListPublished(
+	_ context.Context,
+	page int,
+	limit int,
+	_ string,
+	lang string,
+) (*service.ListResult, error) {
+	s.record("list", lang)
+	if s.publicErr != nil {
+		return nil, s.publicErr
+	}
+
+	return s.list, nil
+}
+
+func (s *translationRecordingService) ListHomeFeed(
+	_ context.Context,
+	page int,
+	limit int,
+	lang string,
+) (*service.ListResult, error) {
+	s.record("home", lang)
+	if s.publicErr != nil {
+		return nil, s.publicErr
+	}
+
+	return s.list, nil
+}
+
+func (s *translationRecordingService) GetHero(_ context.Context, lang string) (*models.News, error) {
+	s.record("hero", lang)
+	if s.publicErr != nil {
+		return nil, s.publicErr
+	}
+
+	return s.article, nil
+}
+
+func (s *translationRecordingService) SearchPublished(
+	_ context.Context,
+	_ string,
+	lang string,
+	_ int,
+) (*service.ListResult, error) {
+	s.record("search", lang)
+	if s.publicErr != nil {
+		return nil, s.publicErr
+	}
+
+	return s.list, nil
+}
+
+func (s *translationRecordingService) PresignVideoUpload(
+	_ context.Context,
+	_ service.UploadRequest,
+) (*service.PresignedUpload, error) {
+	return nil, nil
+}
+
+func (s *translationRecordingService) PresignImageUpload(
+	_ context.Context,
+	_ service.UploadRequest,
+) (*service.PresignedUpload, error) {
+	return nil, nil
+}
+
+func (s *translationRecordingService) Create(_ context.Context, _ service.NewsInput) (*models.News, error) {
+	return s.article, nil
+}
+
+func (s *translationRecordingService) GetBySlug(_ context.Context, _ string) (*models.News, error) {
+	return s.article, nil
+}
+
+func (s *translationRecordingService) List(
+	_ context.Context,
+	page int,
+	limit int,
+	_ string,
+	_ string,
+) (*service.ListResult, error) {
+	return s.list, nil
+}
+
+func (s *translationRecordingService) Update(
+	_ context.Context,
+	_ string,
+	_ service.NewsInput,
+) (*models.News, error) {
+	return s.article, nil
+}
+
+// ListArchiveImages is not exercised by these tests.
+func (s *translationRecordingService) ListArchiveImages(_ context.Context, _ int, _ int, _ string) (*service.ArchiveImagesResult, error) {
+	return &service.ArchiveImagesResult{}, nil
+}
+
+// CheckSEO is not exercised by these tests.
+func (s *translationRecordingService) CheckSEO(_ context.Context, _ string, _ string, _ string, _ string) (models.SEODuplicates, error) {
+	return models.SEODuplicates{}, nil
+}
+
+func (s *translationRecordingService) Delete(_ context.Context, _ string) error { return nil }
+
+func (s *translationRecordingService) SaveTranslation(
+	_ context.Context,
+	slug string,
+	lang string,
+	text models.TranslationText,
+) (*models.News, error) {
+	s.saveCalls++
+	s.lastSlug = slug
+	s.lastLang = lang
+	s.lastText = text
+	if s.saveErr != nil {
+		return nil, s.saveErr
+	}
+	if text.Title == "" {
+		return nil, errs.NewValidationError("title", "title is required")
+	}
+
+	return s.article, nil
+}
+
+func (s *translationRecordingService) Retranslate(
+	_ context.Context,
+	slug string,
+	lang string,
+) (*models.News, error) {
+	s.retranslateCalls++
+	s.lastSlug = slug
+	s.lastLang = lang
+	if s.retranslateErr != nil {
+		return nil, s.retranslateErr
+	}
+
+	return s.article, nil
+}
+
+func setupTranslationRouter(
+	t *testing.T,
+	svc *translationRecordingService,
+	middlewares ...gin.HandlerFunc,
+) http.Handler {
+	t.Helper()
+
+	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
+		AllowedOrigins: []string{allowedOrigin},
+	}, nil, handler.NewNewsHandler(svc, middlewares...), handler.NewPublicNewsHandler(svc))
+	require.NoError(t, err)
+
+	return httpSrv.Handler()
+}
+
+// newDiscardLogger keeps the real service quiet in the invalid-language test.
+func newDiscardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
 
 // --- Admin news CRUD: create/list/get/update/delete over JSON ---
 func TestCreate_Returns201WithArticle(t *testing.T) {
@@ -705,18 +1029,15 @@ func TestCreate_AcceptsNewCategories(t *testing.T) {
 	}
 }
 
-func TestCreate_ConflictReturns409(t *testing.T) {
+func TestCreate_TakenSlugIsAFieldError(t *testing.T) {
 	router, repo := setupRouter(t)
-	// The slug comes from the title; block every retry suffix to surface the conflict.
+	// The slug comes from the title; a taken one is not numbered but reported on the field.
 	repo.Conflicts["test"] = true
-	for attempt := 2; attempt <= 10; attempt++ {
-		repo.Conflicts[fmt.Sprintf("test-%d", attempt)] = true
-	}
 
 	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", `{"category":"Економіка","title":"Тест","text":"Текст"}`)
 
-	require.Equal(t, http.StatusConflict, rec.Code)
-	assert.Equal(t, "Resource conflict", decodeError(t, rec.Body.Bytes()).Error.Message)
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, decodeError(t, rec.Body.Bytes()).Error.Message, "another article already uses this link")
 }
 
 func TestCreate_OversizedBodyReturns413(t *testing.T) {
@@ -984,6 +1305,172 @@ func TestPublicSearch_HasMoreAlwaysFalse(t *testing.T) {
 	require.Len(t, payload.Items, 2)
 	assert.False(t, payload.HasMore, "search is a single suggestion page and never reports a next page")
 	assert.Contains(t, rec.Body.String(), `"has_more":false`)
+}
+
+// --- Slug: the editor sets the article link ---
+
+func TestAdminCreate_JSONSlugReachesService(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news",
+		`{"category":"Економіка","title":"JSON стаття","text":"Текст","slug":"json-stattia"}`)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Len(t, stub.creates, 1)
+	assert.Equal(t, "json-stattia", stub.creates[0].Slug)
+}
+
+func TestAdminUpdate_JSONSlugReachesService(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+
+	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/"+r2ArticleSlug,
+		`{"category":"Економіка","title":"JSON стаття","text":"Текст","slug":"novyi-slug"}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, stub.updates, 1)
+	assert.Equal(t, "novyi-slug", stub.updates[0].Slug)
+}
+
+func TestAdminCreate_MultipartSlugReachesService(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	body, contentType := buildMultipartBody(t,
+		[]multipartField{
+			{name: "category", value: "Економіка"},
+			{name: "title", value: "Мультипарт стаття"},
+			{name: "text", value: "Повний текст"},
+			{name: "slug", value: "multypart-stattia"},
+		},
+		nil,
+	)
+
+	rec := doMultipartRequest(t, router, http.MethodPost, "/api/admin/news", body, contentType)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Len(t, stub.creates, 1)
+	assert.Equal(t, "multypart-stattia", stub.creates[0].Slug)
+}
+
+func TestAdminCreate_JSONFileNamesReachService(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news",
+		`{"category":"Економіка","title":"JSON стаття","text":"Текст","cover_url":"https://example.com/c.jpg",`+
+			`"cover_file_name":"Кіт на даху","images":[{"url":"https://example.com/a.jpg","file_name":"Перше фото"},`+
+			`{"url":"https://example.com/b.jpg"}]}`)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Len(t, stub.creates, 1)
+	assert.Equal(t, "Кіт на даху", stub.creates[0].CoverFileName)
+	require.Len(t, stub.creates[0].Images, 2)
+	assert.Equal(t, "Перше фото", stub.creates[0].Images[0].FileName)
+	assert.Empty(t, stub.creates[0].Images[1].FileName)
+}
+
+func TestAdminCreate_MultipartCoverFileNameReachesService(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	body, contentType := buildMultipartBody(t,
+		[]multipartField{
+			{name: "category", value: "Економіка"},
+			{name: "title", value: "Мультипарт стаття"},
+			{name: "text", value: "Повний текст"},
+			{name: "cover_file_name", value: "Обкладинка"},
+		},
+		nil,
+	)
+
+	rec := doMultipartRequest(t, router, http.MethodPost, "/api/admin/news", body, contentType)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Len(t, stub.creates, 1)
+	assert.Equal(t, "Обкладинка", stub.creates[0].CoverFileName)
+}
+
+func TestAdminSEOCheck_ReportsTakenSlug(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	stub.seoResult = models.SEODuplicates{Slug: true}
+
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news/seo-check",
+		`{"title":"Заголовок","slug":"potochnyi","new_slug":"zainiatyi"}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, stub.seoChecks, 1)
+	assert.Equal(t, [4]string{"Заголовок", "", "potochnyi", "zainiatyi"}, stub.seoChecks[0])
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Equal(t, true, body["slug_taken"])
+	assert.Equal(t, false, body["title_taken"])
+	assert.Equal(t, false, body["meta_description_taken"])
+}
+
+// --- Image archive: stored covers and photos for the editor ---
+
+func TestAdminImageArchive_ListsImages(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	createdAt := time.Date(2026, 12, 10, 9, 30, 0, 0, time.UTC)
+	stub.archiveResult = &service.ArchiveImagesResult{
+		Items: []*models.ArchiveImage{{
+			URL:           "https://cdn.example.com/images/kit-12345678.webp",
+			Kind:          models.ArchiveKindImage,
+			Caption:       "Кіт на даху",
+			Author:        "Олена",
+			NewsSlug:      "pro-kota",
+			NewsTitle:     "Про кота",
+			NewsCreatedAt: createdAt,
+		}},
+		Page:    2,
+		Limit:   5,
+		HasMore: true,
+	}
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/images?page=2&limit=5&q="+url.QueryEscape("кіт"), "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, []archiveCall{{page: 2, limit: 5, query: "кіт"}}, stub.archiveCalls)
+	assert.JSONEq(t, `{
+		"items": [{
+			"url": "https://cdn.example.com/images/kit-12345678.webp",
+			"kind": "image",
+			"caption": "Кіт на даху",
+			"author": "Олена",
+			"news_slug": "pro-kota",
+			"news_title": "Про кота",
+			"news_created_at": "2026-12-10T09:30:00Z"
+		}],
+		"page": 2,
+		"limit": 5,
+		"has_more": true
+	}`, rec.Body.String())
+}
+
+func TestAdminImageArchive_DefaultsAndEmptyList(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	stub.archiveResult = &service.ArchiveImagesResult{Page: 1, Limit: service.DefaultArchiveLimit}
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/images", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, []archiveCall{{page: 1, limit: service.DefaultArchiveLimit}}, stub.archiveCalls)
+	assert.JSONEq(t, fmt.Sprintf(`{"items":[],"page":1,"limit":%d,"has_more":false}`, service.DefaultArchiveLimit),
+		rec.Body.String())
+}
+
+func TestAdminImageArchive_RejectsBadPage(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/images?page=abc", "")
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Empty(t, stub.archiveCalls)
+}
+
+func TestAdminImageArchive_ShowsServiceError(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	stub.archiveErr = errs.NewValidationError("q", "the search query is too long")
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/images?q=x", "")
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
 // --- Cover uploads: multipart cover file handling and size limits ---
@@ -1624,11 +2111,15 @@ func TestNewsCreate_JSONForwardsImages(t *testing.T) {
 
 	rec := doRequest(t, router, http.MethodPost, "/api/admin/news",
 		`{"category":"Економіка","title":"Стаття з фото","text":"Текст",`+
-			`"images":["`+imagePendingKey+`","https://example.com/extra.jpg"]}`)
+			`"images":[{"url":"`+imagePendingKey+`","caption":"Перше фото","author":"Автор"},`+
+			`{"url":"https://example.com/extra.jpg"}]}`)
 
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.Len(t, stub.creates, 1)
-	assert.Equal(t, []string{imagePendingKey, "https://example.com/extra.jpg"}, stub.creates[0].Images)
+	assert.Equal(t, []service.ImageInput{
+		{URL: imagePendingKey, Caption: "Перше фото", Author: "Автор"},
+		{URL: "https://example.com/extra.jpg"},
+	}, stub.creates[0].Images)
 }
 
 func TestNewsUpdate_JSONForwardsImages(t *testing.T) {
@@ -1636,11 +2127,15 @@ func TestNewsUpdate_JSONForwardsImages(t *testing.T) {
 
 	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/"+r2ArticleSlug,
 		`{"category":"Економіка","title":"Оновлена","text":"Текст",`+
-			`"images":["https://example.com/kept.jpg","`+imagePendingKey+`"]}`)
+			`"images":[{"url":"https://example.com/kept.jpg"},`+
+			`{"url":"`+imagePendingKey+`","caption":"Друге фото","author":"Фотохудожник"}]}`)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Len(t, stub.updates, 1)
-	assert.Equal(t, []string{"https://example.com/kept.jpg", imagePendingKey}, stub.updates[0].Images)
+	assert.Equal(t, []service.ImageInput{
+		{URL: "https://example.com/kept.jpg"},
+		{URL: imagePendingKey, Caption: "Друге фото", Author: "Фотохудожник"},
+	}, stub.updates[0].Images)
 }
 
 func TestNewsCreate_MultipartForwardsImagesInOrder(t *testing.T) {
@@ -1663,7 +2158,11 @@ func TestNewsCreate_MultipartForwardsImagesInOrder(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.Len(t, stub.creates, 1)
 	assert.Equal(t,
-		[]string{"https://example.com/first.jpg", imagePendingKey, "https://example.com/third.jpg"},
+		[]service.ImageInput{
+			{URL: "https://example.com/first.jpg"},
+			{URL: imagePendingKey},
+			{URL: "https://example.com/third.jpg"},
+		},
 		stub.creates[0].Images,
 		"repeated images fields must reach the service in order")
 }
@@ -1688,7 +2187,10 @@ func TestNewsUpdate_MultipartForwardsImagesInOrder(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Len(t, stub.updates, 1)
 	assert.Equal(t,
-		[]string{imagePendingKey, "https://example.com/second.jpg"},
+		[]service.ImageInput{
+			{URL: imagePendingKey},
+			{URL: "https://example.com/second.jpg"},
+		},
 		stub.updates[0].Images,
 		"repeated images fields must reach the service in order")
 }
@@ -1713,16 +2215,20 @@ func TestNewsCreate_MultipartWithoutImages_KeepsNil(t *testing.T) {
 }
 
 func TestNewsRequest_ToInput_MapsImagesInOrder(t *testing.T) {
-	images := []string{imagePendingKey, "https://example.com/kept.jpg", "https://example.com/new.jpg"}
-	req := dto.NewsRequest{
-		Category: "Економіка",
-		Title:    "Фото",
-		Images:   images,
-	}
+	body := `{"category":"Економіка","title":"Фото","images":[` +
+		`{"url":"` + imagePendingKey + `"},` +
+		`{"url":"https://example.com/kept.jpg","caption":"Збережене","author":"Автор"},` +
+		`{"url":"https://example.com/new.jpg"}]}`
+	var req dto.NewsRequest
+	require.NoError(t, json.Unmarshal([]byte(body), &req))
 
 	input := req.ToInput()
 
-	assert.Equal(t, images, input.Images, "image order is the display order and must survive")
+	assert.Equal(t, []service.ImageInput{
+		{URL: imagePendingKey},
+		{URL: "https://example.com/kept.jpg", Caption: "Збережене", Author: "Автор"},
+		{URL: "https://example.com/new.jpg"},
+	}, input.Images, "image order is the display order and must survive")
 }
 
 func TestNewsRequest_ToInput_PreservesImagesNilVersusEmpty(t *testing.T) {
@@ -1780,22 +2286,25 @@ func TestNewsToResponse_ImagesDefaultToEmptyArray(t *testing.T) {
 }
 
 func TestNewsToResponse_ImagesPreserveOrder(t *testing.T) {
-	images := []string{
-		"https://cdn.example.com/images/b-first.jpg",
-		"https://cdn.example.com/images/a-second.jpg",
-	}
-
 	resp := dto.NewsToResponse(&models.News{
-		Category:  models.CategoryEconomics,
-		Title:     "З фото",
-		ImageURLs: images,
+		Category:      models.CategoryEconomics,
+		Title:         "З фото",
+		ImageURLs:     []string{"https://cdn.example.com/images/b-first.jpg", "https://cdn.example.com/images/a-second.jpg"},
+		ImageCaptions: []string{"Перше фото", ""},
+		ImageAuthors:  []string{"Анна", ""},
 	})
 
-	assert.Equal(t, images, resp.Images, "image order is the display order and must survive")
-
+	var decoded struct {
+		Images []map[string]any `json:"images"`
+	}
 	raw, err := json.Marshal(resp)
 	require.NoError(t, err)
-	assert.Contains(t, string(raw), `"images":["https://cdn.example.com/images/b-first.jpg","https://cdn.example.com/images/a-second.jpg"]`)
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+
+	assert.Equal(t, []map[string]any{
+		{"url": "https://cdn.example.com/images/b-first.jpg", "caption": "Перше фото", "author": "Анна"},
+		{"url": "https://cdn.example.com/images/a-second.jpg", "caption": "", "author": ""},
+	}, decoded.Images, "image order, captions and authors must survive")
 }
 
 func TestNewsToPublicDetailResponse_ImagesDefaultToEmptyArray(t *testing.T) {
@@ -1826,19 +2335,26 @@ func TestNewsToPublicDetailResponse_ImagesDefaultToEmptyArray(t *testing.T) {
 }
 
 func TestNewsToPublicDetailResponse_ImagesPreserveOrder(t *testing.T) {
-	images := []string{
-		"https://cdn.example.com/images/b-first.jpg",
-		"https://cdn.example.com/images/a-second.jpg",
-	}
-
 	resp := dto.NewsToPublicDetailResponse(&models.News{
-		Slug:      "image-article",
-		Category:  models.CategoryEconomics,
-		Title:     "З фото",
-		ImageURLs: images,
+		Slug:          "image-article",
+		Category:      models.CategoryEconomics,
+		Title:         "З фото",
+		ImageURLs:     []string{"https://cdn.example.com/images/b-first.jpg", "https://cdn.example.com/images/a-second.jpg"},
+		ImageCaptions: []string{"Перше фото", ""},
+		ImageAuthors:  []string{"Анна", ""},
 	})
 
-	assert.Equal(t, images, resp.Images, "image order is the display order and must survive")
+	var decoded struct {
+		Images []map[string]any `json:"images"`
+	}
+	raw, err := json.Marshal(resp)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+
+	assert.Equal(t, []map[string]any{
+		{"url": "https://cdn.example.com/images/b-first.jpg", "caption": "Перше фото", "author": "Анна"},
+		{"url": "https://cdn.example.com/images/a-second.jpg", "caption": "", "author": ""},
+	}, decoded.Images, "image order, captions and authors must survive")
 }
 
 func TestNewsToPublicResponse_OmitsImages(t *testing.T) {
@@ -1857,9 +2373,10 @@ func TestNewsToPublicResponse_OmitsImages(t *testing.T) {
 func TestAdminGet_ImagesAreExposed(t *testing.T) {
 	router, repo := setupRouter(t)
 	slug := createArticle(t, router, validBody)
-	want := []string{"https://cdn.example.com/images/a.jpg", "https://cdn.example.com/images/b.jpg"}
 	for _, item := range repo.Items {
-		item.ImageURLs = want
+		item.ImageURLs = []string{"https://cdn.example.com/images/a.jpg", "https://cdn.example.com/images/b.jpg"}
+		item.ImageCaptions = []string{"Фото A", ""}
+		item.ImageAuthors = []string{"Автор A", ""}
 	}
 
 	rec := doRequest(t, router, http.MethodGet, "/api/admin/news/"+slug, "")
@@ -1869,7 +2386,10 @@ func TestAdminGet_ImagesAreExposed(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &article))
 	got, ok := article["images"].([]any)
 	require.True(t, ok, "admin detail must contain a images array, got %v", article["images"])
-	assert.Equal(t, []any{want[0], want[1]}, got)
+	assert.Equal(t, []any{
+		map[string]any{"url": "https://cdn.example.com/images/a.jpg", "caption": "Фото A", "author": "Автор A"},
+		map[string]any{"url": "https://cdn.example.com/images/b.jpg", "caption": "", "author": ""},
+	}, got)
 }
 
 func TestAdminGet_ImagesDefaultToEmptyArray(t *testing.T) {
@@ -1890,10 +2410,11 @@ func TestAdminGet_ImagesDefaultToEmptyArray(t *testing.T) {
 func TestPublicDetail_ImagesAreExposed(t *testing.T) {
 	router, repo := setupPublicRouter(t)
 	slug := createArticle(t, router, publishedBody)
-	want := []string{"https://cdn.example.com/images/a.jpg", "https://cdn.example.com/images/b.jpg"}
 	for _, item := range repo.Items {
 		if item.Slug == slug {
-			item.ImageURLs = want
+			item.ImageURLs = []string{"https://cdn.example.com/images/a.jpg", "https://cdn.example.com/images/b.jpg"}
+			item.ImageCaptions = []string{"Фото A", ""}
+			item.ImageAuthors = []string{"Автор A", ""}
 		}
 	}
 
@@ -1903,7 +2424,10 @@ func TestPublicDetail_ImagesAreExposed(t *testing.T) {
 	detail := decodePublicDetail(t, rec.Body.Bytes())
 	got, ok := detail["images"].([]any)
 	require.True(t, ok, "public detail must contain a images array, got %v", detail["images"])
-	assert.Equal(t, []any{want[0], want[1]}, got)
+	assert.Equal(t, []any{
+		map[string]any{"url": "https://cdn.example.com/images/a.jpg", "caption": "Фото A", "author": "Автор A"},
+		map[string]any{"url": "https://cdn.example.com/images/b.jpg", "caption": "", "author": ""},
+	}, got)
 }
 
 func TestPublicDetail_ImagesDefaultToEmptyArray(t *testing.T) {
@@ -2143,7 +2667,8 @@ func TestAdminResponses_OmitFeatured(t *testing.T) {
 	slug := createArticle(t, router, validBody)
 
 	for _, rec := range []*httptest.ResponseRecorder{
-		doRequest(t, router, http.MethodPost, "/api/admin/news", validBody),
+		doRequest(t, router, http.MethodPost, "/api/admin/news",
+			`{"category":"Економіка","title":"Уряд схвалив новий бюджет","text":"Повний текст","slug":"druha-stattia"}`),
 		doRequest(t, router, http.MethodGet, "/api/admin/news", ""),
 		doRequest(t, router, http.MethodGet, "/api/admin/news/"+slug, ""),
 	} {
@@ -2337,4 +2862,364 @@ func TestAdminCreate_MultipartMalformedPublishAtReturns400(t *testing.T) {
 
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	assert.Zero(t, stub.createCalls, "a malformed publish_at must not reach the service")
+}
+
+// --- SEO tags and photo credits ---
+
+func TestNewsSEO_CreateJSONMapsFieldsToService(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", seoCreateBody)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Len(t, stub.creates, 1)
+	input := stub.creates[0]
+	assert.Equal(t, "Короткий SEO опис", input.MetaDescription)
+	assert.Equal(t, []string{"Технології", "Космос"}, input.Tags)
+	assert.Equal(t, "Підпис обкладинки", input.CoverCaption)
+	assert.Equal(t, "Автор обкладинки", input.CoverAuthor)
+	assert.Equal(t, []service.ImageInput{
+		{URL: "https://example.com/first.jpg", Caption: "Перше фото", Author: "Перший автор"},
+		{URL: "https://example.com/second.jpg"},
+	}, input.Images)
+}
+
+func TestNewsSEO_UpdateJSONMapsFieldsToService(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+
+	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/"+r2ArticleSlug,
+		`{"category":"Економіка","title":"Оновлена SEO стаття","text":"Новий текст",`+
+			`"meta_description":"Новий SEO опис",`+
+			`"tags":["Наука"],`+
+			`"cover_caption":"Новий підпис","cover_author":"Новий автор",`+
+			`"images":[{"url":"https://example.com/kept.jpg","caption":"Збережене","author":"Автор"}]}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, stub.updates, 1)
+	input := stub.updates[0]
+	assert.Equal(t, "Новий SEO опис", input.MetaDescription)
+	assert.Equal(t, []string{"Наука"}, input.Tags)
+	assert.Equal(t, "Новий підпис", input.CoverCaption)
+	assert.Equal(t, "Новий автор", input.CoverAuthor)
+	assert.Equal(t, []service.ImageInput{
+		{URL: "https://example.com/kept.jpg", Caption: "Збережене", Author: "Автор"},
+	}, input.Images)
+}
+
+func TestNewsSEO_MissingImagesKeyKeepsNil(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news",
+		`{"category":"Економіка","title":"Без нових фото","text":"Текст",`+
+			`"meta_description":"Опис без фото"}`)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Len(t, stub.creates, 1)
+	assert.Nil(t, stub.creates[0].Images,
+		"a request without an images key must keep the current images")
+}
+
+func TestNewsSEO_AdminCreateResponseExposesFields(t *testing.T) {
+	router, _ := setupRecordingRouter(t)
+
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", seoCreateBody)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	article := decodeAdminArticle(t, rec.Body.Bytes())
+	assert.Equal(t, "Короткий SEO опис", article["meta_description"])
+	assert.Equal(t, []any{"Технології", "Космос"}, article["tags"])
+	assert.Equal(t, "Підпис обкладинки", article["cover_caption"])
+	assert.Equal(t, "Автор обкладинки", article["cover_author"])
+	assert.Equal(t, []any{
+		map[string]any{"url": "https://example.com/first.jpg", "caption": "Перше фото", "author": "Перший автор"},
+		map[string]any{"url": "https://example.com/second.jpg", "caption": "", "author": ""},
+	}, article["images"])
+}
+
+func TestNewsSEO_AdminDetailResponseExposesFields(t *testing.T) {
+	router, repo := setupRouter(t)
+	slug := createArticle(t, router, validBody)
+	for _, item := range repo.Items {
+		item.MetaDescription = "SEO з бази"
+		item.Tags = []string{"Регіон", "Спорт"}
+		item.CoverCaption = "Підпис з бази"
+		item.CoverAuthor = "Автор з бази"
+		item.ImageURLs = []string{"https://example.com/base.jpg"}
+		item.ImageCaptions = []string{"Підпис фото з бази"}
+		item.ImageAuthors = []string{"Автор фото з бази"}
+	}
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/news/"+slug, "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	article := decodeAdminArticle(t, rec.Body.Bytes())
+	assert.Equal(t, "SEO з бази", article["meta_description"])
+	assert.Equal(t, []any{"Регіон", "Спорт"}, article["tags"])
+	assert.Equal(t, "Підпис з бази", article["cover_caption"])
+	assert.Equal(t, "Автор з бази", article["cover_author"])
+	assert.Equal(t, []any{
+		map[string]any{"url": "https://example.com/base.jpg", "caption": "Підпис фото з бази", "author": "Автор фото з бази"},
+	}, article["images"])
+}
+
+func TestNewsSEO_PublicDetailResponseExposesFields(t *testing.T) {
+	router, repo := setupPublicRouter(t)
+	slug := createArticle(t, router, publishedBody)
+	for _, item := range repo.Items {
+		if item.Slug == slug {
+			item.MetaDescription = "SEO для читача"
+			item.Tags = []string{"Технології", "NASA"}
+			item.CoverCaption = "Обкладинка для читача"
+			item.CoverAuthor = "Автор для читача"
+			item.ImageURLs = []string{"https://example.com/public.jpg"}
+			item.ImageCaptions = []string{"Підпис для читача"}
+			item.ImageAuthors = []string{"Фото для читача"}
+		}
+	}
+
+	rec := doRequest(t, router, http.MethodGet, "/api/news/"+slug, "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	detail := decodePublicDetail(t, rec.Body.Bytes())
+	assert.Equal(t, "SEO для читача", detail["meta_description"])
+	assert.Equal(t, []any{"Технології", "NASA"}, detail["tags"])
+	assert.Equal(t, "Обкладинка для читача", detail["cover_caption"])
+	assert.Equal(t, "Автор для читача", detail["cover_author"])
+	assert.Equal(t, []any{
+		map[string]any{"url": "https://example.com/public.jpg", "caption": "Підпис для читача", "author": "Фото для читача"},
+	}, detail["images"])
+}
+
+func TestNewsSEO_AdminAndPublicResponsesDefaultToEmptyArrays(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload any
+	}{
+		{"admin", dto.NewsToResponse(&models.News{})},
+		{"public", dto.NewsToPublicDetailResponse(&models.News{})},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw, err := json.Marshal(tt.payload)
+			require.NoError(t, err)
+
+			var decoded map[string]any
+			require.NoError(t, json.Unmarshal(raw, &decoded))
+			for _, key := range []string{"meta_description", "cover_caption", "cover_author"} {
+				require.Contains(t, decoded, key, "%s response must expose %s", tt.name, key)
+				assert.Equal(t, "", decoded[key])
+			}
+			for _, key := range []string{"tags", "images"} {
+				require.Contains(t, decoded, key, "%s response must expose %s", tt.name, key)
+				assert.Equal(t, []any{}, decoded[key], "%s %s must be an empty array", tt.name, key)
+			}
+		})
+	}
+}
+
+func TestNewsSEO_SaveTranslationMapsFieldsToService(t *testing.T) {
+	svc := newTranslationRecordingService()
+	router := setupTranslationRouter(t, svc)
+	body := `{"title":"Перекладений заголовок","description":"Перекладений опис",` +
+		`"text":"Перекладений текст","meta_description":"SEO переклад",` +
+		`"tags":["Технології","Космос"],"cover_caption":"Підпис обкладинки",` +
+		`"image_captions":["Підпис першого","Підпис другого"]}`
+
+	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/article/translations/ru", body)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, 1, svc.saveCalls)
+	assert.Equal(t, models.TranslationText{
+		Title:           "Перекладений заголовок",
+		Description:     "Перекладений опис",
+		Text:            "Перекладений текст",
+		MetaDescription: "SEO переклад",
+		Tags:            []string{"Технології", "Космос"},
+		CoverCaption:    "Підпис обкладинки",
+		ImageCaptions:   []string{"Підпис першого", "Підпис другого"},
+	}, svc.lastText)
+}
+
+func TestNewsSEO_AdminTranslationResponseExposesFields(t *testing.T) {
+	svc := newTranslationRecordingService()
+	translation := svc.article.Translations[models.LangRU]
+	translation.MetaDescription = "SEO переклад"
+	translation.Tags = []string{"Технології", "Космос"}
+	translation.CoverCaption = "Підпис обкладинки"
+	translation.ImageCaptions = []string{"Підпис першого", "Підпис другого"}
+	router := setupTranslationRouter(t, svc)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/news/article", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	translations, ok := payload["translations"].(map[string]any)
+	require.True(t, ok, "admin detail must carry translations, got %v", payload["translations"])
+	ru, ok := translations["ru"].(map[string]any)
+	require.True(t, ok, "the ru translation must be present")
+	assert.Equal(t, "SEO переклад", ru["meta_description"])
+	assert.Equal(t, []any{"Технології", "Космос"}, ru["tags"])
+	assert.Equal(t, "Підпис обкладинки", ru["cover_caption"])
+	assert.Equal(t, []any{"Підпис першого", "Підпис другого"}, ru["image_captions"])
+}
+
+func TestNewsSEO_AdminTranslationResponseDefaultsToEmptyArrays(t *testing.T) {
+	svc := newTranslationRecordingService()
+	router := setupTranslationRouter(t, svc)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/news/article", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	translations, ok := payload["translations"].(map[string]any)
+	require.True(t, ok, "admin detail must carry translations, got %v", payload["translations"])
+	ru, ok := translations["ru"].(map[string]any)
+	require.True(t, ok, "the ru translation must be present")
+	assert.Equal(t, []any{}, ru["tags"])
+	assert.Equal(t, []any{}, ru["image_captions"])
+}
+
+// --- Translations ---
+
+func TestAdminNews_DetailExposesTranslations(t *testing.T) {
+	svc := newTranslationRecordingService()
+	router := setupTranslationRouter(t, svc)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/news/article", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	translations, ok := payload["translations"].(map[string]any)
+	require.True(t, ok, "the detail payload must carry a translations object, got %v", payload["translations"])
+	ru, ok := translations["ru"].(map[string]any)
+	require.True(t, ok, "the ru translation must be present")
+	assert.Equal(t, "Перекладений заголовок", ru["title"])
+	assert.Equal(t, "Перекладений опис", ru["description"])
+	assert.Equal(t, "Перекладений текст", ru["text"])
+	assert.Equal(t, string(models.TranslationDone), ru["status"])
+	assert.Equal(t, true, ru["manual"])
+	assert.Contains(t, ru, "error")
+	assert.NotEmpty(t, ru["updated_at"])
+}
+
+func TestAdminNews_ListExposesTranslations(t *testing.T) {
+	svc := newTranslationRecordingService()
+	router := setupTranslationRouter(t, svc)
+
+	rec := doRequest(t, router, http.MethodGet, "/api/admin/news", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	payload := decodeHasMoreList(t, rec.Body.Bytes())
+	require.Len(t, payload.Items, 1)
+	translations, ok := payload.Items[0]["translations"].(map[string]any)
+	require.True(t, ok, "list items must carry a translations object, got %v", payload.Items[0]["translations"])
+	assert.Contains(t, translations, "ru")
+}
+
+func TestAdminNews_EmptyTranslationsAreAnObject(t *testing.T) {
+	svc := newTranslationRecordingService()
+	svc.article.Translations = nil
+	svc.list.Items = []*models.News{svc.article}
+	router := setupTranslationRouter(t, svc)
+
+	for _, path := range []string{"/api/admin/news/article", "/api/admin/news"} {
+		rec := doRequest(t, router, http.MethodGet, path, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
+		if path == "/api/admin/news" {
+			items := raw["items"].([]any)
+			require.Len(t, items, 1)
+			raw = items[0].(map[string]any)
+		}
+		translations, ok := raw["translations"].(map[string]any)
+		require.True(t, ok, "%s must expose {} instead of null, got %v", path, raw["translations"])
+		assert.Empty(t, translations)
+	}
+}
+
+func TestAdminNews_SaveTranslation_ReturnsArticlePayload(t *testing.T) {
+	svc := newTranslationRecordingService()
+	router := setupTranslationRouter(t, svc)
+	body := `{"title":"Новий заголовок","description":"Новий опис","text":"Новий текст"}`
+
+	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/article/translations/ru", body)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, 1, svc.saveCalls)
+	assert.Equal(t, "article", svc.lastSlug)
+	assert.Equal(t, "ru", svc.lastLang)
+	assert.Equal(t, models.TranslationText{
+		Title: "Новий заголовок", Description: "Новий опис", Text: "Новий текст",
+	}, svc.lastText)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	assert.Equal(t, "article", payload["slug"])
+	assert.Contains(t, payload, "translations")
+}
+
+func TestAdminNews_SaveTranslation_MissingTitleReturnsBadRequest(t *testing.T) {
+	svc := newTranslationRecordingService()
+	router := setupTranslationRouter(t, svc)
+
+	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/article/translations/ru", `{"text":"Текст"}`)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+}
+
+func TestAdminNews_SaveTranslation_NotFoundReturns404(t *testing.T) {
+	svc := newTranslationRecordingService()
+	svc.saveErr = errs.ErrNewsNotFound
+	router := setupTranslationRouter(t, svc)
+
+	rec := doRequest(t, router, http.MethodPut, "/api/admin/news/missing/translations/ru", `{"title":"Заголовок"}`)
+
+	assert.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+}
+
+func TestAdminNews_Retranslate_ReturnsArticlePayload(t *testing.T) {
+	svc := newTranslationRecordingService()
+	router := setupTranslationRouter(t, svc)
+
+	rec := doRequest(t, router, http.MethodPost, "/api/admin/news/article/translations/ru/retranslate", `{}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, 1, svc.retranslateCalls)
+	assert.Equal(t, "article", svc.lastSlug)
+	assert.Equal(t, "ru", svc.lastLang)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	assert.Equal(t, "article", payload["slug"])
+	assert.Contains(t, payload, "translations")
+}
+
+func TestAdminNews_TranslationRoutesRequireAuth(t *testing.T) {
+	block := func(c *gin.Context) { c.AbortWithStatus(http.StatusUnauthorized) }
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{"save", http.MethodPut, "/api/admin/news/article/translations/ru", `{"title":"Заголовок"}`},
+		{"retranslate", http.MethodPost, "/api/admin/news/article/translations/ru/retranslate", `{}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newTranslationRecordingService()
+			router := setupTranslationRouter(t, svc, block)
+
+			rec := doRequest(t, router, tt.method, tt.path, tt.body)
+
+			require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+			assert.Zero(t, svc.saveCalls, "an unauthorized request must not reach the service")
+			assert.Zero(t, svc.retranslateCalls, "an unauthorized request must not reach the service")
+		})
+	}
 }

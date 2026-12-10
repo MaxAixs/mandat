@@ -18,22 +18,37 @@ import (
 
 // newsColumns is the canonical column list shared by SELECT queries.
 const newsColumns = `id, slug, category, title, description, text, language,
-	status, views, main_event, hero, image_url, source, source_url, video_kind, video_url,
-	image_urls, publish_at, published_at, created_at, updated_at`
+	status, views, main_event, hero, cover_url, source, source_url, video_kind, video_url,
+	image_urls, publish_at, published_at, created_at, updated_at,
+	meta_description, tags, cover_caption, cover_author, image_captions, image_authors`
 
 // localizedColumns mirror newsColumns for `news n` joined with its done translation `t`:
 // the translated texts when there is one, else the original; language is the texts' language.
+// Translated image captions are used only while they still match the article's images one to
+// one; photo authors are never translated.
 const localizedColumns = `n.id, n.slug, n.category, COALESCE(t.title, n.title),
 	COALESCE(t.description, n.description), COALESCE(t.text, n.text), COALESCE(t.lang, n.language),
-	n.status, n.views, n.main_event, n.hero, n.image_url, n.source, n.source_url, n.video_kind,
-	n.video_url, n.image_urls, n.publish_at, n.published_at, n.created_at, n.updated_at`
+	n.status, n.views, n.main_event, n.hero, n.cover_url, n.source, n.source_url, n.video_kind,
+	n.video_url, n.image_urls, n.publish_at, n.published_at, n.created_at, n.updated_at,
+	COALESCE(t.meta_description, n.meta_description), COALESCE(t.tags, n.tags),
+	COALESCE(t.cover_caption, n.cover_caption), n.cover_author,
+	CASE WHEN cardinality(t.image_captions) = cardinality(n.image_captions)
+		THEN t.image_captions ELSE n.image_captions END,
+	n.image_authors`
 
 // localizedFrom joins the done translation in the language bound to the given placeholder.
 const localizedFrom = ` FROM news n LEFT JOIN news_translations t
 	ON t.news_id = n.id AND t.lang = $%d AND t.status = 'done'`
 
-// sourceHashSQL identifies the original an automatic translation is made from.
-const sourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.description || chr(31) || n.text)`
+// sourceHashSQL identifies the original an automatic translation is made from: every
+// translated field, array elements joined by chr(30).
+const sourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.description || chr(31) || n.text ||
+	chr(31) || n.meta_description || chr(31) || array_to_string(n.tags, chr(30)) ||
+	chr(31) || n.cover_caption || chr(31) || array_to_string(n.image_captions, chr(30)))`
+
+// slugTargetSQL resolves $1 to an article id: the current slug first, else an old one.
+const slugTargetSQL = `COALESCE((SELECT id FROM news WHERE slug = $1),
+	(SELECT news_id FROM news_slug_history WHERE slug = $1))`
 
 // heroPickCTE selects the hero article ($1 is the published status): the assigned
 // hero, else the newest category main event.
@@ -70,6 +85,9 @@ func (r *NewsRepo) Create(ctx context.Context, news *models.News) error {
 	const fc = "newsRepo_Create"
 
 	err := r.inTx(ctx, news, func(tx pgx.Tx) error {
+		if err := claimSlug(ctx, tx, news); err != nil {
+			return err
+		}
 		if err := insertNews(ctx, tx, news); err != nil {
 			return err
 		}
@@ -103,7 +121,7 @@ func (r *NewsRepo) GetBySlug(ctx context.Context, slug string) (*models.News, er
 func (r *NewsRepo) GetLocalizedBySlug(ctx context.Context, slug string, lang models.Lang) (*models.News, error) {
 	const fc = "newsRepo_GetLocalizedBySlug"
 
-	query := `SELECT ` + localizedColumns + fmt.Sprintf(localizedFrom, 2) + ` WHERE n.slug = $1`
+	query := `SELECT ` + localizedColumns + fmt.Sprintf(localizedFrom, 2) + ` WHERE n.id = ` + slugTargetSQL
 
 	news, err := scanNews(r.pool.QueryRow(ctx, query, slug, lang))
 	if err != nil {
@@ -246,10 +264,10 @@ func (r *NewsRepo) GetHero(ctx context.Context, lang models.Lang) (*models.News,
 }
 
 // SearchPublished returns up to limit published articles whose title in lang (the done
-// translation, else the original) contains query; texts follow lang.
-// Title matching relies on ILIKE case folding, which follows the database
-// collation: the database must use a UTF-8 collation for Cyrillic search
-// to stay case-insensitive.
+// translation, else the original) contains query or one of whose tags in lang equals query
+// ignoring case; texts follow lang.
+// Case folding (ILIKE, lower) follows the database collation: the database must use a UTF-8
+// collation for Cyrillic search to stay case-insensitive.
 func (r *NewsRepo) SearchPublished(
 	ctx context.Context,
 	query string,
@@ -261,12 +279,14 @@ func (r *NewsRepo) SearchPublished(
 	rows, err := r.pool.Query(
 		ctx,
 		`SELECT `+localizedColumns+fmt.Sprintf(localizedFrom, 4)+`
-		WHERE n.status = $1 AND COALESCE(t.title, n.title) ILIKE '%' || $2 || '%' ESCAPE '\'
+		WHERE n.status = $1 AND (COALESCE(t.title, n.title) ILIKE '%' || $2 || '%' ESCAPE '\'
+			OR EXISTS (SELECT 1 FROM unnest(COALESCE(t.tags, n.tags)) AS tag WHERE lower(tag) = lower($5)))
 		ORDER BY n.published_at DESC NULLS LAST, n.id DESC LIMIT $3`,
 		models.StatusPublished,
 		escapeLike(query),
 		limit,
 		lang,
+		query,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
@@ -280,6 +300,97 @@ func (r *NewsRepo) SearchPublished(
 	return items, nil
 }
 
+// FindSEODuplicates reports whether an article other than excludeID has the same title or,
+// when metaDescription is not empty, the same SEO description. Case and repeated whitespace
+// are ignored; uuid.Nil excludes nothing.
+func (r *NewsRepo) FindSEODuplicates(
+	ctx context.Context,
+	excludeID uuid.UUID,
+	title string,
+	metaDescription string,
+) (models.SEODuplicates, error) {
+	const fc = "newsRepo_FindSEODuplicates"
+
+	var duplicates models.SEODuplicates
+	err := r.pool.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM news WHERE id <> $1 AND `+seoKeySQL("title")+` = `+seoKeySQL("$2")+`),
+		$3 <> '' AND EXISTS (SELECT 1 FROM news WHERE id <> $1
+			AND `+seoKeySQL("meta_description")+` = `+seoKeySQL("$3")+`)`,
+		excludeID, title, strings.TrimSpace(metaDescription),
+	).Scan(&duplicates.Title, &duplicates.MetaDescription)
+	if err != nil {
+		return models.SEODuplicates{}, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return duplicates, nil
+}
+
+// ListArchiveImages lists the stored covers and photos whose URL starts with urlPrefix and
+// whose article title, caption or author contains query (case-insensitive; empty matches all):
+// newest article first, its cover before its photos in their order.
+func (r *NewsRepo) ListArchiveImages(
+	ctx context.Context,
+	urlPrefix string,
+	query string,
+	limit int,
+	offset int,
+) ([]*models.ArchiveImage, error) {
+	const fc = "newsRepo_ListArchiveImages"
+
+	rows, err := r.pool.Query(ctx, `WITH photos AS (
+		SELECT n.id, n.slug, n.title, n.created_at, 0::bigint AS position, 'cover' AS kind,
+			n.cover_url AS url, n.cover_caption AS caption, n.cover_author AS author
+		FROM news n
+		UNION ALL
+		SELECT n.id, n.slug, n.title, n.created_at, p.position, 'image',
+			p.url, COALESCE(p.caption, ''), COALESCE(p.author, '')
+		FROM news n,
+			unnest(n.image_urls, n.image_captions, n.image_authors) WITH ORDINALITY AS p(url, caption, author, position)
+	)
+	SELECT url, kind, caption, author, slug, title, created_at FROM photos
+	WHERE starts_with(url, $1) AND ($2 = ''
+		OR title ILIKE '%' || $3 || '%' ESCAPE '\'
+		OR caption ILIKE '%' || $3 || '%' ESCAPE '\'
+		OR author ILIKE '%' || $3 || '%' ESCAPE '\')
+	ORDER BY created_at DESC, id, position
+	LIMIT $4 OFFSET $5`,
+		urlPrefix, query, escapeLike(query), limit, offset,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	images, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*models.ArchiveImage, error) {
+		var image models.ArchiveImage
+		err := row.Scan(&image.URL, &image.Kind, &image.Caption, &image.Author,
+			&image.NewsSlug, &image.NewsTitle, &image.NewsCreatedAt)
+
+		return &image, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return images, nil
+}
+
+// SlugTaken reports a slug that an article other than excludeID uses now or used before.
+func (r *NewsRepo) SlugTaken(ctx context.Context, slug string, excludeID uuid.UUID) (bool, error) {
+	const fc = "newsRepo_SlugTaken"
+
+	var taken bool
+	err := r.pool.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM news WHERE slug = $1 AND id <> $2)
+		OR EXISTS (SELECT 1 FROM news_slug_history WHERE slug = $1 AND news_id <> $2)`,
+		slug, excludeID,
+	).Scan(&taken)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return taken, nil
+}
+
 // Update overwrites all editable fields of the article with news.ID. In the same transaction
 // it syncs the translations: the row of the original language is removed, missing rows are
 // added pending, and automatic rows made from a different original become pending again.
@@ -287,8 +398,27 @@ func (r *NewsRepo) Update(ctx context.Context, news *models.News) error {
 	const fc = "newsRepo_Update"
 
 	err := r.inTx(ctx, news, func(tx pgx.Tx) error {
+		var previous string
+		err := tx.QueryRow(ctx, `SELECT slug FROM news WHERE id = $1 FOR UPDATE`, news.ID).Scan(&previous)
+		if err != nil {
+			return err
+		}
+		if previous != news.Slug {
+			if err := claimSlug(ctx, tx, news); err != nil {
+				return err
+			}
+		}
 		if err := updateNews(ctx, tx, news); err != nil {
 			return err
+		}
+		if previous != news.Slug {
+			// The latest owner wins an old slug, so its link opens the article that used it last.
+			_, err := tx.Exec(ctx, `INSERT INTO news_slug_history (slug, news_id) VALUES ($1, $2)
+				ON CONFLICT (slug) DO UPDATE SET news_id = EXCLUDED.news_id, created_at = now()`,
+				previous, news.ID)
+			if err != nil {
+				return fmt.Errorf("record old slug: %w", err)
+			}
 		}
 
 		return syncTranslations(ctx, tx, news.ID)
@@ -411,21 +541,46 @@ func (r *NewsRepo) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// claimSlug lets news take its slug: another article's old slug is a conflict, and the
+// article's own old slug leaves the history since it becomes current again.
+func claimSlug(ctx context.Context, tx pgx.Tx, news *models.News) error {
+	var owner uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT news_id FROM news_slug_history WHERE slug = $1 FOR UPDATE`, news.Slug).Scan(&owner)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil
+	case err != nil:
+		return fmt.Errorf("claim slug: %w", err)
+	case owner != news.ID:
+		return fmt.Errorf("slug %q is an old slug of another article: %w", news.Slug, errs.ErrConflict)
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM news_slug_history WHERE slug = $1`, news.Slug); err != nil {
+		return fmt.Errorf("claim slug: %w", err)
+	}
+
+	return nil
+}
+
 func insertNews(ctx context.Context, db commandExecutor, news *models.News) error {
 	const fc = "newsRepo_insertNews"
 
 	query := `INSERT INTO news
 		(id, slug, category, title, description, text, language, status,
-		main_event, hero, image_url, source, source_url, video_kind, video_url,
-		image_urls, publish_at, published_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`
+		main_event, hero, cover_url, source, source_url, video_kind, video_url,
+		image_urls, publish_at, published_at, created_at, updated_at,
+		meta_description, tags, cover_caption, cover_author, image_captions, image_authors)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
+		$21, $22, $23, $24, $25, $26)`
 
 	videoKind, videoURL := videoValues(news.Video)
 	_, err := db.Exec(ctx, query,
 		news.ID, news.Slug, news.Category, news.Title, news.Description,
 		news.Text, news.Language, news.Status, news.MainEvent, news.Hero,
-		news.ImageURL, news.Source, news.SourceURL, videoKind, videoURL,
-		imageValues(news.ImageURLs), news.PublishAt, news.PublishedAt, news.CreatedAt, news.UpdatedAt,
+		news.CoverURL, news.Source, news.SourceURL, videoKind, videoURL,
+		textArray(news.ImageURLs), news.PublishAt, news.PublishedAt, news.CreatedAt, news.UpdatedAt,
+		news.MetaDescription, textArray(news.Tags), news.CoverCaption, news.CoverAuthor,
+		alignedArray(news.ImageCaptions, len(news.ImageURLs)), alignedArray(news.ImageAuthors, len(news.ImageURLs)),
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
@@ -472,8 +627,10 @@ func scanNews(row scanner) (*models.News, error) {
 	err := row.Scan(
 		&news.ID, &news.Slug, &news.Category, &news.Title, &news.Description,
 		&news.Text, &news.Language, &news.Status, &news.Views,
-		&news.MainEvent, &news.Hero, &news.ImageURL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
+		&news.MainEvent, &news.Hero, &news.CoverURL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
 		&news.ImageURLs, &news.PublishAt, &news.PublishedAt, &news.CreatedAt, &news.UpdatedAt,
+		&news.MetaDescription, &news.Tags, &news.CoverCaption, &news.CoverAuthor,
+		&news.ImageCaptions, &news.ImageAuthors,
 	)
 	if err != nil {
 		return nil, err
@@ -514,17 +671,21 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 
 	query := `UPDATE news SET
 		slug = $2, category = $3, title = $4, description = $5, text = $6,
-		language = $7, status = $8, main_event = $9, hero = $10, image_url = $11,
+		language = $7, status = $8, main_event = $9, hero = $10, cover_url = $11,
 		source = $12, source_url = $13, video_kind = $14, video_url = $15,
-		image_urls = $16, publish_at = $17, published_at = $18, updated_at = $19
+		image_urls = $16, publish_at = $17, published_at = $18, updated_at = $19,
+		meta_description = $20, tags = $21, cover_caption = $22, cover_author = $23,
+		image_captions = $24, image_authors = $25
 		WHERE id = $1`
 
 	videoKind, videoURL := videoValues(news.Video)
 	tag, err := db.Exec(ctx, query,
 		news.ID, news.Slug, news.Category, news.Title, news.Description, news.Text,
-		news.Language, news.Status, news.MainEvent, news.Hero, news.ImageURL,
-		news.Source, news.SourceURL, videoKind, videoURL, imageValues(news.ImageURLs),
+		news.Language, news.Status, news.MainEvent, news.Hero, news.CoverURL,
+		news.Source, news.SourceURL, videoKind, videoURL, textArray(news.ImageURLs),
 		news.PublishAt, news.PublishedAt, news.UpdatedAt,
+		news.MetaDescription, textArray(news.Tags), news.CoverCaption, news.CoverAuthor,
+		alignedArray(news.ImageCaptions, len(news.ImageURLs)), alignedArray(news.ImageAuthors, len(news.ImageURLs)),
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
@@ -546,11 +707,26 @@ func videoValues(video *models.Video) (*string, string) {
 	return &kind, video.URL
 }
 
-// imageValues maps the image list onto the NOT NULL array column; nil becomes empty.
-func imageValues(urls []string) []string {
-	if urls == nil {
+// seoKeySQL normalizes a text expression for SEO uniqueness: trimmed, inner whitespace
+// collapsed, lower-cased.
+func seoKeySQL(expr string) string {
+	return `lower(btrim(regexp_replace(` + expr + `::text, '\s+', ' ', 'g')))`
+}
+
+// textArray maps a list onto a NOT NULL array column; nil becomes empty.
+func textArray(values []string) []string {
+	if values == nil {
 		return []string{}
 	}
 
-	return urls
+	return values
+}
+
+// alignedArray returns exactly n values for a column kept aligned with image_urls:
+// missing entries are empty, extra ones are dropped.
+func alignedArray(values []string, n int) []string {
+	result := make([]string, n)
+	copy(result, values)
+
+	return result
 }

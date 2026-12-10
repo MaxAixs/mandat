@@ -25,7 +25,8 @@ func NewViewRepo(db ViewDB) *ViewRepo {
 	return &ViewRepo{db: db}
 }
 
-// RecordView increments a published article at most once per viewer cooldown.
+// RecordView increments a published article at most once per viewer cooldown; an old slug
+// counts for the article that used it.
 func (r *ViewRepo) RecordView(
 	ctx context.Context,
 	slug string,
@@ -35,7 +36,7 @@ func (r *ViewRepo) RecordView(
 	const fc = "viewRepo_RecordView"
 
 	query := `WITH target AS (
-		SELECT id FROM news WHERE slug = $1 AND status = 'published'
+		SELECT id FROM news WHERE id = ` + slugTargetSQL + ` AND status = 'published'
 	), accepted AS (
 		INSERT INTO news_viewers (news_id, viewer_id, last_viewed_at)
 		SELECT id, $2, now() FROM target

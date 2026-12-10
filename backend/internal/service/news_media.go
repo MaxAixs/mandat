@@ -131,12 +131,18 @@ var imageUploads = uploadKind{
 
 // imageItem is one validated entry of the requested image list. Exactly one
 // source is set: a kept URL, a checked pending upload, or a downloaded link.
+// A converted pending upload carries both its key (deleted after the save) and image.
 type imageItem struct {
 	keepURL    string
 	pendingKey string
 	ext        string
 	link       string
-	image      *coverImage
+	// archiveKey names a stored photo copied for this article: another article's, or the
+	// article's own one moved to a new name.
+	archiveKey string
+	// name is the file name the editor chose; empty means an automatic one.
+	name  string
+	image *coverImage
 }
 
 // PresignVideoUpload validates the announced video file and returns a direct-upload URL.
@@ -202,7 +208,7 @@ func (s *NewsService) prepareVideo(ctx context.Context, input NewsInput, current
 // prepareImages validates the requested image list before any write. current is
 // the article's stored list (nil on create). A nil request list means "keep the
 // current images"; an empty one clears them.
-func (s *NewsService) prepareImages(ctx context.Context, requested []string, current []string) ([]imageItem, error) {
+func (s *NewsService) prepareImages(ctx context.Context, requested []ImageInput, current []string) ([]imageItem, error) {
 	const fc = "newsService_prepareImages"
 
 	if requested == nil {
@@ -220,11 +226,35 @@ func (s *NewsService) prepareImages(ctx context.Context, requested []string, cur
 	}
 
 	for i := range items {
+		// Conversion cannot be interrupted, so a cancelled save stops between images.
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("%s: %w", fc, err)
+		}
+
 		switch {
 		case items[i].pendingKey != "":
 			items[i].ext, err = s.inspectPending(ctx, imageUploads, items[i].pendingKey)
+			// A named photo is uploaded from its bytes: a conditional put never overwrites a file.
+			if err == nil && (s.processor != nil || items[i].name != "") {
+				items[i].image, err = s.downloadPending(ctx, items[i].pendingKey)
+			}
+			if err == nil && items[i].image != nil {
+				items[i].image.ext = items[i].ext
+				items[i].image.contentType, _ = ImageMIMEForExt(items[i].ext)
+			}
 		case items[i].link != "":
 			items[i].image, err = s.fetchImage(ctx, items[i].link)
+		case items[i].archiveKey != "":
+			items[i].image, err = s.downloadArchive(ctx, items[i].archiveKey, imageUploads.field)
+		}
+		if err == nil && items[i].image != nil {
+			items[i].image, err = s.toWebP(items[i].image, imageUploads.field)
+			if _, invalid := errors.AsType[*errs.ValidationError](err); invalid && items[i].pendingKey != "" {
+				s.deleteRejectedUpload(ctx, items[i].pendingKey)
+			}
+		}
+		if err == nil && items[i].image != nil {
+			items[i].image.name = items[i].name
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", fc, err)
@@ -236,7 +266,7 @@ func (s *NewsService) prepareImages(ctx context.Context, requested []string, cur
 
 // classifyImages sorts every requested entry into its source without touching
 // storage, so malformed lists are rejected before any I/O.
-func (s *NewsService) classifyImages(requested []string, current []string) ([]imageItem, error) {
+func (s *NewsService) classifyImages(requested []ImageInput, current []string) ([]imageItem, error) {
 	const fc = "newsService_classifyImages"
 
 	if len(requested) > MaxImages {
@@ -248,25 +278,38 @@ func (s *NewsService) classifyImages(requested []string, current []string) ([]im
 	items := make([]imageItem, 0, len(requested))
 	seen := make(map[string]bool, len(requested))
 	needsMedia, needsFetch := false, false
-	for _, entry := range requested {
-		entry = strings.TrimSpace(entry)
+	for _, image := range requested {
+		entry := strings.TrimSpace(image.URL)
 		if seen[entry] {
 			return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("images", "the same image is listed twice"))
 		}
 		seen[entry] = true
+		name, err := normalizeFileName(image.FileName, imageUploads.field)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", fc, err)
+		}
 
+		archiveKey, fromArchive := s.archiveKey(entry)
+		ownKey, own := s.ownedMediaKey(entry, imageUploads.articlePrefix)
 		switch {
 		case imageUploads.pendingKey.MatchString(entry):
-			items = append(items, imageItem{pendingKey: entry})
+			items = append(items, imageItem{pendingKey: entry, name: name})
+			needsMedia = true
+		case entry != "" && slices.Contains(current, entry) && own && name != "" && name != storedFileName(ownKey):
+			// A stored photo given a new name moves: copied under it, the old file released after the save.
+			items = append(items, imageItem{archiveKey: ownKey, name: name})
 			needsMedia = true
 		case entry != "" && slices.Contains(current, entry):
 			items = append(items, imageItem{keepURL: entry})
+		case fromArchive:
+			items = append(items, imageItem{archiveKey: archiveKey, name: name})
+			needsMedia = true
 		case s.isStorageURL(entry):
 			reason := "only the article's own images can be kept"
 
 			return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("images", reason))
 		case isHTTPURL(entry):
-			items = append(items, imageItem{link: entry})
+			items = append(items, imageItem{link: entry, name: name})
 			needsMedia, needsFetch = true, true
 		default:
 			reason := "each image must be an uploaded file or an image link"
@@ -305,6 +348,51 @@ func (s *NewsService) fetchImage(ctx context.Context, link string) (*coverImage,
 	return &coverImage{data: data, ext: ext, contentType: mime}, nil
 }
 
+// downloadArchive reads another article's stored photo so this article gets its own copy;
+// a photo that is gone or unreadable is a validation error on field.
+func (s *NewsService) downloadArchive(ctx context.Context, key string, field string) (*coverImage, error) {
+	const fc = "newsService_downloadArchive"
+
+	data, err := s.media.Download(ctx, key, MaxCoverBytes)
+	switch {
+	case errors.Is(err, errs.ErrObjectNotFound):
+		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError(field, "the archive photo no longer exists"))
+	case errors.Is(err, errs.ErrPayloadTooLarge):
+		reason := fmt.Sprintf("image exceeds %d MB", MaxCoverBytes>>20)
+
+		return nil, fmt.Errorf("%s: %w: %w", fc, errs.NewValidationError(field, reason), err)
+	case err != nil:
+		return nil, fmt.Errorf("%s: download %s: %w: %w", fc, key, errs.ErrServiceUnavailable, err)
+	}
+
+	mime := http.DetectContentType(data)
+	ext, ok := imageExtForMIME(mime)
+	if !ok {
+		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError(field, "the archive photo is not a supported image"))
+	}
+
+	return &coverImage{data: data, ext: ext, contentType: mime}, nil
+}
+
+// downloadPending reads a checked pending image upload so it can be converted.
+func (s *NewsService) downloadPending(ctx context.Context, key string) (*coverImage, error) {
+	const fc = "newsService_downloadPending"
+
+	data, err := s.media.Download(ctx, key, imageUploads.maxBytes)
+	switch {
+	case errors.Is(err, errs.ErrObjectNotFound):
+		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError(imageUploads.field, "uploaded image not found"))
+	case errors.Is(err, errs.ErrPayloadTooLarge):
+		reason := fmt.Sprintf("image exceeds %d MB", imageUploads.maxBytes>>20)
+
+		return nil, fmt.Errorf("%s: %w: %w", fc, errs.NewValidationError(imageUploads.field, reason), err)
+	case err != nil:
+		return nil, fmt.Errorf("%s: download %s: %w: %w", fc, key, errs.ErrServiceUnavailable, err)
+	}
+
+	return &coverImage{data: data}, nil
+}
+
 // storeImages puts every new image in place and returns the article's image URLs
 // in request order plus the keys of the objects it created.
 func (s *NewsService) storeImages(ctx context.Context, slug string, items []imageItem) ([]string, []string, error) {
@@ -316,7 +404,7 @@ func (s *NewsService) storeImages(ctx context.Context, slug string, items []imag
 		switch {
 		case item.keepURL != "":
 			urls = append(urls, item.keepURL)
-		case item.pendingKey != "":
+		case item.pendingKey != "" && item.image == nil:
 			key, imageURL, err := s.copyPending(ctx, imageUploads, slug, item.pendingKey, item.ext)
 			if err != nil {
 				return nil, created, fmt.Errorf("%s: %w", fc, err)
@@ -324,8 +412,14 @@ func (s *NewsService) storeImages(ctx context.Context, slug string, items []imag
 			created = append(created, key)
 			urls = append(urls, imageURL)
 		case item.image != nil:
-			key := newArticleKey(imageUploads.articlePrefix, slug, item.image.ext)
-			imageURL, err := s.media.Upload(ctx, key, bytes.NewReader(item.image.data), item.image.contentType)
+			var key, imageURL string
+			var err error
+			if item.image.name != "" {
+				key, imageURL, err = uploadNamed(ctx, s.media.Upload, imageUploads.articlePrefix, item.image, imageUploads.field)
+			} else {
+				key = newArticleKey(imageUploads.articlePrefix, slug, item.image.ext)
+				imageURL, err = s.media.Upload(ctx, key, bytes.NewReader(item.image.data), item.image.contentType)
+			}
 			if err != nil {
 				if !errors.Is(err, errs.ErrInvalidInput) && !errors.Is(err, errs.ErrPayloadTooLarge) {
 					err = fmt.Errorf("%w: %w", errs.ErrServiceUnavailable, err)
@@ -431,11 +525,18 @@ func (s *NewsService) inspectPending(ctx context.Context, kind uploadKind, key s
 	}
 
 	// The key is a verified pending upload, so the rejected file is safe to drop now.
+	s.deleteRejectedUpload(ctx, key)
+
+	return "", fmt.Errorf("%s: %w", fc, errs.NewValidationError(kind.field, reason))
+}
+
+// deleteRejectedUpload drops a verified pending upload whose content was rejected.
+func (s *NewsService) deleteRejectedUpload(ctx context.Context, key string) {
+	const fc = "newsService_deleteRejectedUpload"
+
 	if err := s.media.Delete(ctx, key); err != nil {
 		s.logger.ErrorContext(ctx, "failed to delete rejected news upload", "fc", fc, "key", key, "error", err)
 	}
-
-	return "", fmt.Errorf("%s: %w", fc, errs.NewValidationError(kind.field, reason))
 }
 
 // copyPending copies a checked pending upload under the article's own key and
@@ -468,6 +569,16 @@ func (s *NewsService) isStorageURL(raw string) bool {
 	return s.coverBaseURL != "" && strings.HasPrefix(raw, strings.TrimRight(s.coverBaseURL, "/")+"/")
 }
 
+// archiveKey extracts the storage key of a stored cover or article photo, which any
+// article may copy; it needs media storage to read the object.
+func (s *NewsService) archiveKey(objectURL string) (string, bool) {
+	if key, ok := s.ownedMediaKey(objectURL, coverKeyPrefix); ok {
+		return key, true
+	}
+
+	return s.ownedMediaKey(objectURL, imageUploads.articlePrefix)
+}
+
 // ownedMediaKey extracts the storage key of an object the article owns under prefix.
 // Unsafe key shapes never qualify, and without media storage nothing is owned.
 func (s *NewsService) ownedMediaKey(objectURL string, prefix string) (string, bool) {
@@ -475,8 +586,8 @@ func (s *NewsService) ownedMediaKey(objectURL string, prefix string) (string, bo
 		return "", false
 	}
 
-	key := strings.TrimPrefix(objectURL, strings.TrimRight(s.coverBaseURL, "/")+"/")
-	if !strings.HasPrefix(key, prefix) || strings.HasPrefix(key, "/") || strings.Contains(key, "..") {
+	key, err := url.PathUnescape(strings.TrimPrefix(objectURL, strings.TrimRight(s.coverBaseURL, "/")+"/"))
+	if err != nil || !strings.HasPrefix(key, prefix) || strings.HasPrefix(key, "/") || strings.Contains(key, "..") {
 		return "", false
 	}
 

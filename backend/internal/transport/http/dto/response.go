@@ -6,43 +6,60 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/maxaixs/mandat/backend/internal/models"
+	"github.com/maxaixs/mandat/backend/internal/service"
 )
 
 // NewsResponse is a news article as returned by the API.
 type NewsResponse struct {
-	ID          uuid.UUID      `json:"id"`
-	Slug        string         `json:"slug"`
-	Category    string         `json:"category"`
-	Title       string         `json:"title"`
-	Description string         `json:"description"`
-	Text        string         `json:"text"`
-	Language    string         `json:"language"`
-	Status      string         `json:"status"`
-	Views       int64          `json:"views"`
-	MainEvent   bool           `json:"main_event"`
-	Hero        bool           `json:"hero"`
-	ImageURL    string         `json:"image_url"`
-	Source      string         `json:"source"`
-	SourceURL   string         `json:"source_url"`
-	Video       *VideoResponse `json:"video"`
-	Images      []string       `json:"images"`
-	PublishAt   *time.Time     `json:"publish_at"`
-	PublishedAt *time.Time     `json:"published_at"`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
+	ID          uuid.UUID `json:"id"`
+	Slug        string    `json:"slug"`
+	Category    string    `json:"category"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Text        string    `json:"text"`
+	// MetaDescription is the optional SEO description; empty means the description is used.
+	MetaDescription string          `json:"meta_description"`
+	Tags            []string        `json:"tags"`
+	Language        string          `json:"language"`
+	Status          string          `json:"status"`
+	Views           int64           `json:"views"`
+	MainEvent       bool            `json:"main_event"`
+	Hero            bool            `json:"hero"`
+	CoverURL        string          `json:"cover_url"`
+	CoverCaption    string          `json:"cover_caption"`
+	CoverAuthor     string          `json:"cover_author"`
+	Source          string          `json:"source"`
+	SourceURL       string          `json:"source_url"`
+	Video           *VideoResponse  `json:"video"`
+	Images          []ImageResponse `json:"images"`
+	PublishAt       *time.Time      `json:"publish_at"`
+	PublishedAt     *time.Time      `json:"published_at"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
 	// Translations are keyed by the non-original language codes; empty when disabled.
 	Translations map[string]*TranslationResponse `json:"translations"`
 }
 
 // TranslationResponse is an article translation shown in the admin panel.
 type TranslationResponse struct {
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Text        string    `json:"text"`
-	Status      string    `json:"status"`
-	Manual      bool      `json:"manual"`
-	Error       string    `json:"error"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	Title           string    `json:"title"`
+	Description     string    `json:"description"`
+	Text            string    `json:"text"`
+	MetaDescription string    `json:"meta_description"`
+	Tags            []string  `json:"tags"`
+	CoverCaption    string    `json:"cover_caption"`
+	ImageCaptions   []string  `json:"image_captions"`
+	Status          string    `json:"status"`
+	Manual          bool      `json:"manual"`
+	Error           string    `json:"error"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// SEOCheckResponse tells which SEO texts and link another article already uses.
+type SEOCheckResponse struct {
+	TitleTaken           bool `json:"title_taken"`
+	MetaDescriptionTaken bool `json:"meta_description_taken"`
+	SlugTaken            bool `json:"slug_taken"`
 }
 
 // ListResponse is a page of news articles.
@@ -53,13 +70,50 @@ type ListResponse struct {
 	HasMore bool            `json:"has_more"`
 }
 
+// ArchiveImageResponse is one stored photo of the admin image archive.
+type ArchiveImageResponse struct {
+	URL           string    `json:"url"`
+	Kind          string    `json:"kind"`
+	Caption       string    `json:"caption"`
+	Author        string    `json:"author"`
+	NewsSlug      string    `json:"news_slug"`
+	NewsTitle     string    `json:"news_title"`
+	NewsCreatedAt time.Time `json:"news_created_at"`
+}
+
+// ArchiveImagesResponse is a page of the admin image archive.
+type ArchiveImagesResponse struct {
+	Items   []*ArchiveImageResponse `json:"items"`
+	Page    int                     `json:"page"`
+	Limit   int                     `json:"limit"`
+	HasMore bool                    `json:"has_more"`
+}
+
+// ArchiveImagesToResponse maps a page of the image archive onto its response.
+func ArchiveImagesToResponse(result *service.ArchiveImagesResult) ArchiveImagesResponse {
+	items := make([]*ArchiveImageResponse, 0, len(result.Items))
+	for _, image := range result.Items {
+		items = append(items, &ArchiveImageResponse{
+			URL:           image.URL,
+			Kind:          string(image.Kind),
+			Caption:       image.Caption,
+			Author:        image.Author,
+			NewsSlug:      image.NewsSlug,
+			NewsTitle:     image.NewsTitle,
+			NewsCreatedAt: image.NewsCreatedAt,
+		})
+	}
+
+	return ArchiveImagesResponse{Items: items, Page: result.Page, Limit: result.Limit, HasMore: result.HasMore}
+}
+
 // PublicNewsResponse is a published article card returned by the public API.
 type PublicNewsResponse struct {
 	Slug        string     `json:"slug"`
 	Category    string     `json:"category"`
 	Title       string     `json:"title"`
 	Description string     `json:"description"`
-	ImageURL    string     `json:"image_url"`
+	CoverURL    string     `json:"cover_url"`
 	MainEvent   bool       `json:"main_event"`
 	Hero        bool       `json:"hero"`
 	Views       int64      `json:"views"`
@@ -83,20 +137,25 @@ type PublicNewsListResponse struct {
 
 // PublicNewsDetailResponse is a published article returned by the public API.
 type PublicNewsDetailResponse struct {
-	Slug        string         `json:"slug"`
-	Category    string         `json:"category"`
-	Title       string         `json:"title"`
-	Description string         `json:"description"`
-	Text        string         `json:"text"`
-	ImageURL    string         `json:"image_url"`
-	MainEvent   bool           `json:"main_event"`
-	Hero        bool           `json:"hero"`
-	Source      string         `json:"source"`
-	SourceURL   string         `json:"source_url"`
-	Video       *VideoResponse `json:"video"`
-	Images      []string       `json:"images"`
-	Views       int64          `json:"views"`
-	PublishedAt *time.Time     `json:"published_at"`
+	Slug        string `json:"slug"`
+	Category    string `json:"category"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Text        string `json:"text"`
+	// MetaDescription is the optional SEO description; empty means the description is used.
+	MetaDescription string          `json:"meta_description"`
+	Tags            []string        `json:"tags"`
+	CoverURL        string          `json:"cover_url"`
+	CoverCaption    string          `json:"cover_caption"`
+	CoverAuthor     string          `json:"cover_author"`
+	MainEvent       bool            `json:"main_event"`
+	Hero            bool            `json:"hero"`
+	Source          string          `json:"source"`
+	SourceURL       string          `json:"source_url"`
+	Video           *VideoResponse  `json:"video"`
+	Images          []ImageResponse `json:"images"`
+	Views           int64           `json:"views"`
+	PublishedAt     *time.Time      `json:"published_at"`
 	// Lang is the language the texts are in: the requested one, or the original as a fallback.
 	Lang string `json:"lang"`
 }
@@ -192,7 +251,7 @@ func NewsToPublicResponse(news *models.News) *PublicNewsResponse {
 		Category:    string(news.Category),
 		Title:       news.Title,
 		Description: news.Description,
-		ImageURL:    news.ImageURL,
+		CoverURL:    news.CoverURL,
 		MainEvent:   news.MainEvent,
 		Hero:        news.Hero,
 		Views:       news.Views,
@@ -208,21 +267,25 @@ func NewsToPublicDetailResponse(news *models.News) *PublicNewsDetailResponse {
 	}
 
 	return &PublicNewsDetailResponse{
-		Slug:        news.Slug,
-		Category:    string(news.Category),
-		Title:       news.Title,
-		Description: news.Description,
-		Text:        news.Text,
-		ImageURL:    news.ImageURL,
-		MainEvent:   news.MainEvent,
-		Hero:        news.Hero,
-		Source:      news.Source,
-		SourceURL:   news.SourceURL,
-		Video:       VideoToResponse(news.Video),
-		Images:      ImagesToResponse(news.ImageURLs),
-		Views:       news.Views,
-		PublishedAt: news.PublishedAt,
-		Lang:        news.Language,
+		Slug:            news.Slug,
+		Category:        string(news.Category),
+		Title:           news.Title,
+		Description:     news.Description,
+		Text:            news.Text,
+		MetaDescription: news.MetaDescription,
+		Tags:            StringsToResponse(news.Tags),
+		CoverURL:        news.CoverURL,
+		CoverCaption:    news.CoverCaption,
+		CoverAuthor:     news.CoverAuthor,
+		MainEvent:       news.MainEvent,
+		Hero:            news.Hero,
+		Source:          news.Source,
+		SourceURL:       news.SourceURL,
+		Video:           VideoToResponse(news.Video),
+		Images:          ImagesToResponse(news),
+		Views:           news.Views,
+		PublishedAt:     news.PublishedAt,
+		Lang:            news.Language,
 	}
 }
 
@@ -233,26 +296,30 @@ func NewsToResponse(news *models.News) *NewsResponse {
 	}
 
 	return &NewsResponse{
-		ID:          news.ID,
-		Slug:        news.Slug,
-		Category:    string(news.Category),
-		Title:       news.Title,
-		Description: news.Description,
-		Text:        news.Text,
-		Language:    news.Language,
-		Status:      string(news.Status),
-		Views:       news.Views,
-		MainEvent:   news.MainEvent,
-		Hero:        news.Hero,
-		ImageURL:    news.ImageURL,
-		Source:      news.Source,
-		SourceURL:   news.SourceURL,
-		Video:       VideoToResponse(news.Video),
-		Images:      ImagesToResponse(news.ImageURLs),
-		PublishAt:   news.PublishAt,
-		PublishedAt: news.PublishedAt,
-		CreatedAt:   news.CreatedAt,
-		UpdatedAt:   news.UpdatedAt,
+		ID:              news.ID,
+		Slug:            news.Slug,
+		Category:        string(news.Category),
+		Title:           news.Title,
+		Description:     news.Description,
+		Text:            news.Text,
+		MetaDescription: news.MetaDescription,
+		Tags:            StringsToResponse(news.Tags),
+		Language:        news.Language,
+		Status:          string(news.Status),
+		Views:           news.Views,
+		MainEvent:       news.MainEvent,
+		Hero:            news.Hero,
+		CoverURL:        news.CoverURL,
+		CoverCaption:    news.CoverCaption,
+		CoverAuthor:     news.CoverAuthor,
+		Source:          news.Source,
+		SourceURL:       news.SourceURL,
+		Video:           VideoToResponse(news.Video),
+		Images:          ImagesToResponse(news),
+		PublishAt:       news.PublishAt,
+		PublishedAt:     news.PublishedAt,
+		CreatedAt:       news.CreatedAt,
+		UpdatedAt:       news.UpdatedAt,
 
 		Translations: TranslationsToResponse(news.Translations),
 	}
@@ -264,13 +331,17 @@ func TranslationsToResponse(translations map[models.Lang]*models.Translation) ma
 	result := make(map[string]*TranslationResponse, len(translations))
 	for lang, translation := range translations {
 		result[string(lang)] = &TranslationResponse{
-			Title:       translation.Title,
-			Description: translation.Description,
-			Text:        translation.Text,
-			Status:      string(translation.Status),
-			Manual:      translation.Manual,
-			Error:       translation.Error,
-			UpdatedAt:   translation.UpdatedAt,
+			Title:           translation.Title,
+			Description:     translation.Description,
+			Text:            translation.Text,
+			MetaDescription: translation.MetaDescription,
+			Tags:            StringsToResponse(translation.Tags),
+			CoverCaption:    translation.CoverCaption,
+			ImageCaptions:   StringsToResponse(translation.ImageCaptions),
+			Status:          string(translation.Status),
+			Manual:          translation.Manual,
+			Error:           translation.Error,
+			UpdatedAt:       translation.UpdatedAt,
 		}
 	}
 

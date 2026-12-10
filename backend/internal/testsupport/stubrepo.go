@@ -3,6 +3,7 @@ package testsupport
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 
@@ -13,8 +14,10 @@ import (
 
 // StubRepo is an in-memory implementation of the news repository.
 type StubRepo struct {
-	Items               map[uuid.UUID]*models.News
-	Conflicts           map[string]bool
+	Items     map[uuid.UUID]*models.News
+	Conflicts map[string]bool
+	// SlugHistory maps a replaced slug to the article that used it.
+	SlugHistory         map[string]uuid.UUID
 	CreateErr           error
 	GetErr              error
 	ListErr             error
@@ -34,13 +37,17 @@ type StubRepo struct {
 	LastHeroLang      models.Lang
 	LastSearchLang    models.Lang
 	LastLocalizedLang models.Lang
+	// LastArchivePrefix and LastArchiveQuery record the last ListArchiveImages call.
+	LastArchivePrefix string
+	LastArchiveQuery  string
 }
 
 // NewStubRepo creates an empty StubRepo.
 func NewStubRepo() *StubRepo {
 	return &StubRepo{
-		Items:     map[uuid.UUID]*models.News{},
-		Conflicts: map[string]bool{},
+		Items:       map[uuid.UUID]*models.News{},
+		Conflicts:   map[string]bool{},
+		SlugHistory: map[string]uuid.UUID{},
 	}
 }
 
@@ -93,11 +100,20 @@ func (s *StubRepo) GetBySlug(_ context.Context, slug string) (*models.News, erro
 	return nil, errs.ErrNewsNotFound
 }
 
-// GetLocalizedBySlug returns the stored original as if no translation were done.
+// GetLocalizedBySlug returns the stored original as if no translation were done;
+// an old slug resolves to the article that used it.
 func (s *StubRepo) GetLocalizedBySlug(ctx context.Context, slug string, lang models.Lang) (*models.News, error) {
 	s.LastLocalizedLang = lang
 
-	return s.GetBySlug(ctx, slug)
+	news, err := s.GetBySlug(ctx, slug)
+	if !errors.Is(err, errs.ErrNewsNotFound) {
+		return news, err
+	}
+	if id, ok := s.SlugHistory[slug]; ok {
+		return s.GetByID(ctx, id)
+	}
+
+	return nil, err
 }
 
 // GetByID returns a stored article or errs.ErrNewsNotFound.
@@ -307,10 +323,74 @@ func (s *StubRepo) Update(_ context.Context, news *models.News) error {
 		}
 	}
 
+	if previous := s.Items[news.ID].Slug; previous != news.Slug {
+		delete(s.SlugHistory, news.Slug)
+		s.SlugHistory[previous] = news.ID
+	}
+
 	stored := *news
 	s.Items[news.ID] = &stored
 
 	return nil
+}
+
+// SlugTaken reports a slug that another article uses now or used before.
+func (s *StubRepo) SlugTaken(_ context.Context, slug string, excludeID uuid.UUID) (bool, error) {
+	for id, item := range s.Items {
+		if id != excludeID && item.Slug == slug {
+			return true, nil
+		}
+	}
+	owner, ok := s.SlugHistory[slug]
+
+	return ok && owner != excludeID, nil
+}
+
+// ListArchiveImages lists the covers and photos under urlPrefix whose article title, caption
+// or author contains query (case-insensitive): newest article first, cover before photos.
+// ListErr fails it.
+func (s *StubRepo) ListArchiveImages(
+	_ context.Context,
+	urlPrefix string,
+	query string,
+	limit int,
+	offset int,
+) ([]*models.ArchiveImage, error) {
+	s.LastArchivePrefix, s.LastArchiveQuery = urlPrefix, query
+	if s.ListErr != nil {
+		return nil, s.ListErr
+	}
+
+	articles := make([]*models.News, 0, len(s.Items))
+	for _, item := range s.Items {
+		articles = append(articles, item)
+	}
+	sort.Slice(articles, func(i, j int) bool {
+		if !articles[i].CreatedAt.Equal(articles[j].CreatedAt) {
+			return articles[i].CreatedAt.After(articles[j].CreatedAt)
+		}
+		return articles[i].ID.String() < articles[j].ID.String()
+	})
+
+	var images []*models.ArchiveImage
+	for _, news := range articles {
+		candidates := []*models.ArchiveImage{archiveImage(news, models.ArchiveKindCover, news.CoverURL,
+			news.CoverCaption, news.CoverAuthor)}
+		for i, url := range news.ImageURLs {
+			candidates = append(candidates, archiveImage(news, models.ArchiveKindImage, url,
+				at(news.ImageCaptions, i), at(news.ImageAuthors, i)))
+		}
+		for _, image := range candidates {
+			if strings.HasPrefix(image.URL, urlPrefix) && archiveMatches(image, query) {
+				images = append(images, image)
+			}
+		}
+	}
+
+	start := min(offset, len(images))
+	end := min(start+limit, len(images))
+
+	return images[start:end], nil
 }
 
 // Delete removes a stored article.
@@ -323,8 +403,35 @@ func (s *StubRepo) Delete(_ context.Context, id uuid.UUID) error {
 	}
 
 	delete(s.Items, id)
+	for slug, owner := range s.SlugHistory {
+		if owner == id {
+			delete(s.SlugHistory, slug)
+		}
+	}
 
 	return nil
+}
+
+// FindSEODuplicates reports another stored article with the same title or non-empty
+// SEO description, ignoring case and repeated whitespace like the Postgres query.
+func (s *StubRepo) FindSEODuplicates(
+	_ context.Context,
+	excludeID uuid.UUID,
+	title string,
+	metaDescription string,
+) (models.SEODuplicates, error) {
+	var duplicates models.SEODuplicates
+	titleKey, metaKey := seoKey(title), seoKey(metaDescription)
+	for id, item := range s.Items {
+		if id == excludeID {
+			continue
+		}
+		duplicates.Title = duplicates.Title || seoKey(item.Title) == titleKey
+		duplicates.MetaDescription = duplicates.MetaDescription ||
+			(metaKey != "" && seoKey(item.MetaDescription) == metaKey)
+	}
+
+	return duplicates, nil
 }
 
 // newerFirst orders by publication time, newest first, then by ID like the SQL.
@@ -364,4 +471,44 @@ func heroPick(newestFirst []*models.News) *models.News {
 	}
 
 	return nil
+}
+
+// seoKey normalizes a text for the SEO uniqueness comparison.
+func seoKey(text string) string {
+	return strings.ToLower(strings.Join(strings.Fields(text), " "))
+}
+
+// archiveImage describes one stored photo of news.
+func archiveImage(
+	news *models.News,
+	kind models.ArchiveKind,
+	url string,
+	caption string,
+	author string,
+) *models.ArchiveImage {
+	return &models.ArchiveImage{
+		URL: url, Kind: kind, Caption: caption, Author: author,
+		NewsSlug: news.Slug, NewsTitle: news.Title, NewsCreatedAt: news.CreatedAt,
+	}
+}
+
+// at returns values[i], or "" past its end.
+func at(values []string, i int) string {
+	if i < len(values) {
+		return values[i]
+	}
+
+	return ""
+}
+
+// archiveMatches reports an empty query or one found in the title, caption or author.
+func archiveMatches(image *models.ArchiveImage, query string) bool {
+	query = strings.ToLower(query)
+	for _, text := range []string{image.NewsTitle, image.Caption, image.Author} {
+		if strings.Contains(strings.ToLower(text), query) {
+			return true
+		}
+	}
+
+	return false
 }

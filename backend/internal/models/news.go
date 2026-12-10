@@ -73,19 +73,29 @@ type News struct {
 	Title       string
 	Description string
 	Text        string
-	Language    string
-	Status      Status
-	Views       int64
-	MainEvent   bool
+	// MetaDescription is the optional SEO description; the page falls back to Description.
+	MetaDescription string
+	// Tags are shown at the end of the article and searchable; never nil after a read.
+	Tags      []string
+	Language  string
+	Status    Status
+	Views     int64
+	MainEvent bool
 	// Hero marks the site-wide «Головна подія» shown in the home-page hero.
-	Hero      bool
-	ImageURL  string
-	Source    string
-	SourceURL string
+	Hero     bool
+	CoverURL string
+	// CoverCaption and CoverAuthor describe the cover; both are optional.
+	CoverCaption string
+	CoverAuthor  string
+	Source       string
+	SourceURL    string
 	// Video is nil when the article has no video.
 	Video *Video
 	// ImageURLs are the extra images in display order; empty means none.
 	ImageURLs []string
+	// ImageCaptions and ImageAuthors are aligned with ImageURLs; entries may be empty.
+	ImageCaptions []string
+	ImageAuthors  []string
 	// PublishAt is when a scheduled draft goes live; nil when it is not scheduled.
 	PublishAt   *time.Time
 	PublishedAt *time.Time
@@ -93,6 +103,34 @@ type News struct {
 	UpdatedAt   time.Time
 	// Translations holds the non-original languages; filled only for the admin panel.
 	Translations map[Lang]*Translation
+}
+
+// ArchiveKind tells whether an archive photo is an article cover or one of its photos.
+type ArchiveKind string
+
+// Archive photo kinds.
+const (
+	ArchiveKindCover ArchiveKind = "cover"
+	ArchiveKindImage ArchiveKind = "image"
+)
+
+// ArchiveImage is one photo kept in the storage, with the article that uses it.
+type ArchiveImage struct {
+	URL           string
+	Kind          ArchiveKind
+	Caption       string
+	Author        string
+	NewsSlug      string
+	NewsTitle     string
+	NewsCreatedAt time.Time
+}
+
+// SEODuplicates reports which SEO texts of an article another article already uses.
+type SEODuplicates struct {
+	Title           bool
+	MetaDescription bool
+	// Slug reports a requested link that another article uses now or used before.
+	Slug bool
 }
 
 // ListFilter selects a window of news: up to Limit rows after skipping Offset.

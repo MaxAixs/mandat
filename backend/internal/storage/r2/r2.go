@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -91,9 +92,9 @@ func NewClient(cfg Config, api S3API, opts ...Option) (*Client, error) {
 	return client, nil
 }
 
-// Upload stores body under key and returns its public URL.
-// Content sniffing is authoritative: the declared content type is ignored
-// and the key extension must agree with the sniffed image type.
+// Upload stores body under key and returns its public URL. An object is never overwritten:
+// an existing key is errs.ErrConflict. Content sniffing is authoritative: the declared
+// content type is ignored and the key extension must agree with the sniffed image type.
 func (c *Client) Upload(ctx context.Context, key string, body io.Reader, contentType string) (string, error) {
 	if key == "" {
 		return "", fmt.Errorf("%w: empty object key", errs.ErrInvalidInput)
@@ -123,8 +124,13 @@ func (c *Client) Upload(ctx context.Context, key string, body io.Reader, content
 		Key:         aws.String(key),
 		Body:        bytes.NewReader(data),
 		ContentType: aws.String(sniffed),
+		IfNoneMatch: aws.String("*"),
 	})
 	if err != nil {
+		if isTaken(err) {
+			err = fmt.Errorf("%w: %w", errs.ErrConflict, err)
+		}
+
 		return "", fmt.Errorf("put %s: %w", key, err)
 	}
 
@@ -230,13 +236,41 @@ func (c *Client) Copy(ctx context.Context, srcKey string, dstKey string) (string
 	_, err := c.api.CopyObject(ctx, &s3.CopyObjectInput{
 		Bucket:     aws.String(c.cfg.Bucket),
 		Key:        aws.String(dstKey),
-		CopySource: aws.String(c.cfg.Bucket + "/" + srcKey),
+		CopySource: aws.String(c.cfg.Bucket + "/" + escapeKey(srcKey)),
 	})
 	if err != nil {
 		return "", fmt.Errorf("%s: copy %s to %s: %w", fc, srcKey, dstKey, objectError(err))
 	}
 
 	return c.publicURL(dstKey), nil
+}
+
+// Download reads the whole object at key; an object longer than maxBytes is rejected.
+func (c *Client) Download(ctx context.Context, key string, maxBytes int64) ([]byte, error) {
+	const fc = "r2Client_Download"
+
+	if key == "" || maxBytes <= 0 {
+		return nil, fmt.Errorf("%s: %w: empty object key or non-positive size cap", fc, errs.ErrInvalidInput)
+	}
+
+	obj, err := c.api.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(c.cfg.Bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: get %s: %w", fc, key, objectError(err))
+	}
+	defer obj.Body.Close()
+
+	data, err := io.ReadAll(io.LimitReader(obj.Body, maxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%s: read %s: %w", fc, key, err)
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("%s: %w: %s exceeds %d bytes", fc, errs.ErrPayloadTooLarge, key, maxBytes)
+	}
+
+	return data, nil
 }
 
 // checkExtMIME rejects a key whose extension disagrees with sniffed content.
@@ -257,9 +291,10 @@ func checkExtMIME(key, sniffed string) error {
 	return nil
 }
 
-// publicURL exposes the delivery address of key without credentials.
+// publicURL exposes the delivery address of key without credentials; a named key
+// (Cyrillic, spaces) is escaped segment by segment.
 func (c *Client) publicURL(key string) string {
-	return strings.TrimRight(c.cfg.PublicBase(), "/") + "/" + strings.TrimLeft(key, "/")
+	return strings.TrimRight(c.cfg.PublicBase(), "/") + "/" + escapeKey(strings.TrimLeft(key, "/"))
 }
 
 // objectError marks missing-object API errors with errs.ErrObjectNotFound.
@@ -269,6 +304,26 @@ func objectError(err error) error {
 	}
 
 	return err
+}
+
+// isTaken reports a conditional put refused because the key already holds an object.
+func isTaken(err error) bool {
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+
+	return apiErr.ErrorCode() == "PreconditionFailed" || apiErr.ErrorCode() == "ConditionalRequestConflict"
+}
+
+// escapeKey escapes every path segment of key for use in a URL.
+func escapeKey(key string) string {
+	segments := strings.Split(key, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+
+	return strings.Join(segments, "/")
 }
 
 // isNotFound reports missing-object API errors.

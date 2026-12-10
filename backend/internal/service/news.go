@@ -11,29 +11,40 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
+	"path"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/maxaixs/mandat/backend/internal/errs"
+	"github.com/maxaixs/mandat/backend/internal/image/imgconverter"
 	"github.com/maxaixs/mandat/backend/internal/models"
 )
+
+// slugTakenReason rejects a link another article uses now or used before.
+const slugTakenReason = "another article already uses this link"
 
 // Pagination limits for news lists.
 const (
 	DefaultPageLimit = 20
 	MaxPageLimit     = 100
-	// maxSlugAttempts limits suffix attempts when an auto-generated slug collides.
-	maxSlugAttempts = 10
+)
+
+// Image archive limits: photos per page by default and the search query length.
+const (
+	DefaultArchiveLimit = 24
+	MaxArchiveQueryLen  = 100
 )
 
 // Limits for published-news title search.
 const (
 	DefaultSearchLimit = 7
 	MaxSearchLimit     = 20
-	MaxSearchQueryLen  = 20
+	MaxSearchQueryLen  = 40
 )
 
 // MaxCoverBytes caps one cover image, uploaded or fetched from a pasted URL.
@@ -44,6 +55,13 @@ const MaxCoverBytes = 10 << 20
 const (
 	coverKeyPrefix      = "covers/"
 	coverKeySuffixBytes = 4
+)
+
+// Stored file names the editor types: at most MaxFileNameLen characters; a taken name is
+// numbered <name>-2 … <name>-MaxFileNameAttempts.
+const (
+	MaxFileNameLen      = 100
+	MaxFileNameAttempts = 100
 )
 
 // pendingKeyPrefix holds direct uploads until an article claims them; an R2
@@ -60,6 +78,18 @@ type NewsRepository interface {
 	ListHomeFeed(ctx context.Context, filter models.ListFilter) ([]*models.News, error)
 	GetHero(ctx context.Context, lang models.Lang) (*models.News, error)
 	SearchPublished(ctx context.Context, query string, lang models.Lang, limit int) ([]*models.News, error)
+	FindSEODuplicates(ctx context.Context, excludeID uuid.UUID, title string, metaDescription string) (models.SEODuplicates, error)
+	// SlugTaken reports a slug that an article other than excludeID uses now or used before.
+	SlugTaken(ctx context.Context, slug string, excludeID uuid.UUID) (bool, error)
+	// ListArchiveImages lists stored covers and photos whose URL starts with urlPrefix and whose
+	// article title, caption or author contains query: newest article first, cover first.
+	ListArchiveImages(
+		ctx context.Context,
+		urlPrefix string,
+		query string,
+		limit int,
+		offset int,
+	) ([]*models.ArchiveImage, error)
 	Update(ctx context.Context, news *models.News) error
 	Delete(ctx context.Context, id uuid.UUID) error
 }
@@ -79,6 +109,7 @@ type MediaStorage interface {
 	Upload(ctx context.Context, key string, body io.Reader, contentType string) (string, error)
 	Inspect(ctx context.Context, key string, n int) (int64, []byte, error)
 	Copy(ctx context.Context, srcKey string, dstKey string) (string, error)
+	Download(ctx context.Context, key string, maxBytes int64) ([]byte, error)
 	Delete(ctx context.Context, key string) error
 }
 
@@ -96,9 +127,15 @@ type TranslationNotifier interface {
 }
 
 // ImageFetcher downloads pasted image URLs for cover storage.
-// The service owns this contract; internal/imgdownloader implements it.
+// The service owns this contract; internal/image/imgdownloader implements it.
 type ImageFetcher interface {
 	Fetch(ctx context.Context, url string) ([]byte, string, error)
+}
+
+// ImageProcessor turns an accepted article photo into the stored WebP 1280×800.
+// The service owns this contract; internal/image/imgconverter implements it.
+type ImageProcessor interface {
+	ToWebP(data []byte) ([]byte, error)
 }
 
 // NewsService implements the business rules for news articles.
@@ -111,13 +148,15 @@ type NewsService struct {
 	media        MediaStorage
 	translations NewsTranslationStore
 	notifier     TranslationNotifier
+	processor    ImageProcessor
 }
 
 // NewNewsService creates a NewsService. Storage is required for cover uploads;
 // a nil fetcher stores pasted image URLs as-is instead of downloading them.
 // translations serves the admin translation views and edits (nil disables them);
 // notifier (may be nil) is woken after every save that can queue translations.
-// media stores uploaded videos and images (nil disables uploads).
+// media stores uploaded videos and images (nil disables uploads). processor converts every
+// new cover and gallery photo to WebP 1280×800; nil stores photos as they came.
 func NewNewsService(
 	repo NewsRepository,
 	logger *slog.Logger,
@@ -127,6 +166,7 @@ func NewNewsService(
 	fetcher ImageFetcher,
 	translations NewsTranslationStore,
 	notifier TranslationNotifier,
+	processor ImageProcessor,
 ) *NewsService {
 	return &NewsService{
 		repo:         repo,
@@ -137,25 +177,38 @@ func NewNewsService(
 		fetcher:      fetcher,
 		translations: translations,
 		notifier:     notifier,
+		processor:    processor,
 	}
 }
 
 // NewsInput is the editable article payload accepted by the service.
 // Category and Status are domain enums validated by the service.
 type NewsInput struct {
+	// Slug is the requested article link; empty derives it from the title (create)
+	// or keeps the current one (update).
+	Slug        string
 	Category    models.Category
 	Title       string
 	Description string
 	Text        string
-	Language    string
-	Status      models.Status
-	MainEvent   bool
+	// MetaDescription is the optional SEO description.
+	MetaDescription string
+	// Tags are normalized by the service: trimmed, without empty entries and case repeats.
+	Tags      []string
+	Language  string
+	Status    models.Status
+	MainEvent bool
 	// Hero assigns the site-wide «Головна подія».
-	Hero      bool
-	ImageURL  string
-	Source    string
-	SourceURL string
-	// Cover, when non-nil, uploads a new cover image and replaces ImageURL.
+	Hero     bool
+	CoverURL string
+	// CoverCaption and CoverAuthor describe the cover.
+	CoverCaption string
+	CoverAuthor  string
+	// CoverFileName names the stored cover file; empty keeps the automatic name.
+	CoverFileName string
+	Source        string
+	SourceURL     string
+	// Cover, when non-nil, uploads a new cover image and replaces CoverURL.
 	Cover *CoverUpload
 	// VideoKey names a finished direct upload; it wins over VideoURL.
 	VideoKey string
@@ -163,10 +216,21 @@ type NewsInput struct {
 	// Both empty means no video.
 	VideoURL string
 	// Images is the ordered image list: pending upload keys, current image URLs
-	// to keep, or image links to download. Nil keeps the current images.
-	Images []string
+	// to keep, or image links to download, each with its caption and author.
+	// Nil keeps the current images with their captions and authors.
+	Images []ImageInput
 	// PublishAt schedules a draft to go live at that time; nil removes the schedule.
 	PublishAt *time.Time
+}
+
+// ImageInput is one requested article image with its optional caption and author.
+type ImageInput struct {
+	URL     string
+	Caption string
+	Author  string
+	// FileName names the stored file; empty keeps the automatic name. A new name on a
+	// stored photo moves it.
+	FileName string
 }
 
 // CoverUpload is a raw cover file supplied with a create or update call.
@@ -186,11 +250,22 @@ type ListResult struct {
 	HasMore bool
 }
 
+// ArchiveImagesResult is a page of the image archive.
+type ArchiveImagesResult struct {
+	Items   []*models.ArchiveImage
+	Page    int
+	Limit   int
+	HasMore bool
+}
+
 // mediaPlan is the validated media of a create or update call, ready to store.
+// imageCaptions and imageAuthors follow images one to one.
 type mediaPlan struct {
-	cover  *coverImage
-	video  videoChange
-	images []imageItem
+	cover         *coverImage
+	video         videoChange
+	images        []imageItem
+	imageCaptions []string
+	imageAuthors  []string
 }
 
 // storedMedia lists the objects a call stored, so a failed save can remove them.
@@ -205,9 +280,12 @@ type coverImage struct {
 	data        []byte
 	ext         string
 	contentType string
+	// name is the file name the editor chose; empty means an automatic one.
+	name string
 }
 
-// Create derives a slug from the title and stores the article; an empty language means ua.
+// Create stores the article under the requested slug, or one derived from the title;
+// a slug another article uses now or used before is a field error. An empty language means ua.
 // The translations into the other languages are queued and the translator is notified.
 // Cover, video and images are validated before the row is written; if storing them
 // fails afterwards, the row is removed so no half-created article survives.
@@ -218,6 +296,12 @@ func (s *NewsService) Create(ctx context.Context, input NewsInput) (*models.News
 		input.Language = string(models.LangUA)
 	}
 	if err := validateNews(&input); err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+	if err := s.resolveSlug(ctx, &input, nil); err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+	if err := s.checkSEOUnique(ctx, uuid.Nil, input); err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 
@@ -235,6 +319,7 @@ func (s *NewsService) Create(ctx context.Context, input NewsInput) (*models.News
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 
+	_, imageCaptions, imageAuthors := splitImages(input.Images)
 	images, err := s.prepareImages(ctx, input.Images, nil)
 	if err != nil {
 		s.logFailure(ctx, "failed to prepare news images", fc, err)
@@ -242,10 +327,12 @@ func (s *NewsService) Create(ctx context.Context, input NewsInput) (*models.News
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 
-	draft := buildNews(input)
-	draft.Video = video.video
-	news, err := s.insertWithUniqueSlug(ctx, draft)
-	if err != nil {
+	news := buildNews(input)
+	news.Video = video.video
+	if err := s.repo.Create(ctx, news); err != nil {
+		if errors.Is(err, errs.ErrConflict) {
+			err = fmt.Errorf("%w: %w", errs.NewValidationError("slug", slugTakenReason), err)
+		}
 		s.logFailure(ctx, "failed to create news article", fc, err)
 
 		return nil, fmt.Errorf("%s: %w", fc, err)
@@ -257,7 +344,9 @@ func (s *NewsService) Create(ctx context.Context, input NewsInput) (*models.News
 		return news, nil
 	}
 
-	plan := mediaPlan{cover: cover, video: video, images: images}
+	plan := mediaPlan{
+		cover: cover, video: video, images: images, imageCaptions: imageCaptions, imageAuthors: imageAuthors,
+	}
 	stored, err := s.saveWithMedia(ctx, news, plan)
 	if err != nil {
 		s.logFailure(ctx, "failed to store news media, article removed", fc, err)
@@ -502,8 +591,8 @@ func (s *NewsService) SearchPublished(ctx context.Context, query string, lang st
 	return &ListResult{Items: items, Page: 1, Limit: resolvedLimit}, nil
 }
 
-// Update applies the editable fields of an existing article.
-// The slug is fixed at creation and never changes, so links stay valid.
+// Update applies the editable fields of an existing article. A new slug moves the
+// current one into history, so old links keep opening the article.
 // Translations made from a changed original are queued again and the translator is notified.
 func (s *NewsService) Update(ctx context.Context, slug string, input NewsInput) (*models.News, error) {
 	const fc = "newsService_Update"
@@ -528,8 +617,14 @@ func (s *NewsService) Update(ctx context.Context, slug string, input NewsInput) 
 		return nil, fmt.Errorf("%s: %w", fc,
 			errs.NewValidationError("publish_at", "the article is already published"))
 	}
+	if err := s.resolveSlug(ctx, &input, existing); err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+	if err := s.checkSEOUnique(ctx, existing.ID, input); err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
 
-	cover, err := s.prepareCover(ctx, &input, existing.ImageURL)
+	cover, err := s.prepareCover(ctx, &input, existing.CoverURL)
 	if err != nil {
 		s.logFailure(ctx, "failed to prepare news cover", fc, err)
 
@@ -543,6 +638,10 @@ func (s *NewsService) Update(ctx context.Context, slug string, input NewsInput) 
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 
+	_, imageCaptions, imageAuthors := splitImages(input.Images)
+	if input.Images == nil {
+		imageCaptions, imageAuthors = existing.ImageCaptions, existing.ImageAuthors
+	}
 	images, err := s.prepareImages(ctx, input.Images, existing.ImageURLs)
 	if err != nil {
 		s.logFailure(ctx, "failed to prepare news images", fc, err)
@@ -552,9 +651,14 @@ func (s *NewsService) Update(ctx context.Context, slug string, input NewsInput) 
 
 	news := buildUpdated(input, existing)
 	news.Video = video.video
-	plan := mediaPlan{cover: cover, video: video, images: images}
+	plan := mediaPlan{
+		cover: cover, video: video, images: images, imageCaptions: imageCaptions, imageAuthors: imageAuthors,
+	}
 	stored, err := s.saveWithMedia(ctx, news, plan)
 	if err != nil {
+		if errors.Is(err, errs.ErrConflict) {
+			err = fmt.Errorf("%w: %w", errs.NewValidationError("slug", slugTakenReason), err)
+		}
 		s.logFailure(ctx, "failed to update news article", fc, err)
 
 		return nil, fmt.Errorf("%s: %w", fc, err)
@@ -563,6 +667,162 @@ func (s *NewsService) Update(ctx context.Context, slug string, input NewsInput) 
 	s.notifyTranslations()
 
 	return news, nil
+}
+
+// ListArchiveImages returns a page of the photos kept in the storage (article covers and
+// photos) whose article title, caption or author contains query. Without storage it is empty.
+func (s *NewsService) ListArchiveImages(
+	ctx context.Context,
+	page int,
+	limit int,
+	query string,
+) (*ArchiveImagesResult, error) {
+	const fc = "newsService_ListArchiveImages"
+
+	limit, err := normalizePage(page, limit)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+	query = strings.TrimSpace(query)
+	if utf8.RuneCountInString(query) > MaxArchiveQueryLen {
+		reason := fmt.Sprintf("the search query must be at most %d characters", MaxArchiveQueryLen)
+
+		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("q", reason))
+	}
+
+	result := &ArchiveImagesResult{Items: []*models.ArchiveImage{}, Page: page, Limit: limit}
+	if s.media == nil || s.coverBaseURL == "" {
+		return result, nil
+	}
+
+	// One extra row reveals whether a next page exists.
+	prefix := strings.TrimRight(s.coverBaseURL, "/") + "/"
+	items, err := s.repo.ListArchiveImages(ctx, prefix, query, limit+1, (page-1)*limit)
+	if err != nil {
+		s.logFailure(ctx, "failed to list archive images", fc, err)
+
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+	if len(items) > limit {
+		items, result.HasMore = items[:limit], true
+	}
+	result.Items = items
+
+	return result, nil
+}
+
+// CheckSEO reports whether another article already uses title or metaDescription, and
+// whether newSlug is taken by another article now or before; slug names the edited article,
+// which is not compared with itself, and is empty for a new one.
+func (s *NewsService) CheckSEO(
+	ctx context.Context,
+	title string,
+	metaDescription string,
+	slug string,
+	newSlug string,
+) (models.SEODuplicates, error) {
+	const fc = "newsService_CheckSEO"
+
+	excludeID := uuid.Nil
+	if slug != "" {
+		news, err := s.repo.GetBySlug(ctx, slug)
+		if err != nil {
+			s.logFailure(ctx, "failed to load news article", fc, err)
+
+			return models.SEODuplicates{}, fmt.Errorf("%s: %w", fc, err)
+		}
+		excludeID = news.ID
+	}
+
+	var duplicates models.SEODuplicates
+	title, metaDescription = strings.TrimSpace(title), strings.TrimSpace(metaDescription)
+	if title != "" || metaDescription != "" {
+		found, err := s.repo.FindSEODuplicates(ctx, excludeID, title, metaDescription)
+		if err != nil {
+			s.logFailure(ctx, "failed to check news SEO duplicates", fc, err)
+
+			return models.SEODuplicates{}, fmt.Errorf("%s: %w", fc, err)
+		}
+		duplicates = found
+		duplicates.Title = found.Title && title != ""
+	}
+
+	if newSlug = strings.TrimSpace(newSlug); newSlug != "" {
+		taken, err := s.repo.SlugTaken(ctx, newSlug, excludeID)
+		if err != nil {
+			s.logFailure(ctx, "failed to check news slug", fc, err)
+
+			return models.SEODuplicates{}, fmt.Errorf("%s: %w", fc, err)
+		}
+		duplicates.Slug = taken
+	}
+
+	return duplicates, nil
+}
+
+// checkSEOUnique rejects publishing or scheduling an article whose title or SEO description
+// another article already uses; drafts are not checked.
+func (s *NewsService) checkSEOUnique(ctx context.Context, excludeID uuid.UUID, input NewsInput) error {
+	const fc = "newsService_checkSEOUnique"
+
+	if !publishing(input) {
+		return nil
+	}
+
+	duplicates, err := s.repo.FindSEODuplicates(ctx, excludeID, input.Title, input.MetaDescription)
+	if err != nil {
+		s.logFailure(ctx, "failed to check news SEO duplicates", fc, err)
+
+		return fmt.Errorf("%s: %w", fc, err)
+	}
+	if duplicates.Title {
+		return fmt.Errorf("%s: %w", fc, errs.NewValidationError("title", "another article already has this title"))
+	}
+	if duplicates.MetaDescription {
+		return fmt.Errorf("%s: %w", fc,
+			errs.NewValidationError("meta_description", "another article already has this SEO description"))
+	}
+
+	return nil
+}
+
+// resolveSlug sets input.Slug to the link the article is stored under. An empty slug derives
+// one from the title for a new article and keeps the current one on update; an unchanged
+// slug is not checked again, so legacy links with digits stay valid. existing is nil on create.
+func (s *NewsService) resolveSlug(ctx context.Context, input *NewsInput, existing *models.News) error {
+	const fc = "newsService_resolveSlug"
+
+	input.Slug = strings.TrimSpace(input.Slug)
+	excludeID := uuid.Nil
+	if existing != nil {
+		excludeID = existing.ID
+		if input.Slug == "" || input.Slug == existing.Slug {
+			input.Slug = existing.Slug
+
+			return nil
+		}
+	}
+
+	if input.Slug == "" {
+		input.Slug = defaultSlug(input.Title)
+		if input.Slug == "" {
+			return fmt.Errorf("%s: %w", fc, errs.NewValidationError("title", "cannot derive a link from the title, set it"))
+		}
+	} else if err := validateSlug(input.Slug); err != nil {
+		return fmt.Errorf("%s: %w", fc, err)
+	}
+
+	taken, err := s.repo.SlugTaken(ctx, input.Slug, excludeID)
+	if err != nil {
+		s.logFailure(ctx, "failed to check news slug", fc, err)
+
+		return fmt.Errorf("%s: %w", fc, err)
+	}
+	if taken {
+		return fmt.Errorf("%s: %w", fc, errs.NewValidationError("slug", slugTakenReason))
+	}
+
+	return nil
 }
 
 // SaveTranslation stores a hand-edited translation of the article in lang and returns the
@@ -575,15 +835,15 @@ func (s *NewsService) SaveTranslation(
 ) (*models.News, error) {
 	const fc = "newsService_SaveTranslation"
 
-	text.Title = strings.TrimSpace(text.Title)
-	text.Description = strings.TrimSpace(text.Description)
-	text.Text = strings.TrimSpace(text.Text)
-	if text.Title == "" {
+	if strings.TrimSpace(text.Title) == "" {
 		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("title", "title is required"))
 	}
 
 	news, target, err := s.translationTarget(ctx, slug, lang)
 	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+	if err := validateTranslation(&text, len(news.ImageURLs)); err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 
@@ -701,7 +961,7 @@ func (s *NewsService) Delete(ctx context.Context, slug string) error {
 		return fmt.Errorf("%s: %w", fc, err)
 	}
 
-	if key, owned := s.ownedCoverKey(existing.ImageURL); owned {
+	if key, owned := s.ownedCoverKey(existing.CoverURL); owned {
 		if err := s.storage.Delete(ctx, key); err != nil {
 			s.logger.ErrorContext(ctx, "failed to delete news cover", "fc", fc, "key", key, "error", err)
 		}
@@ -721,29 +981,54 @@ func (s *NewsService) Delete(ctx context.Context, slug string) error {
 
 // prepareCover reads and validates the cover before any write. A newly pasted
 // external image URL is downloaded and becomes the cover; currentURL (the
-// article's stored cover, empty on create) is kept as is. Nil means no cover.
+// article's stored cover, empty on create) is kept as is, unless the editor gave the
+// stored cover a new file name: then it is moved. Nil means no cover.
 func (s *NewsService) prepareCover(ctx context.Context, input *NewsInput, currentURL string) (*coverImage, error) {
 	const fc = "newsService_prepareCover"
 
-	var (
-		cover *coverImage
-		err   error
-	)
+	name, err := normalizeFileName(input.CoverFileName, "cover_file_name")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	var cover *coverImage
+	field := "cover"
+	ownKey, ownCover := s.ownedCoverKey(currentURL)
+	archiveKey, fromArchive := s.archiveKey(input.CoverURL)
 	switch {
 	case input.Cover != nil:
 		cover, err = readCover(input.Cover)
-	case s.fetcher != nil && input.ImageURL != currentURL && s.isExternalImageURL(input.ImageURL):
-		cover, err = s.fetchCover(ctx, input.ImageURL)
-		input.ImageURL = ""
+	case fromArchive && input.CoverURL != currentURL:
+		// Another article's photo is copied: a shared object would be deleted with either article.
+		field = "cover_url"
+		cover, err = s.downloadArchive(ctx, archiveKey, field)
+		input.CoverURL = ""
+	case s.fetcher != nil && input.CoverURL != currentURL && s.isExternalImageURL(input.CoverURL):
+		field = "cover_url"
+		cover, err = s.fetchCover(ctx, input.CoverURL)
+		input.CoverURL = ""
+	case ownCover && input.CoverURL == currentURL && name != "" && name != storedFileName(ownKey):
+		if s.media == nil {
+			return nil, fmt.Errorf("%s: %w: media storage is not configured", fc, errs.ErrServiceUnavailable)
+		}
+		field = "cover_file_name"
+		cover, err = s.downloadArchive(ctx, ownKey, field)
+		input.CoverURL = ""
 	default:
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
+
 	if s.storage == nil {
 		return nil, fmt.Errorf("%s: %w: cover storage is not configured", fc, errs.ErrServiceUnavailable)
 	}
+
+	if cover, err = s.toWebP(cover, field); err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+	cover.name = name
 
 	return cover, nil
 }
@@ -762,33 +1047,32 @@ func (s *NewsService) fetchCover(ctx context.Context, url string) (*coverImage, 
 
 	ext, ok := imageExtForMIME(mime)
 	if !ok {
-		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("image_url", "unsupported image type "+mime))
+		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("cover_url", "unsupported image type "+mime))
 	}
 
 	return &coverImage{data: data, ext: ext, contentType: mime}, nil
 }
 
-// insertWithUniqueSlug stores news, suffixing the slug (-2, -3, ...) on collisions.
-func (s *NewsService) insertWithUniqueSlug(ctx context.Context, news *models.News) (*models.News, error) {
-	const fc = "newsService_insertWithUniqueSlug"
+// toWebP converts an accepted photo into the stored WebP 1280×800; without a processor
+// the photo is kept as it came. A photo that cannot be decoded is a validation error on field.
+func (s *NewsService) toWebP(photo *coverImage, field string) (*coverImage, error) {
+	const fc = "newsService_toWebP"
 
-	baseSlug := news.Slug
-	for attempt := 1; attempt <= maxSlugAttempts; attempt++ {
-		candidate := *news
-		if attempt > 1 {
-			candidate.Slug = fmt.Sprintf("%s-%d", baseSlug, attempt)
-		}
-
-		err := s.repo.Create(ctx, &candidate)
-		if err == nil {
-			return &candidate, nil
-		}
-		if !errors.Is(err, errs.ErrConflict) {
-			return nil, fmt.Errorf("%s: %w", fc, err)
-		}
+	if s.processor == nil {
+		return photo, nil
 	}
 
-	return nil, fmt.Errorf("%s: no free slug for %q: %w", fc, baseSlug, errs.ErrConflict)
+	data, err := s.processor.ToWebP(photo.data)
+	switch {
+	case errors.Is(err, imgconverter.ErrUnsupportedImage), errors.Is(err, imgconverter.ErrImageTooLarge):
+		reason := fmt.Sprintf("image cannot be read or exceeds %d megapixels", imgconverter.MaxPixels/1_000_000)
+
+		return nil, fmt.Errorf("%s: %w: %w", fc, errs.NewValidationError(field, reason), err)
+	case err != nil:
+		return nil, fmt.Errorf("%s: %w: %w", fc, errs.ErrServiceUnavailable, err)
+	}
+
+	return &coverImage{data: data, ext: "webp", contentType: "image/webp"}, nil
 }
 
 // saveWithMedia stores the new cover, video and images, then saves the article.
@@ -803,7 +1087,7 @@ func (s *NewsService) saveWithMedia(ctx context.Context, news *models.News, plan
 			return storedMedia{}, fmt.Errorf("%s: %w", fc, err)
 		}
 		stored.coverKey = key
-		news.ImageURL = url
+		news.CoverURL = url
 	}
 
 	if plan.video.pendingKey != "" {
@@ -825,6 +1109,8 @@ func (s *NewsService) saveWithMedia(ctx context.Context, news *models.News, plan
 		return storedMedia{}, fmt.Errorf("%s: %w", fc, err)
 	}
 	news.ImageURLs = imageURLs
+	news.ImageCaptions = aligned(plan.imageCaptions, len(imageURLs))
+	news.ImageAuthors = aligned(plan.imageAuthors, len(imageURLs))
 
 	if err := s.repo.Update(ctx, news); err != nil {
 		s.discardMedia(ctx, stored)
@@ -869,7 +1155,7 @@ func (s *NewsService) releaseMedia(
 
 	var obsolete []string
 	if previous != nil {
-		oldCover, owned := s.ownedCoverKey(previous.ImageURL)
+		oldCover, owned := s.ownedCoverKey(previous.CoverURL)
 		if owned && stored.coverKey != "" && oldCover != stored.coverKey {
 			if err := s.storage.Delete(ctx, oldCover); err != nil {
 				s.logger.ErrorContext(ctx, "failed to delete replaced news cover",
@@ -903,13 +1189,19 @@ func (s *NewsService) releaseMedia(
 	}
 }
 
-// uploadCover stores cover under a fresh key and returns the key and its public URL.
-// Storage failures other than rejected content are reported as unavailable.
+// uploadCover stores cover under a fresh key, or under its chosen name, and returns the key
+// and its public URL. Storage failures other than rejected content are reported as unavailable.
 func (s *NewsService) uploadCover(ctx context.Context, slug string, cover *coverImage) (string, string, error) {
 	const fc = "newsService_uploadCover"
 
-	key := coverKey(slug, cover.ext)
-	url, err := s.storage.Upload(ctx, key, bytes.NewReader(cover.data), cover.contentType)
+	var key, url string
+	var err error
+	if cover.name != "" {
+		key, url, err = uploadNamed(ctx, s.storage.Upload, coverKeyPrefix, cover, "cover_file_name")
+	} else {
+		key = coverKey(slug, cover.ext)
+		url, err = s.storage.Upload(ctx, key, bytes.NewReader(cover.data), cover.contentType)
+	}
 	if err != nil {
 		if !errors.Is(err, errs.ErrInvalidInput) && !errors.Is(err, errs.ErrPayloadTooLarge) {
 			err = fmt.Errorf("%w: %w", errs.ErrServiceUnavailable, err)
@@ -943,8 +1235,8 @@ func (s *NewsService) ownedCoverKey(url string) (string, bool) {
 	if !strings.HasPrefix(url, prefix) {
 		return "", false
 	}
-	key := strings.TrimPrefix(url, prefix)
-	if !strings.HasPrefix(key, coverKeyPrefix) || strings.Contains(key, "..") || strings.HasPrefix(key, "/") {
+	key, err := neturl.PathUnescape(strings.TrimPrefix(url, prefix))
+	if err != nil || !strings.HasPrefix(key, coverKeyPrefix) || strings.Contains(key, "..") || strings.HasPrefix(key, "/") {
 		return "", false
 	}
 
@@ -989,6 +1281,25 @@ func normalizePage(page int, limit int) (int, error) {
 	return min(limit, MaxPageLimit), nil
 }
 
+// splitImages splits the requested images into their URLs, captions and authors;
+// nil stays nil, which keeps the current images.
+func splitImages(images []ImageInput) ([]string, []string, []string) {
+	if images == nil {
+		return nil, nil, nil
+	}
+
+	urls := make([]string, 0, len(images))
+	captions := make([]string, 0, len(images))
+	authors := make([]string, 0, len(images))
+	for _, image := range images {
+		urls = append(urls, image.URL)
+		captions = append(captions, image.Caption)
+		authors = append(authors, image.Author)
+	}
+
+	return urls, captions, authors
+}
+
 // buildNews maps validated input onto a domain article.
 func buildNews(input NewsInput) *models.News {
 	status := models.StatusDraft
@@ -998,22 +1309,26 @@ func buildNews(input NewsInput) *models.News {
 
 	now := time.Now().UTC()
 	news := &models.News{
-		ID:          uuid.New(),
-		Slug:        slugify(input.Title),
-		Category:    input.Category,
-		Title:       input.Title,
-		Description: input.Description,
-		Text:        input.Text,
-		Language:    input.Language,
-		Status:      status,
-		MainEvent:   input.MainEvent,
-		Hero:        input.Hero,
-		ImageURL:    input.ImageURL,
-		Source:      input.Source,
-		SourceURL:   input.SourceURL,
-		PublishAt:   input.PublishAt,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:              uuid.New(),
+		Slug:            input.Slug,
+		Category:        input.Category,
+		Title:           input.Title,
+		Description:     input.Description,
+		Text:            input.Text,
+		MetaDescription: input.MetaDescription,
+		Tags:            input.Tags,
+		Language:        input.Language,
+		Status:          status,
+		MainEvent:       input.MainEvent,
+		Hero:            input.Hero,
+		CoverURL:        input.CoverURL,
+		CoverCaption:    input.CoverCaption,
+		CoverAuthor:     input.CoverAuthor,
+		Source:          input.Source,
+		SourceURL:       input.SourceURL,
+		PublishAt:       input.PublishAt,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 	if status == models.StatusPublished {
 		news.PublishedAt = &now
@@ -1023,12 +1338,11 @@ func buildNews(input NewsInput) *models.News {
 }
 
 // buildUpdated maps validated input onto existing, keeping the system-owned
-// fields: ID, slug, views, creation and first publication time.
+// fields: ID, views, creation and first publication time.
 func buildUpdated(input NewsInput, existing *models.News) *models.News {
 	news := buildNews(input)
 
 	news.ID = existing.ID
-	news.Slug = existing.Slug
 	news.Views = existing.Views
 	news.CreatedAt = existing.CreatedAt
 	news.PublishedAt = existing.PublishedAt
@@ -1036,8 +1350,8 @@ func buildUpdated(input NewsInput, existing *models.News) *models.News {
 		publishedAt := news.UpdatedAt
 		news.PublishedAt = &publishedAt
 	}
-	if input.ImageURL == "" {
-		news.ImageURL = existing.ImageURL
+	if input.CoverURL == "" {
+		news.CoverURL = existing.CoverURL
 	}
 
 	return news
@@ -1091,4 +1405,74 @@ func coverKey(slug string, ext string) string {
 	_, _ = rand.Read(suffix) // crypto/rand.Read never fails; it aborts the program instead.
 
 	return coverKeyPrefix + slug + "-" + hex.EncodeToString(suffix) + "." + ext
+}
+
+// aligned returns exactly n values: missing ones are empty, extra ones are dropped.
+func aligned(values []string, n int) []string {
+	result := make([]string, n)
+	copy(result, values)
+
+	return result
+}
+
+// normalizeFileName checks a stored file name the editor typed, kept as typed apart from
+// surrounding spaces and a typed image extension; empty means an automatic name.
+func normalizeFileName(raw string, field string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", nil
+	}
+	if strings.HasPrefix(name, ".") {
+		return "", errs.NewValidationError(field, "the file name may not start with a dot")
+	}
+	if dot := strings.LastIndex(name, "."); dot > 0 {
+		if _, ok := ImageMIMEForExt(name[dot+1:]); ok {
+			name = strings.TrimSpace(name[:dot])
+		}
+	}
+
+	switch {
+	case utf8.RuneCountInString(name) > MaxFileNameLen:
+		reason := fmt.Sprintf("the file name must be at most %d characters", MaxFileNameLen)
+
+		return "", errs.NewValidationError(field, reason)
+	case !utf8.ValidString(name), strings.Contains(name, ".."), strings.ContainsAny(name, `/\?#%"<>|*`),
+		strings.ContainsFunc(name, unicode.IsControl):
+		return "", errs.NewValidationError(field, `the file name may not contain / \ ? # % " < > | * or ..`)
+	}
+
+	return name, nil
+}
+
+// storedFileName is the file name of a storage key: its last segment without the extension.
+func storedFileName(key string) string {
+	base := path.Base(key)
+
+	return strings.TrimSuffix(base, path.Ext(base))
+}
+
+// uploadNamed stores image as <prefix><image.name>.<ext>, numbering the name (-2, -3, …)
+// while upload reports the key taken; past MaxFileNameAttempts it is a validation error on field.
+func uploadNamed(
+	ctx context.Context,
+	upload func(ctx context.Context, key string, body io.Reader, contentType string) (string, error),
+	prefix string,
+	image *coverImage,
+	field string,
+) (string, string, error) {
+	for attempt := 1; attempt <= MaxFileNameAttempts; attempt++ {
+		key := prefix + image.name + "." + image.ext
+		if attempt > 1 {
+			key = fmt.Sprintf("%s%s-%d.%s", prefix, image.name, attempt, image.ext)
+		}
+
+		url, err := upload(ctx, key, bytes.NewReader(image.data), image.contentType)
+		if errors.Is(err, errs.ErrConflict) {
+			continue
+		}
+
+		return key, url, err
+	}
+
+	return "", "", errs.NewValidationError(field, "files with this name already exist, choose another name")
 }

@@ -31,6 +31,14 @@ type NewsService interface {
 	Delete(ctx context.Context, slug string) error
 	SaveTranslation(ctx context.Context, slug string, lang string, text models.TranslationText) (*models.News, error)
 	Retranslate(ctx context.Context, slug string, lang string) (*models.News, error)
+	ListArchiveImages(ctx context.Context, page int, limit int, query string) (*service.ArchiveImagesResult, error)
+	CheckSEO(
+		ctx context.Context,
+		title string,
+		metaDescription string,
+		slug string,
+		newSlug string,
+	) (models.SEODuplicates, error)
 }
 
 // NewsHandler exposes news administration endpoints.
@@ -55,8 +63,13 @@ func (h *NewsHandler) Register(r *gin.RouterGroup) {
 	news.DELETE("/:slug", h.Delete)
 	news.POST("/video-uploads", h.PresignVideoUpload)
 	news.POST("/image-uploads", h.PresignImageUpload)
+	news.POST("/seo-check", h.CheckSEO)
 	news.PUT("/:slug/translations/:lang", h.SaveTranslation)
 	news.POST("/:slug/translations/:lang/retranslate", h.Retranslate)
+
+	images := r.Group(routes.AdminImages)
+	images.Use(h.middlewares...)
+	images.GET("", h.ListArchiveImages)
 }
 
 // Create handles POST /api/admin/news.
@@ -113,6 +126,33 @@ func (h *NewsHandler) List(c *gin.Context) {
 		Limit:   result.Limit,
 		HasMore: result.HasMore,
 	})
+}
+
+// ListArchiveImages handles GET /api/admin/images?page=&limit=&q=: the photos kept in the
+// storage, with the article that uses each, for the editor's image archive.
+func (h *NewsHandler) ListArchiveImages(c *gin.Context) {
+	page, err := queryInt(c, "page", 1)
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	limit, err := queryInt(c, "limit", service.DefaultArchiveLimit)
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	result, err := h.svc.ListArchiveImages(c.Request.Context(), page, limit, c.Query("q"))
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.ArchiveImagesToResponse(result))
 }
 
 // GetBySlug handles GET /api/admin/news/:slug.
@@ -175,18 +215,24 @@ func (h *NewsHandler) bindInput(c *gin.Context) (service.NewsInput, error) {
 	}
 
 	req := dto.NewsRequest{
-		Category:    formField(form, "category"),
-		Title:       formField(form, "title"),
-		Description: formField(form, "description"),
-		Text:        formField(form, "text"),
-		Language:    formField(form, "language"),
-		Status:      formField(form, "status"),
-		ImageURL:    formField(form, "image_url"),
-		Source:      formField(form, "source"),
-		SourceURL:   formField(form, "source_url"),
-		VideoKey:    formField(form, "video_key"),
-		VideoURL:    formField(form, "video_url"),
-		Images:      form.Value["images"],
+		Slug:            formField(form, "slug"),
+		Category:        formField(form, "category"),
+		Title:           formField(form, "title"),
+		Description:     formField(form, "description"),
+		Text:            formField(form, "text"),
+		MetaDescription: formField(form, "meta_description"),
+		Tags:            form.Value["tags"],
+		Language:        formField(form, "language"),
+		Status:          formField(form, "status"),
+		CoverURL:        formField(form, "cover_url"),
+		CoverCaption:    formField(form, "cover_caption"),
+		CoverAuthor:     formField(form, "cover_author"),
+		CoverFileName:   formField(form, "cover_file_name"),
+		Source:          formField(form, "source"),
+		SourceURL:       formField(form, "source_url"),
+		VideoKey:        formField(form, "video_key"),
+		VideoURL:        formField(form, "video_url"),
+		Images:          formImages(form),
 	}
 
 	mainEvent, err := parseBoolField(formField(form, "main_event"))
@@ -250,6 +296,30 @@ func (h *NewsHandler) SaveTranslation(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.NewsToResponse(news))
 }
 
+// CheckSEO handles POST /api/admin/news/seo-check: whether another article already uses the
+// title, the SEO description or the requested link.
+func (h *NewsHandler) CheckSEO(c *gin.Context) {
+	var req dto.SEOCheckRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httptransport.WriteError(c, bindError(err))
+
+		return
+	}
+
+	duplicates, err := h.svc.CheckSEO(c.Request.Context(), req.Title, req.MetaDescription, req.Slug, req.NewSlug)
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.SEOCheckResponse{
+		TitleTaken:           duplicates.Title,
+		MetaDescriptionTaken: duplicates.MetaDescription,
+		SlugTaken:            duplicates.Slug,
+	})
+}
+
 // Retranslate handles POST /api/admin/news/:slug/translations/:lang/retranslate;
 // responds with the article and its translations.
 func (h *NewsHandler) Retranslate(c *gin.Context) {
@@ -277,6 +347,30 @@ func formField(form *multipart.Form, name string) string {
 	}
 
 	return values[0]
+}
+
+// formImages reads the multipart image list: repeated "images" values with the optional
+// "image_captions" and "image_authors" aligned to them. No "images" keeps the current images.
+func formImages(form *multipart.Form) []dto.ImageRequest {
+	urls, ok := form.Value["images"]
+	if !ok {
+		return nil
+	}
+
+	captions, authors := form.Value["image_captions"], form.Value["image_authors"]
+	images := make([]dto.ImageRequest, 0, len(urls))
+	for i, url := range urls {
+		image := dto.ImageRequest{URL: url}
+		if i < len(captions) {
+			image.Caption = captions[i]
+		}
+		if i < len(authors) {
+			image.Author = authors[i]
+		}
+		images = append(images, image)
+	}
+
+	return images
 }
 
 // parseBoolField reads a form checkbox value.

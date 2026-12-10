@@ -184,12 +184,12 @@ func insertPublishedMainEventRaw(
 ) error {
 	query := `INSERT INTO news
 		(id, slug, category, title, description, text, language, status,
-		main_event, image_url, published_at, created_at, updated_at)
+		main_event, cover_url, published_at, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
 
 	_, err := pool.Exec(ctx, query,
 		news.ID, news.Slug, news.Category, news.Title, news.Description, news.Text,
-		news.Language, news.Status, news.MainEvent, news.ImageURL, news.PublishedAt,
+		news.Language, news.Status, news.MainEvent, news.CoverURL, news.PublishedAt,
 		news.CreatedAt, news.UpdatedAt,
 	)
 
@@ -201,7 +201,7 @@ func TestNewsRepo_CreateAndGetByID(t *testing.T) {
 	ctx := context.Background()
 
 	news := draftNews("uryad-skhalyv-biudzhet")
-	news.ImageURL = "https://example.com/cover.jpg"
+	news.CoverURL = "https://example.com/cover.jpg"
 	require.NoError(t, repo.Create(ctx, news))
 
 	assert.NotZero(t, news.ID)
@@ -223,7 +223,7 @@ func TestNewsRepo_CreateAndGetByID(t *testing.T) {
 	assert.Equal(t, "ua", got.Language)
 	assert.Equal(t, models.StatusDraft, got.Status)
 	assert.Equal(t, int64(0), got.Views)
-	assert.Equal(t, "https://example.com/cover.jpg", got.ImageURL)
+	assert.Equal(t, "https://example.com/cover.jpg", got.CoverURL)
 	assert.Nil(t, got.PublishedAt)
 }
 
@@ -1879,4 +1879,242 @@ func TestNewsRepo_GetHero_NotFoundWhenNone(t *testing.T) {
 
 	_, err := repo.GetHero(ctx, models.LangUA)
 	assert.True(t, errors.Is(err, errs.ErrNewsNotFound), "with no hero and no mains the hero pick must be missing, expected ErrNewsNotFound, got %v", err)
+}
+
+// --- Slug history: a replaced slug keeps opening its article ---
+
+// renameSlug stores news under a new slug through Update.
+func renameSlug(t *testing.T, repo *newsrepo.NewsRepo, news *models.News, slug string) {
+	t.Helper()
+
+	news.Slug = slug
+	news.UpdatedAt = time.Now().UTC()
+	require.NoError(t, repo.Update(context.Background(), news))
+}
+
+func TestNewsRepo_SlugChange_OldSlugOpensArticle(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	news := publishedNews("staryi-slug", time.Now().UTC())
+	require.NoError(t, repo.Create(ctx, news))
+
+	renameSlug(t, repo, news, "novyi-slug")
+
+	got, err := repo.GetLocalizedBySlug(ctx, "staryi-slug", models.LangUA)
+	require.NoError(t, err)
+	assert.Equal(t, news.ID, got.ID)
+	assert.Equal(t, "novyi-slug", got.Slug, "the old link returns the current slug")
+
+	got, err = repo.GetLocalizedBySlug(ctx, "novyi-slug", models.LangUA)
+	require.NoError(t, err)
+	assert.Equal(t, news.ID, got.ID)
+
+	_, err = repo.GetBySlug(ctx, "staryi-slug")
+	assert.ErrorIs(t, err, errs.ErrNewsNotFound, "the admin lookup works on current slugs only")
+}
+
+func TestNewsRepo_SlugChange_ChainKeepsEveryOldSlug(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	news := publishedNews("pershyi", time.Now().UTC())
+	require.NoError(t, repo.Create(ctx, news))
+
+	renameSlug(t, repo, news, "druhyi")
+	renameSlug(t, repo, news, "tretii")
+
+	for _, slug := range []string{"pershyi", "druhyi", "tretii"} {
+		got, err := repo.GetLocalizedBySlug(ctx, slug, models.LangUA)
+		require.NoError(t, err, slug)
+		assert.Equal(t, "tretii", got.Slug, slug)
+	}
+}
+
+func TestNewsRepo_SlugChange_ArticleTakesBackOwnOldSlug(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	news := draftNews("pershyi")
+	require.NoError(t, repo.Create(ctx, news))
+
+	renameSlug(t, repo, news, "druhyi")
+	renameSlug(t, repo, news, "pershyi")
+
+	got, err := repo.GetBySlug(ctx, "pershyi")
+	require.NoError(t, err)
+	assert.Equal(t, news.ID, got.ID)
+
+	taken, err := repo.SlugTaken(ctx, "druhyi", news.ID)
+	require.NoError(t, err)
+	assert.False(t, taken, "an article's own old slug is free for it")
+}
+
+func TestNewsRepo_SlugTaken(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	owner := draftNews("staryi")
+	require.NoError(t, repo.Create(ctx, owner))
+	renameSlug(t, repo, owner, "potochnyi")
+	other := draftNews("inshyi")
+	require.NoError(t, repo.Create(ctx, other))
+
+	tests := []struct {
+		name      string
+		slug      string
+		excludeID uuid.UUID
+		want      bool
+	}{
+		{name: "current slug of another article", slug: "potochnyi", excludeID: other.ID, want: true},
+		{name: "old slug of another article", slug: "staryi", excludeID: other.ID, want: true},
+		{name: "own current slug", slug: "potochnyi", excludeID: owner.ID},
+		{name: "own old slug", slug: "staryi", excludeID: owner.ID},
+		{name: "free slug", slug: "vilnyi", excludeID: other.ID},
+		{name: "taken for a new article", slug: "staryi", excludeID: uuid.Nil, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			taken, err := repo.SlugTaken(ctx, tt.slug, tt.excludeID)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, taken)
+		})
+	}
+}
+
+func TestNewsRepo_SlugOfAnotherArticleHistoryIsConflict(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	owner := draftNews("staryi")
+	require.NoError(t, repo.Create(ctx, owner))
+	renameSlug(t, repo, owner, "potochnyi")
+
+	err := repo.Create(ctx, draftNews("staryi"))
+	assert.ErrorIs(t, err, errs.ErrConflict, "create must not take another article's old slug")
+
+	other := draftNews("inshyi")
+	require.NoError(t, repo.Create(ctx, other))
+	other.Slug = "staryi"
+	err = repo.Update(ctx, other)
+	assert.ErrorIs(t, err, errs.ErrConflict, "update must not take another article's old slug")
+
+	got, err := repo.GetBySlug(ctx, "inshyi")
+	require.NoError(t, err, "a rejected rename leaves the article untouched")
+	assert.Equal(t, other.ID, got.ID)
+}
+
+func TestNewsRepo_SlugHistoryGoesWithDeletedArticle(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	news := draftNews("staryi")
+	require.NoError(t, repo.Create(ctx, news))
+	renameSlug(t, repo, news, "novyi")
+
+	require.NoError(t, repo.Delete(ctx, news.ID))
+
+	taken, err := repo.SlugTaken(ctx, "staryi", uuid.Nil)
+	require.NoError(t, err)
+	assert.False(t, taken, "a deleted article frees its old slugs")
+	require.NoError(t, repo.Create(ctx, draftNews("staryi")))
+}
+
+func TestViewRepo_RecordView_OldSlugCountsForArticle(t *testing.T) {
+	pool := setupPool(t)
+	repo := newsrepo.NewNewsRepo(pool)
+	views := newsrepo.NewViewRepo(pool)
+	ctx := context.Background()
+	news := publishedNews("staryi", time.Now().UTC())
+	require.NoError(t, repo.Create(ctx, news))
+	renameSlug(t, repo, news, "novyi")
+
+	count, err := views.RecordView(ctx, "staryi", uuid.New(), time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), count)
+
+	count, err = views.RecordView(ctx, "novyi", uuid.New(), time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), count)
+}
+
+// --- Image archive: stored covers and photos with their article ---
+
+const archiveBase = "https://cdn.example.com/"
+
+// archiveArticle builds a draft with a cover and photos, created at createdAt.
+func archiveArticle(slug string, createdAt time.Time, cover string, images ...[3]string) *models.News {
+	news := draftNews(slug)
+	news.Title = "Новина " + slug
+	news.CreatedAt, news.UpdatedAt = createdAt, createdAt
+	news.CoverURL = cover
+	news.CoverCaption = "Обкладинка " + slug
+	news.CoverAuthor = "Фотограф " + slug
+	for _, image := range images {
+		news.ImageURLs = append(news.ImageURLs, image[0])
+		news.ImageCaptions = append(news.ImageCaptions, image[1])
+		news.ImageAuthors = append(news.ImageAuthors, image[2])
+	}
+
+	return news
+}
+
+func archiveURLs(images []*models.ArchiveImage) []string {
+	urls := make([]string, 0, len(images))
+	for _, image := range images {
+		urls = append(urls, image.URL)
+	}
+
+	return urls
+}
+
+func TestNewsRepo_ListArchiveImages(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	require.NoError(t, repo.Create(ctx, archiveArticle("stara", now.Add(-time.Hour), archiveBase+"covers/stara.webp")))
+	require.NoError(t, repo.Create(ctx, archiveArticle("nova", now, archiveBase+"covers/nova.webp",
+		[3]string{archiveBase + "images/nova-1.webp", "Кіт на даху", "Олена"},
+		[3]string{"https://elsewhere.example/photo.jpg", "Чуже", ""},
+		[3]string{archiveBase + "images/nova-2.webp", "", ""},
+	)))
+	require.NoError(t, repo.Create(ctx, archiveArticle("bez-oblozhky", now.Add(-2*time.Hour), "")))
+
+	t.Run("newest article first, cover before photos, only storage URLs", func(t *testing.T) {
+		images, err := repo.ListArchiveImages(ctx, archiveBase, "", 10, 0)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			archiveBase + "covers/nova.webp",
+			archiveBase + "images/nova-1.webp",
+			archiveBase + "images/nova-2.webp",
+			archiveBase + "covers/stara.webp",
+		}, archiveURLs(images))
+		assert.Equal(t, models.ArchiveKindCover, images[0].Kind)
+		assert.Equal(t, "Обкладинка nova", images[0].Caption)
+		assert.Equal(t, "Фотограф nova", images[0].Author)
+		assert.Equal(t, models.ArchiveKindImage, images[1].Kind)
+		assert.Equal(t, "Кіт на даху", images[1].Caption)
+		assert.Equal(t, "Олена", images[1].Author)
+		assert.Equal(t, "nova", images[1].NewsSlug)
+		assert.Equal(t, "Новина nova", images[1].NewsTitle)
+		assert.True(t, now.Equal(images[1].NewsCreatedAt), "got %v", images[1].NewsCreatedAt)
+	})
+
+	t.Run("pages", func(t *testing.T) {
+		images, err := repo.ListArchiveImages(ctx, archiveBase, "", 2, 2)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{archiveBase + "images/nova-2.webp", archiveBase + "covers/stara.webp"}, archiveURLs(images))
+	})
+
+	t.Run("search by caption, author and title, case-insensitive", func(t *testing.T) {
+		for query, want := range map[string][]string{
+			"кІт":          {archiveBase + "images/nova-1.webp"},
+			"олена":        {archiveBase + "images/nova-1.webp"},
+			"новина stara": {archiveBase + "covers/stara.webp"},
+			"100%":         {},
+		} {
+			images, err := repo.ListArchiveImages(ctx, archiveBase, query, 10, 0)
+
+			require.NoError(t, err, query)
+			assert.Equal(t, want, archiveURLs(images), query)
+		}
+	})
 }

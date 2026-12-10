@@ -27,15 +27,16 @@ import (
 
 const publishedBody = `{"category":"Міжнародні новини","title":"Опублікована стаття",` +
 	`"description":"Стислий опис","text":"Повний текст","status":"published",` +
-	`"image_url":"https://example.com/cover.jpg"}`
+	`"meta_description":"Опублікована стаття: головне","cover_url":"https://example.com/cover.jpg"}`
 
 const publishedMainEventBody = `{"category":"Міжнародні новини","title":"Головна подія дня",` +
 	`"description":"Стислий опис","text":"Повний текст","status":"published",` +
-	`"main_event":true,"image_url":"https://example.com/main-event.jpg"}`
+	`"meta_description":"Головна подія дня: головне","main_event":true,` +
+	`"cover_url":"https://example.com/main-event.jpg"}`
 
 const publishedSportBody = `{"category":"Спорт","title":"Спортивна стаття",` +
 	`"description":"Стислий опис","text":"Повний текст","status":"published",` +
-	`"image_url":"https://example.com/sport.jpg"}`
+	`"meta_description":"Спортивна стаття: головне","cover_url":"https://example.com/sport.jpg"}`
 
 const draftSportBody = `{"category":"Спорт","title":"Спортивна чернетка",` +
 	`"description":"Стислий опис","text":"Повний текст"}`
@@ -51,7 +52,7 @@ func setupPublicRouter(t *testing.T) (http.Handler, *testsupport.StubRepo) {
 	t.Helper()
 	repo := testsupport.NewStubRepo()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil)
+	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil, nil)
 
 	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
 		AllowedOrigins: []string{allowedOrigin},
@@ -100,7 +101,7 @@ func TestPublicList_ReturnsPublicFieldsOnly(t *testing.T) {
 	assert.Equal(t, "Міжнародні новини", item["category"])
 	assert.Equal(t, "Опублікована стаття", item["title"])
 	assert.Equal(t, "Стислий опис", item["description"])
-	assert.Equal(t, "https://example.com/cover.jpg", item["image_url"])
+	assert.Equal(t, "https://example.com/cover.jpg", item["cover_url"])
 	assert.Equal(t, float64(0), item["views"])
 	assert.NotEmpty(t, item["published_at"])
 	assert.NotContains(t, item, "featured", "public payload must not expose featured")
@@ -336,17 +337,19 @@ func TestPublicList_RepoFailureReturnsGeneric500(t *testing.T) {
 
 const publishedDetailBody = `{"category":"Міжнародні новини","title":"Опублікована стаття",` +
 	`"description":"Стислий опис","text":"Перший абзац.\nДругий абзац.",` +
-	`"status":"published","image_url":"https://example.com/cover.jpg"}`
+	`"status":"published","meta_description":"Опублікована стаття: деталі",` +
+	`"cover_url":"https://example.com/cover.jpg"}`
 
 // publicDetailFields is the exact field set of a public detail payload.
 var publicDetailFields = []string{
-	"slug", "category", "title", "description", "image_url",
+	"slug", "category", "title", "description", "cover_url",
+	"meta_description", "tags", "cover_caption", "cover_author",
 	"main_event", "hero", "source", "source_url", "video", "images", "views", "published_at", "text", "lang",
 }
 
 // publicListFields is the exact field set of a public list item.
 var publicListFields = []string{
-	"slug", "category", "title", "description", "image_url",
+	"slug", "category", "title", "description", "cover_url",
 	"main_event", "hero", "views", "published_at", "lang",
 }
 
@@ -372,7 +375,7 @@ func TestPublicDetail_ReturnsPublishedArticle(t *testing.T) {
 	assert.Equal(t, "Міжнародні новини", detail["category"])
 	assert.Equal(t, "Опублікована стаття", detail["title"])
 	assert.Equal(t, "Стислий опис", detail["description"])
-	assert.Equal(t, "https://example.com/cover.jpg", detail["image_url"])
+	assert.Equal(t, "https://example.com/cover.jpg", detail["cover_url"])
 	assert.Equal(t, float64(0), detail["views"])
 	assert.NotEmpty(t, detail["published_at"])
 	assert.NotContains(t, detail, "featured", "public detail must not expose featured")
@@ -445,9 +448,10 @@ func createAdminArticle(
 ) map[string]any {
 	t.Helper()
 
+	// Publishing needs an SEO description; each article gets its own, as they must differ.
 	body := fmt.Sprintf(
-		`{"category":%q,"title":%q,"text":"Повний текст","status":%q}`,
-		category, title, status,
+		`{"category":%q,"title":%q,"text":"Повний текст","status":%q,"meta_description":%q}`,
+		category, title, status, "Опис: "+title,
 	)
 	rec := doRequest(t, router, http.MethodPost, "/api/admin/news", body)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -555,7 +559,7 @@ func setupPublicRouterWithViewer(t *testing.T) (http.Handler, *testsupport.StubR
 	t.Helper()
 	repo := testsupport.NewStubRepo()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil)
+	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil, nil)
 
 	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
 		AllowedOrigins: []string{allowedOrigin},
@@ -748,7 +752,7 @@ func TestPublicSearch_SearchRouteBeatsSlug(t *testing.T) {
 
 const publishedHeroBody = `{"category":"Міжнародні новини","title":"Головна подія дня",` +
 	`"description":"Стислий опис","text":"Повний текст","status":"published",` +
-	`"hero":true,"image_url":"https://example.com/hero.jpg"}`
+	`"meta_description":"Головна подія дня: герой","hero":true,"cover_url":"https://example.com/hero.jpg"}`
 
 func TestPublicList_ReturnsHero(t *testing.T) {
 	router, _ := setupPublicRouter(t)
@@ -1118,4 +1122,80 @@ func TestPublicDetail_OmitsFeatured(t *testing.T) {
 		"public detail must not expose the removed featured flag")
 	detail := decodePublicDetail(t, rec.Body.Bytes())
 	assert.NotContains(t, detail, "featured")
+}
+
+// --- Language query ---
+
+func TestPublicNews_LangQueryReachesServiceOnEveryEndpoint(t *testing.T) {
+	tests := []struct {
+		name   string
+		path   string
+		method string
+		record string
+	}{
+		{"list", "/api/news?lang=ru", http.MethodGet, "list"},
+		{"home", "/api/news/home?lang=ru", http.MethodGet, "home"},
+		{"hero", "/api/news/hero?lang=ru", http.MethodGet, "hero"},
+		{"search", "/api/news/search?q=%D0%B7%D0%B0%D0%B3%D0%BE%D0%BB&lang=ru", http.MethodGet, "search"},
+		{"detail", "/api/news/article?lang=ru", http.MethodGet, "detail"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newTranslationRecordingService()
+			router := setupTranslationRouter(t, svc)
+
+			rec := doRequest(t, router, tt.method, tt.path, "")
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Equal(t, "ru", svc.langs[tt.record], "the lang query must reach the service")
+			assert.Contains(t, rec.Body.String(), `"lang":"ru"`,
+				"public payloads must report the language of the returned text")
+		})
+	}
+}
+
+func TestPublicNews_LangDefaultsToEmptyAndServiceAppliesUkrainian(t *testing.T) {
+	svc := newTranslationRecordingService()
+	router := setupTranslationRouter(t, svc)
+
+	for _, path := range []string{"/api/news", "/api/news/home", "/api/news/hero", "/api/news/article"} {
+		rec := doRequest(t, router, http.MethodGet, path, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	}
+
+	for _, name := range []string{"list", "home", "hero", "detail"} {
+		got, ok := svc.langs[name]
+		require.True(t, ok, "%s must reach the service", name)
+		assert.Empty(t, got, "omitting lang passes an empty string; the service defaults it to uk")
+	}
+}
+
+func TestPublicNews_InvalidLangReturnsBadRequest(t *testing.T) {
+	repo := testsupport.NewStubRepo()
+	now := time.Now().UTC()
+	id := uuid.New()
+	repo.Items[id] = &models.News{
+		ID: id, Slug: "article", Category: models.CategoryAnalytics,
+		Title: "Стаття", Text: "Текст", Language: string(models.LangUA),
+		Status: models.StatusPublished, PublishedAt: &now, CreatedAt: now, UpdatedAt: now,
+	}
+	logger := newDiscardLogger()
+	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil, nil)
+	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
+		AllowedOrigins: []string{allowedOrigin},
+	}, nil, handler.NewPublicNewsHandler(svc))
+	require.NoError(t, err)
+	router := httpSrv.Handler()
+
+	for _, path := range []string{
+		"/api/news?lang=de",
+		"/api/news/home?lang=de",
+		"/api/news/hero?lang=de",
+		"/api/news/search?q=%D1%81%D1%82%D0%B0%D1%82%D1%82%D1%8F&lang=de",
+		"/api/news/article?lang=de",
+	} {
+		rec := doRequest(t, router, http.MethodGet, path, "")
+		assert.Equal(t, http.StatusBadRequest, rec.Code, "%s must reject an unknown language: %s", path, rec.Body.String())
+	}
 }

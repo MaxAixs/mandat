@@ -102,17 +102,55 @@ moderator session cookie. Cross-origin frontend requests must include credential
 | `POST` | `/api/admin/news` | Create an article |
 | `GET` | `/api/admin/news?page=&limit=&status=&category=` | Paginated list (newest first) |
 | `GET` | `/api/admin/news/:slug` | Get one article |
-| `PUT` | `/api/admin/news/:slug` | Update an article (the slug never changes) |
+| `PUT` | `/api/admin/news/:slug` | Update an article; a new `slug` keeps the old one as a redirecting link |
 | `DELETE` | `/api/admin/news/:slug` | Delete an article (`200 OK`, empty body) |
 | `POST` | `/api/admin/news/video-uploads` | Presign a direct video upload: `{ "content_type", "size" }` → `{ "key", "upload_url", "expires_at" }` |
 | `POST` | `/api/admin/news/image-uploads` | Presign a direct image upload (same body and response) |
-| `PUT` | `/api/admin/news/:slug/translations/:lang` | Hand-edit a translation: `{ "title", "description", "text" }`; it becomes `done` + `manual` and is never overwritten automatically. Responds with the article |
+| `POST` | `/api/admin/news/seo-check` | Live SEO check for the editor: `{ "title", "meta_description", "slug", "new_slug" }` (`slug` of the edited article, empty for a new one; `new_slug` the requested link) → `{ "title_taken", "meta_description_taken", "slug_taken" }` |
+| `PUT` | `/api/admin/news/:slug/translations/:lang` | Hand-edit a translation: `{ "title", "description", "text", "meta_description", "tags", "cover_caption", "image_captions" }` (one caption per article image); it becomes `done` + `manual` and is never overwritten automatically. Responds with the article |
 | `POST` | `/api/admin/news/:slug/translations/:lang/retranslate` | Queue the automatic translation again (drops a hand edit). Responds with the article |
+
+**Image archive.** `GET /api/admin/images?page=&limit=&q=` (same session as the news admin)
+lists the photos kept in the storage: article covers and article photos whose URL is under the
+storage public base, newest article first, the cover before the photos. Each item is
+`{ "url", "kind": "cover" | "image", "caption", "author", "news_slug", "news_title",
+"news_created_at" }`; the page is `{ "items", "page", "limit", "has_more" }` (`limit` defaults
+to 24, max 100). `q` (up to 100 characters) searches the article title, the caption and the
+photographer, case-insensitively. Without storage the list is empty. The archive is read-only.
+A stored cover or photo URL of another article sent as `cover_url` or in `images` is copied:
+the object is read from the storage (max 10 MB), converted like an upload (an already stored
+WebP 1280×800 is kept byte for byte) and saved under the article's own key, so articles never
+share an object. A photo that no longer exists is `400` on the field.
+
+**Image file names.** `cover_file_name` (JSON and multipart) and `images[].file_name` (JSON)
+name the stored file: `covers/<name>.<ext>` / `images/<name>.<ext>`, `<ext>` from the stored
+content (`webp` after conversion). The name is kept as typed (Cyrillic and spaces allowed; public
+URLs escape it), trimmed, and a typed image extension is dropped; at most 100 characters, no
+`/ \ ? # % " < > | *`, control characters or `..`, not starting with a dot (`400` on the field).
+Empty means the automatic `<slug>-<8 hex>`. A file is never overwritten (`PutObject` with
+`If-None-Match: *`): a taken name becomes `<name>-2`, `<name>-3`, … up to `-100`, then `400`. A new
+name on the article's own stored cover or photo moves it: copied under the new name, the old file
+deleted after the save (its old address stops working); the same name changes nothing; an external
+cover link ignores the name.
+
+**Article link (`slug`).** The editor sets it in create and update bodies (JSON or multipart
+field `slug`): latin words `a-z` joined by single dashes, no digits or other characters,
+at most 100 characters. Empty on create derives it from the title (transliterated, digits
+dropped, cut at a whole word); empty or unchanged on update keeps the current one. A slug
+another article uses now or used before is `400` on `slug`. Changing it moves the old slug
+into `news_slug_history`, so old links keep opening the article; slugs created before this
+rule (with digits) stay valid until changed.
 
 `page` starts at 1, `limit` defaults to 20 and is capped at 100. List responses
 are `{ "items", "page", "limit", "has_more" }`; `has_more` is true when a next page exists.
 Cover uploads are checked by content before anything is written (the extension must
-match the image bytes, max 10 MB) and stored as `covers/<slug>-<random>.<ext>`.
+match the image bytes, max 10 MB) and stored as `covers/<slug>-<random>.webp`.
+
+Every new article photo (the cover and each gallery image, uploaded or pasted as a link) is
+stored as WebP of exactly 1280×800: the JPEG EXIF orientation is applied, the largest centered
+16:10 area is cropped and scaled (smaller sources are upscaled), GIFs keep their first frame.
+Sources over 50 megapixels or that cannot be decoded are rejected with 400. Photos stored
+before this rule stay as they are.
 Each article has at most one video (`video: { "kind": "file" | "embed", "url" } | null` in
 responses):
 
@@ -126,17 +164,32 @@ responses):
   `video_url` remove it. Replaced and deleted video files are removed from storage.
 - The public site shows the video in the middle of the article text.
 
-Each article has up to 10 extra images besides the cover (`images: string[]` in admin and public
-detail responses, always an array). The request field `images` is the ordered list; each item is
-one of:
+Each article has up to 10 extra images besides the cover (`images: [{ "url", "caption", "author" }]`
+in admin and public detail responses, always an array). The request field `images` is the ordered
+list of `{ "url", "caption", "author" }` (caption ≤ 300, author ≤ 100 characters, both optional);
+each `url` is one of:
 
-- a pending key from `image-uploads` (jpg/png/webp/gif, max 10 MB): checked by content, copied to
-  `images/<slug>-<random>.<ext>`, the pending object deleted;
+- a pending key from `image-uploads` (jpg/png/webp/gif, max 10 MB): checked by content,
+  converted and stored as `images/<slug>-<random>.webp`, the pending object deleted;
 - one of the article's current image URLs: kept;
 - another image link: downloaded like a pasted cover and stored in R2.
 
-A missing `images` field keeps the current images; `[]` removes them. Duplicates, more than 10
-items and foreign storage URLs are rejected. Removed images are deleted from storage after the save.
+A missing `images` field keeps the current images with their captions; `[]` removes them.
+Duplicates, more than 10 items and foreign storage URLs are rejected. Removed images are deleted
+from storage after the save. In multipart requests `images` stays a repeated URL field, with
+optional repeated `image_captions` and `image_authors` aligned to it.
+
+The cover has its own optional `cover_caption` and `cover_author`. `meta_description` (≤ 300
+characters) is the SEO description; the public site uses `description` when it is empty. `tags`
+are up to 10 keywords of at most 40 characters without `#` or commas: trimmed, empty and
+case-insensitive repeats dropped; responses always carry an array. Public search matches the title
+or a tag equal to the query, ignoring case. The SEO description, tags and photo captions are
+translated with the article; authors are not.
+
+Publishing or scheduling (`status: "published"` or a `publish_at`) needs an SEO description of
+1–160 characters, and neither the title nor the SEO description may repeat another article's
+(drafts included; case and repeated spaces are ignored). Otherwise the save is rejected with a
+validation error on `title` or `meta_description`. Plain drafts are not checked.
 
 Two flags select articles for special places; a published article that takes a flag
 removes it from the previous holder:
@@ -214,12 +267,12 @@ the title in the requested language the same way.
 | `GET` | `/api/news?page=&limit=&category=` | Paginated published articles, newest first; with `category` its main event comes first |
 | `GET` | `/api/news/home?page=&limit=` | Home-page cards: without the hero article, the newest other main event first, then newest first |
 | `GET` | `/api/news/hero` | Home-page hero `{ "item": card \| null }`: the assigned hero, else the newest main event |
-| `GET` | `/api/news/search?q=&limit=` | Live title suggestions over published articles, newest first (default limit 7, max 20; empty `q` returns an empty list) |
+| `GET` | `/api/news/search?q=&limit=` | Live suggestions over published articles: title contains `q` or a tag equals it; newest first (default limit 7, max 20; `q` up to 40 characters; empty `q` returns an empty list) |
 | `GET` | `/api/ad-formats` | Ad format cards of the advertising page in display order, `{ "items" }` |
 | `GET` | `/api/contacts` | Contacts of the contacts page in display order, `{ "items" }` with `display` and `href` |
 | `GET` | `/api/telegram/channel` | Subscriber count of the Telegram channel, `{ "subscribers", "updated_at" }`; refreshed hourly from the public t.me page, `503` until the first successful refresh |
-| `GET` | `/api/news/:slug` | Full published article; also establishes the anonymous viewer cookie |
-| `POST` | `/api/news/:slug/view` | Record a view and return `{ "views": number }` |
+| `GET` | `/api/news/:slug` | Full published article; also establishes the anonymous viewer cookie. An old slug of the article also works; the response carries the current `slug` |
+| `POST` | `/api/news/:slug/view` | Record a view and return `{ "views": number }`; an old slug counts for its article |
 
 View recording accepts at most one view per anonymous visitor per article per
 three hours. The `mandat_viewer` cookie contains only a random UUID, lasts one year, and

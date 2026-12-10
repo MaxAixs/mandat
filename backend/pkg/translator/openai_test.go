@@ -44,13 +44,20 @@ func openAIServer(t *testing.T, status int, body string) (*httptest.Server, chan
 	return srv, requests
 }
 
-// completedResponse is a Responses API result with the three translated fields.
-func completedResponse(title, description, text string) string {
-	output, err := json.Marshal(map[string]string{
-		"title":       title,
-		"description": description,
-		"text":        text,
-	})
+// translationOutput is a complete strict-schema translation result.
+type translationOutput struct {
+	Title           string   `json:"title"`
+	Description     string   `json:"description"`
+	Text            string   `json:"text"`
+	MetaDescription string   `json:"meta_description"`
+	Tags            []string `json:"tags"`
+	CoverCaption    string   `json:"cover_caption"`
+	ImageCaptions   []string `json:"image_captions"`
+}
+
+// translationEnvelope wraps a result object in a completed Responses API answer.
+func translationEnvelope(output any) string {
+	result, err := json.Marshal(output)
 	if err != nil {
 		panic(err)
 	}
@@ -61,7 +68,7 @@ func completedResponse(title, description, text string) string {
 			"type": "message",
 			"content": []any{map[string]any{
 				"type": "output_text",
-				"text": string(output),
+				"text": string(result),
 			}},
 		}},
 	}
@@ -71,6 +78,53 @@ func completedResponse(title, description, text string) string {
 	}
 
 	return string(raw)
+}
+
+// completedResponse is a complete result whose new fields are empty, matching
+// a source that only has the three legacy fields.
+func completedResponse(title, description, text string) string {
+	return translationEnvelope(translationOutput{
+		Title:         title,
+		Description:   description,
+		Text:          text,
+		Tags:          []string{},
+		ImageCaptions: []string{},
+	})
+}
+
+// fullTranslationSource has a non-empty value in every translatable field.
+func fullTranslationSource() models.TranslationText {
+	return models.TranslationText{
+		Title:           "Заголовок",
+		Description:     "Опис",
+		Text:            "Текст статті",
+		MetaDescription: "SEO опис",
+		Tags:            []string{"Технології", "NASA"},
+		CoverCaption:    "Підпис обкладинки",
+		ImageCaptions:   []string{"Перше зображення", "Друге зображення"},
+	}
+}
+
+// fullTranslationOutput translates every field of fullTranslationSource.
+func fullTranslationOutput() translationOutput {
+	return translationOutput{
+		Title:           "Заголовок перекладу",
+		Description:     "Опис перекладу",
+		Text:            "Текст перекладу",
+		MetaDescription: "SEO переклад",
+		Tags:            []string{"Технології переклад", "NASA переклад"},
+		CoverCaption:    "Підпис обкладинки переклад",
+		ImageCaptions:   []string{"Перше переклад", "Друге переклад"},
+	}
+}
+
+// withTranslationOutput returns a completed envelope built from the full result
+// after mutate is applied, so one broken field can be staged at a time.
+func withTranslationOutput(mutate func(*translationOutput)) string {
+	output := fullTranslationOutput()
+	mutate(&output)
+
+	return translationEnvelope(output)
 }
 
 // nested looks up a nested JSON value recorded in a request.
@@ -149,9 +203,11 @@ func TestTranslate_SendsResponsesRequestWithStrictSchema(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, models.TranslationText{
-		Title:       "Новий заголовок",
-		Description: "Новий опис",
-		Text:        "Новий текст",
+		Title:         "Новий заголовок",
+		Description:   "Новий опис",
+		Text:          "Новий текст",
+		Tags:          []string{},
+		ImageCaptions: []string{},
 	}, got)
 
 	select {
@@ -174,12 +230,18 @@ func TestTranslate_SendsResponsesRequestWithStrictSchema(t *testing.T) {
 		require.True(t, ok, "the text format must carry a JSON schema")
 		properties, ok := schema["properties"].(map[string]any)
 		require.True(t, ok, "the schema must declare properties")
-		for _, field := range []string{"title", "description", "text"} {
+		for _, field := range []string{
+			"title", "description", "text",
+			"meta_description", "tags", "cover_caption", "image_captions",
+		} {
 			assert.Contains(t, properties, field, "the schema must describe %q", field)
 		}
 		required, ok := schema["required"].([]any)
 		require.True(t, ok, "the schema must declare required fields")
-		assert.ElementsMatch(t, []any{"title", "description", "text"}, required)
+		assert.ElementsMatch(t, []any{
+			"title", "description", "text",
+			"meta_description", "tags", "cover_caption", "image_captions",
+		}, required)
 		assert.Equal(t, true, nested(t, request.body, "text", "format", "strict"),
 			"the JSON-schema format must be strict")
 
@@ -188,6 +250,59 @@ func TestTranslate_SendsResponsesRequestWithStrictSchema(t *testing.T) {
 		for _, source := range []string{"Заголовок", "Опис", "Текст статті"} {
 			assert.Contains(t, string(input), source, "the source text must reach the request")
 		}
+	default:
+		t.Fatal("no request reached the stub server")
+	}
+}
+
+func TestTranslate_NewFieldsRoundTrip(t *testing.T) {
+	source := fullTranslationSource()
+	want := models.TranslationText{
+		Title:           "Заголовок перекладу",
+		Description:     "Опис перекладу",
+		Text:            "Текст перекладу",
+		MetaDescription: "SEO переклад",
+		Tags:            []string{"Технології переклад", "NASA переклад"},
+		CoverCaption:    "Підпис обкладинки переклад",
+		ImageCaptions:   []string{"Перше переклад", "Друге переклад"},
+	}
+	srv, requests := openAIServer(t, http.StatusOK, translationEnvelope(fullTranslationOutput()))
+	client, err := translator.New(translator.Config{
+		APIKey: "sk-test-key", Model: "gpt-5.6-luna", BaseURL: srv.URL,
+	})
+	require.NoError(t, err)
+
+	got, err := client.Translate(context.Background(), models.LangUA, models.LangRU, source)
+
+	require.NoError(t, err)
+	assert.Equal(t, want, got, "every new field must be decoded into TranslationText")
+
+	select {
+	case request := <-requests:
+		input, ok := request.body["input"].(string)
+		require.True(t, ok, "the request input must be a JSON string")
+		var sent map[string]any
+		require.NoError(t, json.Unmarshal([]byte(input), &sent))
+		assert.Equal(t, source.MetaDescription, sent["meta_description"])
+		assert.Equal(t, source.CoverCaption, sent["cover_caption"])
+		assert.Equal(t, []any{"Технології", "NASA"}, sent["tags"])
+		assert.Equal(t, []any{"Перше зображення", "Друге зображення"}, sent["image_captions"])
+
+		format := nested(t, request.body, "text", "format")
+		require.NotNil(t, format)
+		schema, ok := format.(map[string]any)["schema"].(map[string]any)
+		require.True(t, ok, "the text format must carry a JSON schema")
+		properties, ok := schema["properties"].(map[string]any)
+		require.True(t, ok, "the schema must declare properties")
+		for _, field := range []string{"meta_description", "tags", "cover_caption", "image_captions"} {
+			assert.Contains(t, properties, field, "the schema must describe %q", field)
+		}
+		required, ok := schema["required"].([]any)
+		require.True(t, ok, "the schema must declare required fields")
+		assert.Contains(t, required, "meta_description")
+		assert.Contains(t, required, "tags")
+		assert.Contains(t, required, "cover_caption")
+		assert.Contains(t, required, "image_captions")
 	default:
 		t.Fatal("no request reached the stub server")
 	}
@@ -236,8 +351,22 @@ func TestTranslate_BadOutputIsRetryable(t *testing.T) {
 	}{
 		{"incomplete status", `{"status":"incomplete","output":[]}`},
 		{"malformed JSON output", `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"not json"}]}]}`},
-		{"missing field", completedResponseWithoutText()},
-		{"empty title for non-empty source", completedResponse("", "Опис", "Текст")},
+		{"missing field", completedResponseWithoutField("text")},
+		{"missing meta description", completedResponseWithoutField("meta_description")},
+		{"missing tags", completedResponseWithoutField("tags")},
+		{"missing image caption", completedResponseWithoutField("cover_caption")},
+		{"missing image captions", completedResponseWithoutField("image_captions")},
+		{"empty title for non-empty source", withTranslationOutput(func(o *translationOutput) { o.Title = "" })},
+		{"emptied meta description", withTranslationOutput(func(o *translationOutput) { o.MetaDescription = "" })},
+		{"emptied image caption", withTranslationOutput(func(o *translationOutput) { o.CoverCaption = "" })},
+		{"emptied tag element", withTranslationOutput(func(o *translationOutput) { o.Tags = []string{"", "NASA переклад"} })},
+		{"emptied image caption element", withTranslationOutput(func(o *translationOutput) {
+			o.ImageCaptions = []string{"Перше переклад", ""}
+		})},
+		{"tags length mismatch", withTranslationOutput(func(o *translationOutput) { o.Tags = []string{"Технології переклад"} })},
+		{"image captions length mismatch", withTranslationOutput(func(o *translationOutput) {
+			o.ImageCaptions = []string{"Перше переклад"}
+		})},
 	}
 
 	for _, tt := range tests {
@@ -248,9 +377,7 @@ func TestTranslate_BadOutputIsRetryable(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			got, err := client.Translate(context.Background(), models.LangUA, models.LangEN, models.TranslationText{
-				Title: "Заголовок", Description: "Опис", Text: "Текст",
-			})
+			got, err := client.Translate(context.Background(), models.LangUA, models.LangEN, fullTranslationSource())
 
 			require.Error(t, err)
 			assert.Empty(t, got.Title, "an invalid output must not be returned as a translation")
@@ -261,23 +388,20 @@ func TestTranslate_BadOutputIsRetryable(t *testing.T) {
 	}
 }
 
-func completedResponseWithoutText() string {
-	envelope := map[string]any{
-		"status": "completed",
-		"output": []any{map[string]any{
-			"type": "message",
-			"content": []any{map[string]any{
-				"type": "output_text",
-				"text": `{"title":"Заголовок","description":"Опис"}`,
-			}},
-		}},
+// completedResponseWithoutField stages an otherwise complete result with one field missing.
+func completedResponseWithoutField(field string) string {
+	output := map[string]any{
+		"title":            "Заголовок перекладу",
+		"description":      "Опис перекладу",
+		"text":             "Текст перекладу",
+		"meta_description": "SEO переклад",
+		"tags":             []string{"Технології переклад", "NASA переклад"},
+		"cover_caption":    "Підпис обкладинки переклад",
+		"image_captions":   []string{"Перше переклад", "Друге переклад"},
 	}
-	raw, err := json.Marshal(envelope)
-	if err != nil {
-		panic(err)
-	}
+	delete(output, field)
 
-	return string(raw)
+	return translationEnvelope(output)
 }
 
 func TestTranslate_NeverLeaksAPIKeyInErrors(t *testing.T) {

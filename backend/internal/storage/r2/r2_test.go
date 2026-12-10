@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
+	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -271,4 +273,67 @@ func TestClient_Delete_PropagatesRealErrors(t *testing.T) {
 
 	require.Error(t, err, "a real storage failure must not be swallowed")
 	assert.Equal(t, 1, api.delCalls, "Delete must issue exactly one DeleteObject call")
+}
+
+// --- Named objects: never overwritten, escaped in public URLs ---
+
+func TestClient_Upload_NeverOverwritesAnObject(t *testing.T) {
+	api := &fakeAPI{}
+	client := newTestClient(t, validConfig(), api)
+
+	_, err := client.Upload(context.Background(), "covers/test.jpg", bytes.NewReader(jpegBytes()), "image/jpeg")
+
+	require.NoError(t, err)
+	require.NotNil(t, api.lastPut.IfNoneMatch, "the put must be conditional on the key being free")
+	assert.Equal(t, "*", *api.lastPut.IfNoneMatch)
+}
+
+func TestClient_Upload_ExistingKeyIsAConflict(t *testing.T) {
+	for _, code := range []string{"PreconditionFailed", "ConditionalRequestConflict"} {
+		t.Run(code, func(t *testing.T) {
+			api := &fakeAPI{putErr: &smithy.GenericAPIError{Code: code, Message: "exists"}}
+			client := newTestClient(t, validConfig(), api)
+
+			url, err := client.Upload(context.Background(), "covers/test.jpg", bytes.NewReader(jpegBytes()), "image/jpeg")
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, errs.ErrConflict)
+			assert.Empty(t, url)
+		})
+	}
+}
+
+func TestClient_Upload_OtherFailureIsNotAConflict(t *testing.T) {
+	api := &fakeAPI{putErr: &smithy.GenericAPIError{Code: "InternalError", Message: "boom"}}
+	client := newTestClient(t, validConfig(), api)
+
+	_, err := client.Upload(context.Background(), "covers/test.jpg", bytes.NewReader(jpegBytes()), "image/jpeg")
+
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, errs.ErrConflict)
+}
+
+func TestClient_Upload_EscapesANamedKeyInTheURL(t *testing.T) {
+	api := &fakeAPI{}
+	cfg := validConfig()
+	cfg.PublicBaseURL = "https://pub.example.com/x"
+	client := newTestClient(t, cfg, api)
+
+	url, err := client.Upload(context.Background(), "images/Кіт на даху.jpg", bytes.NewReader(jpegBytes()), "image/jpeg")
+
+	require.NoError(t, err)
+	assert.Equal(t, "https://pub.example.com/x/images/%D0%9A%D1%96%D1%82%20%D0%BD%D0%B0%20%D0%B4%D0%B0%D1%85%D1%83.jpg", url)
+	assert.Equal(t, "images/Кіт на даху.jpg", *api.lastPut.Key, "the object key itself stays as typed")
+}
+
+func TestClient_Copy_EscapesANamedSource(t *testing.T) {
+	api := &fakeAPI{}
+	cfg := validConfig()
+	client := newTestClient(t, cfg, api)
+
+	url, err := client.Copy(context.Background(), "images/Кіт на даху.jpg", "images/Кіт 2.jpg")
+
+	require.NoError(t, err)
+	assert.Equal(t, cfg.Bucket+"/images/%D0%9A%D1%96%D1%82%20%D0%BD%D0%B0%20%D0%B4%D0%B0%D1%85%D1%83.jpg", *api.lastCopy.CopySource)
+	assert.True(t, strings.HasSuffix(url, "/images/%D0%9A%D1%96%D1%82%202.jpg"), url)
 }

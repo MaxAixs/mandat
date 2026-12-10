@@ -474,7 +474,7 @@ For image editing, define the provider capabilities and supported operations bef
 
 Store image files in Cloudflare R2. Store image metadata and object references in PostgreSQL, not the binary contents themselves. R2 is the only object storage; AWS S3 is not supported.
 
-Cover object keys derive from the article slug plus a random suffix per upload (`covers/<slug>-<8 hex>.<ext>`), so a replacement never overwrites the live cover. The article slug is fixed at creation and never changes on update.
+Cover object keys derive from the article slug plus a random suffix per upload (`covers/<slug>-<8 hex>.<ext>`), so a replacement never overwrites the live cover. The slug may change on update; objects already stored keep the key they were uploaded under.
 
 Requirements:
 
@@ -601,7 +601,7 @@ Use a project-appropriate linter if configured. Do not run formatting or automat
 Additional rules:
 
 - Work according to the superpowers methodology: for every task, follow its skills — `brainstorming` before designing features, `writing-plans` for non-trivial work, `executing-plans` with `test-driven-development` during implementation, `verification-before-completion` before declaring done, and `requesting-code-review` for the final review. Do not skip stages or move to the next one before the current is complete.
-- Model routing inside those stages: the primary session (Claude in Claude Code) owns brainstorming, plans, code, coordination, and fixes; tests are written by the `test-author` opencode agent (Hy4 Flash, free) and review is done by the `reviewer` opencode agent (Hy4 Flash, free), both run via `opencode run --agent <name>`, which writes `.superpowers/reviews/*.txt`. After the review, the primary agent reads that file and fixes the findings; fixes to tests go back to `test-author`. Never edit test files (`*_test.go`, `*.test.ts(x)`, `*.spec.ts(x)`, `testdata/`) directly — the permission rules block it.
+- Model routing inside those stages: the primary session (Claude in Claude Code) owns brainstorming, plans, code, coordination, and fixes; tests are written by the `test-author` opencode agent (Hy4 Flash, free) and review is done by the `reviewer` opencode agent (Hy4 Flash, free), both run via `opencode run --agent <name>`, which writes `.superpowers/reviews/*.txt`. After the review, the primary agent reads that file and fixes the findings; fixes to tests go back to `test-author`. Fallback: when `test-author` cannot run (e.g. `Free usage limit reached`), the primary agent writes and fixes the tests itself, still before the code (TDD order is kept).
 - Use the project's skills (golang-* from `.opencode/skills`) to improve code quality during development: style, error handling, testing, security, performance. Rely on them first, before general knowledge.
 - Do not rewrite unrelated code.
 - Do not silently change existing API contracts.
