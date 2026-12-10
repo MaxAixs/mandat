@@ -44,6 +44,8 @@ Secrets come from `.env` (git-ignored) through the environment:
 | `DB_PASSWORD` | yes | PostgreSQL password (never put it in the yaml); Compose reads it from `.env` |
 | `REDIS_PASSWORD` | no | Only for deployments running the app directly against a password-protected Redis; the local Compose stack has none and does not forward it |
 | `OPENAI_API_KEY` | yes | OpenAI key of the background news translation (see «Translations»); the app does not start without it |
+| `SITE_DIR` | no | Built frontend (`frontend/dist`) to serve from this server (see «Site pages»); empty keeps the server API-only |
+| `SITE_BASE_URL` | no | Public origin such as `https://mandat.ua`; without it pages leave out `canonical`, `og:url` and `hreflang` |
 
 ### Video and image uploads (Cloudflare R2)
 
@@ -285,6 +287,24 @@ Only articles with status `published` are returned, newest publication first.
 The response contains public article cards without the full text or administrative
 fields. `page` starts at 1, `limit` defaults to 20 and is capped at 100; the list
 includes `has_more`.
+
+## Site pages
+
+With `site.dir` (`SITE_DIR`) set, the server also serves the built frontend: every request no
+API route matches gets a built file, or `index.html` for the SPA. Link-preview bots (Telegram,
+Facebook, Viber) do not run the SPA, so article pages — `/news/<slug>`, `/ru/news/<slug>`,
+`/en/news/<slug>` — get the article's tags written into `index.html` by the server: `<title>`,
+`description`, Open Graph (`og:title`, `og:description`, `og:image`, …), `twitter:card`,
+`canonical` and `hreflang` (the last two need `site.base_url`).
+
+- An old slug answers `301` to the current one; a missing article answers `404` with `noindex`.
+- `/assets/*` is cached for a year (Vite names them by content); pages are `no-cache`.
+- Pages carry their own CSP: inline scripts of `index.html` are allowed by SHA-256 hash
+  (computed at startup), `connect-src` adds the R2 endpoint for direct uploads.
+- `/api/*` and `/health/*` keep their plain `404`.
+
+Check a preview with Telegram's @WebpageBot or the Facebook Sharing Debugger; both also clear
+a cached preview.
 
 ## Health checks
 

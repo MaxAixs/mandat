@@ -1,0 +1,151 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/maxaixs/mandat/backend/internal/errs"
+	"github.com/maxaixs/mandat/backend/internal/models"
+	"github.com/maxaixs/mandat/backend/internal/service"
+	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
+	"github.com/maxaixs/mandat/backend/internal/transport/http/site"
+)
+
+// Cache policies of the site responses.
+const (
+	// htmlCacheControl makes browsers revalidate pages, so a deploy's new asset names load at once.
+	htmlCacheControl = "no-cache"
+	// assetCacheControl is for Vite's content-hashed files, which never change under one name.
+	assetCacheControl = "public, max-age=31536000, immutable"
+	// fileCacheControl is for the other built files (icons, robots.txt).
+	fileCacheControl = "public, max-age=300"
+)
+
+// assetsPrefix is Vite's output folder of content-hashed files.
+const assetsPrefix = "/assets/"
+
+const htmlContentType = "text/html; charset=utf-8"
+
+// reservedPrefixes keep their plain 404 instead of the site page.
+var reservedPrefixes = []string{routes.API, routes.Health}
+
+// SitePageService is the article lookup used by SiteHandler.
+type SitePageService interface {
+	GetPublishedPage(ctx context.Context, slug string, lang string) (*service.PublishedPage, error)
+}
+
+// SiteHandler serves the built frontend for every request no API route matches and writes an
+// article's title, description and link-preview tags into its page.
+type SiteHandler struct {
+	svc     SitePageService
+	shell   *site.Shell
+	dir     string
+	baseURL string
+}
+
+// NewSiteHandler creates a SiteHandler over the built frontend in dir.
+func NewSiteHandler(svc SitePageService, shell *site.Shell, dir string, baseURL string) *SiteHandler {
+	return &SiteHandler{svc: svc, shell: shell, dir: dir, baseURL: baseURL}
+}
+
+// Register binds no routes: the site answers through Fallback.
+func (h *SiteHandler) Register(*gin.RouterGroup) {}
+
+// Fallback answers the requests no route matches: a built file, an article page or index.html.
+func (h *SiteHandler) Fallback(c *gin.Context) {
+	requestPath := c.Request.URL.Path
+	method := c.Request.Method
+	if (method != http.MethodGet && method != http.MethodHead) || isReservedPath(requestPath) {
+		c.String(http.StatusNotFound, "404 page not found")
+
+		return
+	}
+
+	if h.serveFile(c, requestPath) {
+		return
+	}
+
+	lang, slug, ok := site.ParseArticlePath(requestPath)
+	if !ok {
+		h.writePage(c, http.StatusOK, h.shell.Raw())
+
+		return
+	}
+	h.serveArticle(c, lang, slug)
+}
+
+// serveFile serves an existing built file other than index.html; false means there is none.
+func (h *SiteHandler) serveFile(c *gin.Context, requestPath string) bool {
+	clean := path.Clean("/" + requestPath)
+	if clean == "/" || clean == "/"+site.IndexFile {
+		return false
+	}
+
+	file := filepath.Join(h.dir, filepath.FromSlash(clean))
+	info, err := os.Stat(file)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+
+	cacheControl := fileCacheControl
+	if strings.HasPrefix(clean, assetsPrefix) {
+		cacheControl = assetCacheControl
+	}
+	c.Header("Cache-Control", cacheControl)
+	c.File(file)
+
+	return true
+}
+
+// serveArticle writes the article's tags into the page, redirects an old slug to the current
+// one, and marks a missing article as not found. Other failures serve the plain page.
+func (h *SiteHandler) serveArticle(c *gin.Context, lang models.Lang, slug string) {
+	page, err := h.svc.GetPublishedPage(c.Request.Context(), slug, string(lang))
+	switch {
+	case errors.Is(err, errs.ErrNewsNotFound):
+		h.writePage(c, http.StatusNotFound, h.shell.Render(site.NotFoundMeta(h.shell.DefaultTitle())))
+
+		return
+	case err != nil:
+		// The service has logged the failure; the SPA still works without the tags.
+		h.writePage(c, http.StatusOK, h.shell.Raw())
+
+		return
+	}
+
+	if page.News.Slug != slug {
+		location := site.ArticlePath(lang, page.News.Slug)
+		if c.Request.URL.RawQuery != "" {
+			location += "?" + c.Request.URL.RawQuery
+		}
+		c.Redirect(http.StatusMovedPermanently, location)
+
+		return
+	}
+
+	h.writePage(c, http.StatusOK, h.shell.Render(site.ArticleMeta(h.baseURL, page.News, page.Langs)))
+}
+
+// writePage sends a site page with the page CSP in place of the API's.
+func (h *SiteHandler) writePage(c *gin.Context, status int, body []byte) {
+	c.Header("Cache-Control", htmlCacheControl)
+	c.Header("Content-Security-Policy", h.shell.ContentSecurityPolicy())
+	c.Data(status, htmlContentType, body)
+}
+
+// isReservedPath reports the API and health paths.
+func isReservedPath(requestPath string) bool {
+	for _, prefix := range reservedPrefixes {
+		if requestPath == prefix || strings.HasPrefix(requestPath, prefix+"/") {
+			return true
+		}
+	}
+
+	return false
+}

@@ -98,3 +98,8 @@ login_rate_limit:     # login attempts, counted per client IP and per account (R
   enabled: true
   requests: 5
   window: 5m
+
+site:                 # built frontend served by this server; empty dir keeps it API-only
+  dir: ""             # frontend/dist, or SITE_DIR
+  base_url: ""        # public origin such as https://mandat.ua, or SITE_BASE_URL;
+                      # empty leaves out canonical, og:url and hreflang

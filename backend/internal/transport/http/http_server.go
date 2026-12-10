@@ -65,8 +65,13 @@ func New(cfg HTTPConfig, middlewares []gin.HandlerFunc, registrars ...Registrar)
 
 	api := s.router.Group("")
 	for _, registrar := range registrars {
-		if registrar != nil {
-			registrar.Register(api)
+		if registrar == nil {
+			continue
+		}
+		registrar.Register(api)
+		// NoRoute runs after the global middleware, so pages get the same headers and limits.
+		if fallback, ok := registrar.(FallbackRegistrar); ok {
+			s.router.NoRoute(fallback.Fallback)
 		}
 	}
 

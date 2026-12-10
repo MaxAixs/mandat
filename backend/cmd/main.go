@@ -24,6 +24,7 @@ import (
 	httptransport "github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/handler"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/middleware"
+	"github.com/maxaixs/mandat/backend/internal/transport/http/site"
 	"github.com/maxaixs/mandat/backend/migrations"
 	pgdb "github.com/maxaixs/mandat/backend/pkg/database/postgres"
 	"github.com/maxaixs/mandat/backend/pkg/httpclient"
@@ -193,9 +194,7 @@ func run() error {
 
 	rateLimitService := service.NewRateLimitService(rateLimitStore, log, cfg.RateLimit)
 
-	server, err := httptransport.New(
-		cfg.HTTP,
-		[]gin.HandlerFunc{middleware.RateLimit(rateLimitService)},
+	registrars := []httptransport.Registrar{
 		authHandler,
 		newsHandler,
 		publicNewsHandler,
@@ -206,6 +205,19 @@ func run() error {
 		healthHandler,
 		runningLineHandler,
 		handler.NewTelegramHandler(telegramService),
+	}
+	if cfg.Site.Enabled() {
+		shell, err := site.LoadShell(cfg.Site.Dir, cfg.Storage.Endpoint)
+		if err != nil {
+			return fmt.Errorf("load site from %s: %w", cfg.Site.Dir, err)
+		}
+		registrars = append(registrars, handler.NewSiteHandler(newsService, shell, cfg.Site.Dir, cfg.Site.BaseURL))
+	}
+
+	server, err := httptransport.New(
+		cfg.HTTP,
+		[]gin.HandlerFunc{middleware.RateLimit(rateLimitService)},
+		registrars...,
 	)
 	if err != nil {
 		return fmt.Errorf("build http server: %w", err)

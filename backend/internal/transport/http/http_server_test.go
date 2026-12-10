@@ -21,6 +21,28 @@ func (sr stubRegistrar) Register(r *gin.RouterGroup) {
 	})
 }
 
+// stubFallback answers every unmatched request with "fallback".
+type stubFallback struct{ stubRegistrar }
+
+func (sf stubFallback) Fallback(c *gin.Context) {
+	c.String(http.StatusOK, "fallback")
+}
+
+func TestNew_FallbackRegistrarAnswersUnmatchedRequests(t *testing.T) {
+	srv, err := New(testConfig(), nil, stubFallback{stubRegistrar{path: "/ping"}})
+	require.NoError(t, err)
+
+	matched := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(matched, httptest.NewRequest(http.MethodGet, "/ping", nil))
+	assert.Equal(t, "ok", matched.Body.String())
+
+	unmatched := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(unmatched, httptest.NewRequest(http.MethodGet, "/somewhere", nil))
+	assert.Equal(t, http.StatusOK, unmatched.Code)
+	assert.Equal(t, "fallback", unmatched.Body.String())
+	assert.Equal(t, "nosniff", unmatched.Header().Get("X-Content-Type-Options"), "global middleware runs first")
+}
+
 func testConfig() HTTPConfig {
 	return HTTPConfig{
 		Port:              9099,

@@ -17,6 +17,7 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/storage/r2"
 	"github.com/maxaixs/mandat/backend/internal/transport/http"
+	"github.com/maxaixs/mandat/backend/internal/transport/http/site"
 	"github.com/maxaixs/mandat/backend/pkg/database/postgres"
 	"github.com/maxaixs/mandat/backend/pkg/redis"
 	"github.com/maxaixs/mandat/backend/pkg/translator"
@@ -35,6 +36,8 @@ const (
 	secureCookiesEnvVar = "HTTP_SECURE_COOKIES"
 	allowedOriginsEnv   = "HTTP_ALLOWED_ORIGINS"
 	openAIKeyEnvVar     = "OPENAI_API_KEY"
+	siteDirEnvVar       = "SITE_DIR"
+	siteBaseURLEnvVar   = "SITE_BASE_URL"
 
 	// minRateLimitWindow is the shortest window that still makes sense for a limit.
 	minRateLimitWindow = time.Second
@@ -64,6 +67,8 @@ type Config struct {
 	RateLimit   service.RateLimitConfig `mapstructure:"rate_limit"`
 	// LoginRateLimit throttles login attempts per client IP and per account.
 	LoginRateLimit service.RateLimitConfig `mapstructure:"login_rate_limit"`
+	// Site serves the built frontend with article preview tags; off without a directory.
+	Site site.Config `mapstructure:"site"`
 }
 
 // RatesConfig holds the upstream rate provider endpoints.
@@ -134,6 +139,7 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 	if err := applyHTTPEnv(&cfg.HTTP, getenv); err != nil {
 		return nil, err
 	}
+	applySiteEnv(&cfg.Site, getenv)
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
@@ -205,6 +211,16 @@ func applyHTTPEnv(cfg *httptransport.HTTPConfig, getenv func(string) string) err
 	return nil
 }
 
+// applySiteEnv lets the deployment point at the built frontend and the domain.
+func applySiteEnv(cfg *site.Config, getenv func(string) string) {
+	if value := getenv(siteDirEnvVar); value != "" {
+		cfg.Dir = value
+	}
+	if value := getenv(siteBaseURLEnvVar); value != "" {
+		cfg.BaseURL = value
+	}
+}
+
 // validate fails fast on missing required settings.
 func (c *Config) validate() error {
 	switch {
@@ -255,7 +271,35 @@ func (c *Config) validate() error {
 		return err
 	}
 
-	return validateRateLimit("login_rate_limit", c.LoginRateLimit)
+	if err := validateRateLimit("login_rate_limit", c.LoginRateLimit); err != nil {
+		return err
+	}
+
+	return c.normalizeSite()
+}
+
+// normalizeSite checks that site.base_url, when set, is a bare http(s) origin and drops
+// its trailing slash, so page URLs are built by plain concatenation.
+func (c *Config) normalizeSite() error {
+	raw := strings.TrimSpace(c.Site.BaseURL)
+	if raw == "" {
+		c.Site.BaseURL = ""
+
+		return nil
+	}
+
+	parsed, err := url.Parse(raw)
+	invalid := err != nil ||
+		(parsed.Scheme != "https" && parsed.Scheme != "http") ||
+		parsed.Host == "" ||
+		strings.Trim(parsed.Path, "/") != "" ||
+		parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil
+	if invalid {
+		return fmt.Errorf("site.base_url must be an origin such as https://mandat.ua, got %q", raw)
+	}
+	c.Site.BaseURL = strings.TrimRight(raw, "/")
+
+	return nil
 }
 
 // validateHTTP checks the timeouts against the slowest request and the cookie policy

@@ -8,3 +8,9 @@ import "github.com/gin-gonic/gin"
 type Registrar interface {
 	Register(r *gin.RouterGroup)
 }
+
+// FallbackRegistrar is a Registrar that also answers the requests no route matches.
+type FallbackRegistrar interface {
+	Registrar
+	Fallback(c *gin.Context)
+}
