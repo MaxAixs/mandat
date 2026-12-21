@@ -164,6 +164,8 @@ jobs:
           IMAGE_REF: ghcr.io/maxaixs/mandat-backend:sha-${{ github.sha }}
         run: |
           set -euo pipefail
+          DEPLOY_HOST="$(printf '%s' "$DEPLOY_HOST" | tr -d '[:space:]')"
+          DEPLOY_USER="$(printf '%s' "$DEPLOY_USER" | tr -d '[:space:]')"
           install -d -m 700 ~/.ssh
           key_len=${#DEPLOY_SSH_KEY}
           key_head=${DEPLOY_SSH_KEY:0:16}
