@@ -37,7 +37,9 @@ const (
 
 // TranslationText is the translatable part of an article.
 type TranslationText struct {
-	Title           string
+	Title string
+	// TabTitle is the optional browser tab title; empty falls back to the title + site name.
+	TabTitle        string
 	Description     string
 	Text            string
 	MetaDescription string

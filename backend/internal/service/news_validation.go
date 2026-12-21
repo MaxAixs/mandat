@@ -16,6 +16,7 @@ import (
 const (
 	MaxMetaDescriptionLen          = 300
 	MaxPublishedMetaDescriptionLen = 160
+	MaxTabTitleLen                 = 120
 	MaxTags                        = 10
 	MaxTagLen                      = 40
 	MaxCaptionLen                  = 300
@@ -27,6 +28,12 @@ func validateNews(input *NewsInput) error {
 	input.Title = strings.TrimSpace(input.Title)
 	if input.Title == "" {
 		return errs.NewValidationError("title", "title is required")
+	}
+
+	input.TabTitle = strings.TrimSpace(input.TabTitle)
+	if utf8.RuneCountInString(input.TabTitle) > MaxTabTitleLen {
+		return errs.NewValidationError("tab_title",
+			fmt.Sprintf("tab title must be at most %d characters", MaxTabTitleLen))
 	}
 
 	if input.Category == "" {
@@ -121,6 +128,12 @@ func validateTranslation(text *models.TranslationText, imageCount int) error {
 	text.Text = strings.TrimSpace(text.Text)
 	if text.Title == "" {
 		return errs.NewValidationError("title", "title is required")
+	}
+
+	text.TabTitle = strings.TrimSpace(text.TabTitle)
+	if utf8.RuneCountInString(text.TabTitle) > MaxTabTitleLen {
+		return errs.NewValidationError("tab_title",
+			fmt.Sprintf("tab title must be at most %d characters", MaxTabTitleLen))
 	}
 
 	text.MetaDescription = strings.TrimSpace(text.MetaDescription)

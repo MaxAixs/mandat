@@ -15,6 +15,7 @@ type NewsResponse struct {
 	Slug        string    `json:"slug"`
 	Category    string    `json:"category"`
 	Title       string    `json:"title"`
+	TabTitle    string    `json:"tab_title"`
 	Description string    `json:"description"`
 	Text        string    `json:"text"`
 	// MetaDescription is the optional SEO description; empty means the description is used.
@@ -43,6 +44,7 @@ type NewsResponse struct {
 // TranslationResponse is an article translation shown in the admin panel.
 type TranslationResponse struct {
 	Title           string    `json:"title"`
+	TabTitle        string    `json:"tab_title"`
 	Description     string    `json:"description"`
 	Text            string    `json:"text"`
 	MetaDescription string    `json:"meta_description"`
@@ -140,6 +142,7 @@ type PublicNewsDetailResponse struct {
 	Slug        string `json:"slug"`
 	Category    string `json:"category"`
 	Title       string `json:"title"`
+	TabTitle    string `json:"tab_title"`
 	Description string `json:"description"`
 	Text        string `json:"text"`
 	// MetaDescription is the optional SEO description; empty means the description is used.
@@ -270,6 +273,7 @@ func NewsToPublicDetailResponse(news *models.News) *PublicNewsDetailResponse {
 		Slug:            news.Slug,
 		Category:        string(news.Category),
 		Title:           news.Title,
+		TabTitle:        news.TabTitle,
 		Description:     news.Description,
 		Text:            news.Text,
 		MetaDescription: news.MetaDescription,
@@ -300,6 +304,7 @@ func NewsToResponse(news *models.News) *NewsResponse {
 		Slug:            news.Slug,
 		Category:        string(news.Category),
 		Title:           news.Title,
+		TabTitle:        news.TabTitle,
 		Description:     news.Description,
 		Text:            news.Text,
 		MetaDescription: news.MetaDescription,
@@ -332,6 +337,7 @@ func TranslationsToResponse(translations map[models.Lang]*models.Translation) ma
 	for lang, translation := range translations {
 		result[string(lang)] = &TranslationResponse{
 			Title:           translation.Title,
+			TabTitle:        translation.TabTitle,
 			Description:     translation.Description,
 			Text:            translation.Text,
 			MetaDescription: translation.MetaDescription,

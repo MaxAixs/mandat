@@ -131,6 +131,34 @@ func TestSite_ArticlePageCarriesPreviewTags(t *testing.T) {
 	assert.Contains(t, body, `<div id="root"></div>`)
 }
 
+func TestSite_ArticlePageUsesCustomTabTitleInTitleTag(t *testing.T) {
+	pages := sitePages()
+	pages.pages["kyiv-news"].News.TabTitle = "  Вкладка про Київ  "
+	router := setupSiteRouter(t, pages)
+
+	rec := getSite(router, http.MethodGet, "/news/kyiv-news")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, "<title>Вкладка про Київ</title>")
+	assert.NotContains(t, body, "<title>Новина з Києва — МАНДАТ</title>")
+	assert.Contains(t, body, `<meta property="og:title" content="Новина з Києва">`)
+}
+
+func TestSite_ArticlePageEscapesCustomTabTitle(t *testing.T) {
+	pages := sitePages()
+	pages.pages["kyiv-news"].News.TabTitle = `  Вкладка "тест" <b>&</b>  `
+	router := setupSiteRouter(t, pages)
+
+	rec := getSite(router, http.MethodGet, "/news/kyiv-news")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, `<title>Вкладка &#34;тест&#34; &lt;b&gt;&amp;&lt;/b&gt;</title>`)
+	assert.Contains(t, body, `<meta property="og:title" content="Новина з Києва">`,
+		"og:title stays the headline even when the custom tab title has markup")
+}
+
 func TestSite_LocalizedArticleAsksForItsLanguage(t *testing.T) {
 	pages := sitePages()
 	router := setupSiteRouter(t, pages)

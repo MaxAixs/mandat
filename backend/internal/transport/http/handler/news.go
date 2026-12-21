@@ -218,6 +218,7 @@ func (h *NewsHandler) bindInput(c *gin.Context) (service.NewsInput, error) {
 		Slug:            formField(form, "slug"),
 		Category:        formField(form, "category"),
 		Title:           formField(form, "title"),
+		TabTitle:        formField(form, "tab_title"),
 		Description:     formField(form, "description"),
 		Text:            formField(form, "text"),
 		MetaDescription: formField(form, "meta_description"),

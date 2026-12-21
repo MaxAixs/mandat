@@ -36,7 +36,7 @@ func (r *TranslationRepo) ListTranslations(ctx context.Context,
 ) (map[uuid.UUID]map[models.Lang]*models.Translation, error) {
 	const fc = "translationRepo_ListTranslations"
 
-	rows, err := r.pool.Query(ctx, `SELECT news_id, lang, title, description, text, meta_description,
+	rows, err := r.pool.Query(ctx, `SELECT news_id, lang, title, tab_title, description, text, meta_description,
 		tags, cover_caption, image_captions, status, manual, error, updated_at
 		FROM news_translations WHERE news_id = ANY($1)`, newsIDs)
 	if err != nil {
@@ -50,7 +50,7 @@ func (r *TranslationRepo) ListTranslations(ctx context.Context,
 			newsID      uuid.UUID
 			translation models.Translation
 		)
-		err := rows.Scan(&newsID, &translation.Lang, &translation.Title, &translation.Description,
+		err := rows.Scan(&newsID, &translation.Lang, &translation.Title, &translation.TabTitle, &translation.Description,
 			&translation.Text, &translation.MetaDescription, &translation.Tags, &translation.CoverCaption,
 			&translation.ImageCaptions, &translation.Status, &translation.Manual, &translation.Error,
 			&translation.UpdatedAt)
@@ -80,16 +80,17 @@ func (r *TranslationRepo) SaveTranslation(
 	const fc = "translationRepo_SaveTranslation"
 
 	tag, err := r.pool.Exec(ctx, `INSERT INTO news_translations AS t
-		(news_id, lang, title, description, text, meta_description, tags, cover_caption, image_captions,
+		(news_id, lang, title, tab_title, description, text, meta_description, tags, cover_caption, image_captions,
 		status, manual, source_hash)
-		SELECT n.id, $2, $3, $4, $5, $6, $7, $8, $9, 'done', TRUE, `+sourceHashSQL+` FROM news n WHERE n.id = $1
+		SELECT n.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'done', TRUE, `+sourceHashSQL+` FROM news n WHERE n.id = $1
 		ON CONFLICT (news_id, lang) DO UPDATE SET title = EXCLUDED.title,
+			tab_title = EXCLUDED.tab_title,
 			description = EXCLUDED.description, text = EXCLUDED.text,
 			meta_description = EXCLUDED.meta_description, tags = EXCLUDED.tags,
 			cover_caption = EXCLUDED.cover_caption, image_captions = EXCLUDED.image_captions,
 			status = 'done', manual = TRUE,
 			source_hash = EXCLUDED.source_hash, attempts = 0, error = '', updated_at = now()`,
-		newsID, lang, text.Title, text.Description, text.Text, text.MetaDescription, textArray(text.Tags),
+		newsID, lang, text.Title, text.TabTitle, text.Description, text.Text, text.MetaDescription, textArray(text.Tags),
 		text.CoverCaption, textArray(text.ImageCaptions))
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
@@ -140,7 +141,7 @@ func (r *TranslationRepo) ClaimTranslations(
 		UPDATE news_translations t SET next_try_at = now() + make_interval(secs => $2)
 		FROM due, news n
 		WHERE t.news_id = due.news_id AND t.lang = due.lang AND n.id = t.news_id
-		RETURNING t.news_id, n.language, t.lang, n.title, n.description, n.text, n.meta_description,
+		RETURNING t.news_id, n.language, t.lang, n.title, n.tab_title, n.description, n.text, n.meta_description,
 			n.tags, n.cover_caption, n.image_captions, `+sourceHashSQL+`, t.attempts, due.next_try_at`,
 		limit, lease.Seconds())
 	if err != nil {
@@ -155,7 +156,7 @@ func (r *TranslationRepo) ClaimTranslations(
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (claimed, error) {
 		var item claimed
 		job := &models.TranslationJob{}
-		err := row.Scan(&job.NewsID, &job.From, &job.To, &job.Source.Title, &job.Source.Description,
+		err := row.Scan(&job.NewsID, &job.From, &job.To, &job.Source.Title, &job.Source.TabTitle, &job.Source.Description,
 			&job.Source.Text, &job.Source.MetaDescription, &job.Source.Tags, &job.Source.CoverCaption,
 			&job.Source.ImageCaptions, &job.SourceHash, &job.Attempts, &item.due)
 		item.job = job
@@ -185,10 +186,10 @@ func (r *TranslationRepo) CompleteTranslation(
 ) (bool, error) {
 	const fc = "translationRepo_CompleteTranslation"
 
-	tag, err := r.pool.Exec(ctx, `UPDATE news_translations t SET title = $4, description = $5,
-		text = $6, meta_description = $7, tags = $8, cover_caption = $9, image_captions = $10,
+	tag, err := r.pool.Exec(ctx, `UPDATE news_translations t SET title = $4, tab_title = $5, description = $6,
+		text = $7, meta_description = $8, tags = $9, cover_caption = $10, image_captions = $11,
 		status = 'done', attempts = 0, error = '', source_hash = $3, updated_at = now()`+queuedJobGuard,
-		job.NewsID, job.To, job.SourceHash, text.Title, text.Description, text.Text, text.MetaDescription,
+		job.NewsID, job.To, job.SourceHash, text.Title, text.TabTitle, text.Description, text.Text, text.MetaDescription,
 		textArray(text.Tags), text.CoverCaption, textArray(text.ImageCaptions))
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", fc, err)

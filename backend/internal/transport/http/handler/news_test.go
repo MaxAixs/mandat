@@ -318,6 +318,7 @@ func r2Article(input service.NewsInput) *models.News {
 		Slug:            r2ArticleSlug,
 		Category:        input.Category,
 		Title:           input.Title,
+		TabTitle:        input.TabTitle,
 		Description:     input.Description,
 		MetaDescription: input.MetaDescription,
 		Tags:            input.Tags,

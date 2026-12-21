@@ -67,10 +67,12 @@ type Video struct {
 // News is a news article. Views and timestamps are system-owned:
 // clients never set them through the API.
 type News struct {
-	ID          uuid.UUID
-	Slug        string
-	Category    Category
-	Title       string
+	ID       uuid.UUID
+	Slug     string
+	Category Category
+	Title    string
+	// TabTitle is the optional browser tab title; empty falls back to Title + site name.
+	TabTitle    string
 	Description string
 	Text        string
 	// MetaDescription is the optional SEO description; the page falls back to Description.

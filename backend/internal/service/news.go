@@ -186,9 +186,11 @@ func NewNewsService(
 type NewsInput struct {
 	// Slug is the requested article link; empty derives it from the title (create)
 	// or keeps the current one (update).
-	Slug        string
-	Category    models.Category
-	Title       string
+	Slug     string
+	Category models.Category
+	Title    string
+	// TabTitle is the optional browser tab title; empty falls back to the headline.
+	TabTitle    string
 	Description string
 	Text        string
 	// MetaDescription is the optional SEO description.
@@ -1313,6 +1315,7 @@ func buildNews(input NewsInput) *models.News {
 		Slug:            input.Slug,
 		Category:        input.Category,
 		Title:           input.Title,
+		TabTitle:        input.TabTitle,
 		Description:     input.Description,
 		Text:            input.Text,
 		MetaDescription: input.MetaDescription,

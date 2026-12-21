@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
@@ -140,6 +142,7 @@ func (s *TranslationService) translateOne(ctx context.Context, job *models.Trans
 
 	text, err := s.translator.Translate(ctx, job.From, job.To, job.Source)
 	if err == nil {
+		text.TabTitle = capTabTitle(text.TabTitle)
 		stored, err := s.queue.CompleteTranslation(ctx, job, text)
 		if err != nil {
 			log.ErrorContext(ctx, "failed to store translation", "error", err)
@@ -165,4 +168,15 @@ func (s *TranslationService) translateOne(ctx context.Context, job *models.Trans
 	if err != nil {
 		log.ErrorContext(ctx, "failed to record translation failure", "error", err)
 	}
+}
+
+// capTabTitle trims a translated tab title and caps it at the validation limit (in runes),
+// so a valid original cannot make the translation store reject the result forever.
+func capTabTitle(value string) string {
+	value = strings.TrimSpace(value)
+	if utf8.RuneCountInString(value) <= MaxTabTitleLen {
+		return value
+	}
+
+	return strings.TrimSpace(string([]rune(value)[:MaxTabTitleLen]))
 }

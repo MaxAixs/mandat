@@ -17,7 +17,7 @@ import (
 )
 
 // newsColumns is the canonical column list shared by SELECT queries.
-const newsColumns = `id, slug, category, title, description, text, language,
+const newsColumns = `id, slug, category, title, tab_title, description, text, language,
 	status, views, main_event, hero, cover_url, source, source_url, video_kind, video_url,
 	image_urls, publish_at, published_at, created_at, updated_at,
 	meta_description, tags, cover_caption, cover_author, image_captions, image_authors`
@@ -27,6 +27,7 @@ const newsColumns = `id, slug, category, title, description, text, language,
 // Translated image captions are used only while they still match the article's images one to
 // one; photo authors are never translated.
 const localizedColumns = `n.id, n.slug, n.category, COALESCE(t.title, n.title),
+	COALESCE(t.tab_title, n.tab_title),
 	COALESCE(t.description, n.description), COALESCE(t.text, n.text), COALESCE(t.lang, n.language),
 	n.status, n.views, n.main_event, n.hero, n.cover_url, n.source, n.source_url, n.video_kind,
 	n.video_url, n.image_urls, n.publish_at, n.published_at, n.created_at, n.updated_at,
@@ -42,7 +43,7 @@ const localizedFrom = ` FROM news n LEFT JOIN news_translations t
 
 // sourceHashSQL identifies the original an automatic translation is made from: every
 // translated field, array elements joined by chr(30).
-const sourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.description || chr(31) || n.text ||
+const sourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.tab_title || chr(31) || n.description || chr(31) || n.text ||
 	chr(31) || n.meta_description || chr(31) || array_to_string(n.tags, chr(30)) ||
 	chr(31) || n.cover_caption || chr(31) || array_to_string(n.image_captions, chr(30)))`
 
@@ -566,16 +567,16 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 	const fc = "newsRepo_insertNews"
 
 	query := `INSERT INTO news
-		(id, slug, category, title, description, text, language, status,
+		(id, slug, category, title, tab_title, description, text, language, status,
 		main_event, hero, cover_url, source, source_url, video_kind, video_url,
 		image_urls, publish_at, published_at, created_at, updated_at,
 		meta_description, tags, cover_caption, cover_author, image_captions, image_authors)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
-		$21, $22, $23, $24, $25, $26)`
+		$21, $22, $23, $24, $25, $26, $27)`
 
 	videoKind, videoURL := videoValues(news.Video)
 	_, err := db.Exec(ctx, query,
-		news.ID, news.Slug, news.Category, news.Title, news.Description,
+		news.ID, news.Slug, news.Category, news.Title, news.TabTitle, news.Description,
 		news.Text, news.Language, news.Status, news.MainEvent, news.Hero,
 		news.CoverURL, news.Source, news.SourceURL, videoKind, videoURL,
 		textArray(news.ImageURLs), news.PublishAt, news.PublishedAt, news.CreatedAt, news.UpdatedAt,
@@ -625,7 +626,7 @@ func scanNews(row scanner) (*models.News, error) {
 	)
 
 	err := row.Scan(
-		&news.ID, &news.Slug, &news.Category, &news.Title, &news.Description,
+		&news.ID, &news.Slug, &news.Category, &news.Title, &news.TabTitle, &news.Description,
 		&news.Text, &news.Language, &news.Status, &news.Views,
 		&news.MainEvent, &news.Hero, &news.CoverURL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
 		&news.ImageURLs, &news.PublishAt, &news.PublishedAt, &news.CreatedAt, &news.UpdatedAt,
@@ -670,17 +671,17 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 	const fc = "newsRepo_updateNews"
 
 	query := `UPDATE news SET
-		slug = $2, category = $3, title = $4, description = $5, text = $6,
-		language = $7, status = $8, main_event = $9, hero = $10, cover_url = $11,
-		source = $12, source_url = $13, video_kind = $14, video_url = $15,
-		image_urls = $16, publish_at = $17, published_at = $18, updated_at = $19,
-		meta_description = $20, tags = $21, cover_caption = $22, cover_author = $23,
-		image_captions = $24, image_authors = $25
+		slug = $2, category = $3, title = $4, tab_title = $5, description = $6, text = $7,
+		language = $8, status = $9, main_event = $10, hero = $11, cover_url = $12,
+		source = $13, source_url = $14, video_kind = $15, video_url = $16,
+		image_urls = $17, publish_at = $18, published_at = $19, updated_at = $20,
+		meta_description = $21, tags = $22, cover_caption = $23, cover_author = $24,
+		image_captions = $25, image_authors = $26
 		WHERE id = $1`
 
 	videoKind, videoURL := videoValues(news.Video)
 	tag, err := db.Exec(ctx, query,
-		news.ID, news.Slug, news.Category, news.Title, news.Description, news.Text,
+		news.ID, news.Slug, news.Category, news.Title, news.TabTitle, news.Description, news.Text,
 		news.Language, news.Status, news.MainEvent, news.Hero, news.CoverURL,
 		news.Source, news.SourceURL, videoKind, videoURL, textArray(news.ImageURLs),
 		news.PublishAt, news.PublishedAt, news.UpdatedAt,

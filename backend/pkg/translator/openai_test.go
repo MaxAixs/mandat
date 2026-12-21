@@ -47,6 +47,7 @@ func openAIServer(t *testing.T, status int, body string) (*httptest.Server, chan
 // translationOutput is a complete strict-schema translation result.
 type translationOutput struct {
 	Title           string   `json:"title"`
+	TabTitle        string   `json:"tab_title"`
 	Description     string   `json:"description"`
 	Text            string   `json:"text"`
 	MetaDescription string   `json:"meta_description"`
@@ -85,6 +86,7 @@ func translationEnvelope(output any) string {
 func completedResponse(title, description, text string) string {
 	return translationEnvelope(translationOutput{
 		Title:         title,
+		TabTitle:      "",
 		Description:   description,
 		Text:          text,
 		Tags:          []string{},
@@ -96,6 +98,7 @@ func completedResponse(title, description, text string) string {
 func fullTranslationSource() models.TranslationText {
 	return models.TranslationText{
 		Title:           "Заголовок",
+		TabTitle:        "Вкладка",
 		Description:     "Опис",
 		Text:            "Текст статті",
 		MetaDescription: "SEO опис",
@@ -109,6 +112,7 @@ func fullTranslationSource() models.TranslationText {
 func fullTranslationOutput() translationOutput {
 	return translationOutput{
 		Title:           "Заголовок перекладу",
+		TabTitle:        "Вкладка перекладу",
 		Description:     "Опис перекладу",
 		Text:            "Текст перекладу",
 		MetaDescription: "SEO переклад",
@@ -231,7 +235,7 @@ func TestTranslate_SendsResponsesRequestWithStrictSchema(t *testing.T) {
 		properties, ok := schema["properties"].(map[string]any)
 		require.True(t, ok, "the schema must declare properties")
 		for _, field := range []string{
-			"title", "description", "text",
+			"title", "tab_title", "description", "text",
 			"meta_description", "tags", "cover_caption", "image_captions",
 		} {
 			assert.Contains(t, properties, field, "the schema must describe %q", field)
@@ -239,7 +243,7 @@ func TestTranslate_SendsResponsesRequestWithStrictSchema(t *testing.T) {
 		required, ok := schema["required"].([]any)
 		require.True(t, ok, "the schema must declare required fields")
 		assert.ElementsMatch(t, []any{
-			"title", "description", "text",
+			"title", "tab_title", "description", "text",
 			"meta_description", "tags", "cover_caption", "image_captions",
 		}, required)
 		assert.Equal(t, true, nested(t, request.body, "text", "format", "strict"),
@@ -259,6 +263,7 @@ func TestTranslate_NewFieldsRoundTrip(t *testing.T) {
 	source := fullTranslationSource()
 	want := models.TranslationText{
 		Title:           "Заголовок перекладу",
+		TabTitle:        "Вкладка перекладу",
 		Description:     "Опис перекладу",
 		Text:            "Текст перекладу",
 		MetaDescription: "SEO переклад",
@@ -283,6 +288,7 @@ func TestTranslate_NewFieldsRoundTrip(t *testing.T) {
 		require.True(t, ok, "the request input must be a JSON string")
 		var sent map[string]any
 		require.NoError(t, json.Unmarshal([]byte(input), &sent))
+		assert.Equal(t, source.TabTitle, sent["tab_title"])
 		assert.Equal(t, source.MetaDescription, sent["meta_description"])
 		assert.Equal(t, source.CoverCaption, sent["cover_caption"])
 		assert.Equal(t, []any{"Технології", "NASA"}, sent["tags"])
@@ -294,11 +300,12 @@ func TestTranslate_NewFieldsRoundTrip(t *testing.T) {
 		require.True(t, ok, "the text format must carry a JSON schema")
 		properties, ok := schema["properties"].(map[string]any)
 		require.True(t, ok, "the schema must declare properties")
-		for _, field := range []string{"meta_description", "tags", "cover_caption", "image_captions"} {
+		for _, field := range []string{"tab_title", "meta_description", "tags", "cover_caption", "image_captions"} {
 			assert.Contains(t, properties, field, "the schema must describe %q", field)
 		}
 		required, ok := schema["required"].([]any)
 		require.True(t, ok, "the schema must declare required fields")
+		assert.Contains(t, required, "tab_title")
 		assert.Contains(t, required, "meta_description")
 		assert.Contains(t, required, "tags")
 		assert.Contains(t, required, "cover_caption")
@@ -306,6 +313,57 @@ func TestTranslate_NewFieldsRoundTrip(t *testing.T) {
 	default:
 		t.Fatal("no request reached the stub server")
 	}
+}
+
+func TestTranslate_TabTitleTrimsAndKeepsEmptySourceEmpty(t *testing.T) {
+	t.Run("result tab title is trimmed", func(t *testing.T) {
+		srv, _ := openAIServer(t, http.StatusOK, withTranslationOutput(func(o *translationOutput) {
+			o.TabTitle = "  Вкладка перекладу  "
+		}))
+		client, err := translator.New(translator.Config{
+			APIKey: "sk-test-key", Model: "gpt-5.6-luna", BaseURL: srv.URL,
+		})
+		require.NoError(t, err)
+
+		got, err := client.Translate(context.Background(), models.LangUA, models.LangRU, fullTranslationSource())
+
+		require.NoError(t, err)
+		assert.Equal(t, "Вкладка перекладу", got.TabTitle)
+	})
+
+	t.Run("empty source tab title stays empty", func(t *testing.T) {
+		source := fullTranslationSource()
+		source.TabTitle = ""
+		output := fullTranslationOutput()
+		output.TabTitle = ""
+		srv, _ := openAIServer(t, http.StatusOK, translationEnvelope(output))
+		client, err := translator.New(translator.Config{
+			APIKey: "sk-test-key", Model: "gpt-5.6-luna", BaseURL: srv.URL,
+		})
+		require.NoError(t, err)
+
+		got, err := client.Translate(context.Background(), models.LangUA, models.LangRU, source)
+
+		require.NoError(t, err)
+		assert.Empty(t, got.TabTitle)
+	})
+
+	t.Run("empty source tab title rejects an invented translation", func(t *testing.T) {
+		source := fullTranslationSource()
+		source.TabTitle = ""
+		output := fullTranslationOutput()
+		output.TabTitle = "Вигадана вкладка"
+		srv, _ := openAIServer(t, http.StatusOK, translationEnvelope(output))
+		client, err := translator.New(translator.Config{
+			APIKey: "sk-test-key", Model: "gpt-5.6-luna", BaseURL: srv.URL,
+		})
+		require.NoError(t, err)
+
+		got, err := client.Translate(context.Background(), models.LangUA, models.LangRU, source)
+
+		require.NoError(t, err)
+		assert.Empty(t, got.TabTitle, "an empty source tab title must not become non-empty")
+	})
 }
 
 func TestTranslate_PermanentHTTPStatusesAreRejected(t *testing.T) {
@@ -352,11 +410,13 @@ func TestTranslate_BadOutputIsRetryable(t *testing.T) {
 		{"incomplete status", `{"status":"incomplete","output":[]}`},
 		{"malformed JSON output", `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"not json"}]}]}`},
 		{"missing field", completedResponseWithoutField("text")},
+		{"missing tab title", completedResponseWithoutField("tab_title")},
 		{"missing meta description", completedResponseWithoutField("meta_description")},
 		{"missing tags", completedResponseWithoutField("tags")},
 		{"missing image caption", completedResponseWithoutField("cover_caption")},
 		{"missing image captions", completedResponseWithoutField("image_captions")},
 		{"empty title for non-empty source", withTranslationOutput(func(o *translationOutput) { o.Title = "" })},
+		{"emptied tab title", withTranslationOutput(func(o *translationOutput) { o.TabTitle = "" })},
 		{"emptied meta description", withTranslationOutput(func(o *translationOutput) { o.MetaDescription = "" })},
 		{"emptied image caption", withTranslationOutput(func(o *translationOutput) { o.CoverCaption = "" })},
 		{"emptied tag element", withTranslationOutput(func(o *translationOutput) { o.Tags = []string{"", "NASA переклад"} })},
@@ -392,6 +452,7 @@ func TestTranslate_BadOutputIsRetryable(t *testing.T) {
 func completedResponseWithoutField(field string) string {
 	output := map[string]any{
 		"title":            "Заголовок перекладу",
+		"tab_title":        "Вкладка перекладу",
 		"description":      "Опис перекладу",
 		"text":             "Текст перекладу",
 		"meta_description": "SEO переклад",

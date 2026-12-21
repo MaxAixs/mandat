@@ -99,8 +99,13 @@ func ArticleMeta(baseURL string, news *models.News, langs []models.Lang) Meta {
 		description = strings.TrimSpace(news.Description)
 	}
 
+	title := strings.TrimSpace(news.TabTitle)
+	if title == "" {
+		title = news.Title + titleSeparator + SiteName
+	}
+
 	meta := Meta{
-		Title:         news.Title + titleSeparator + SiteName,
+		Title:         title,
 		Headline:      news.Title,
 		Description:   description,
 		Image:         absoluteURL(baseURL, news.CoverURL),

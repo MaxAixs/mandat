@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -258,6 +259,26 @@ func TestTranslationService_ProcessBatch_FailsRejectedTranslationImmediately(t *
 	assert.Equal(t, reasonTranslationRejected, queue.failures[0].reason)
 	assert.Empty(t, queue.retries, "a rejection must not be retried")
 	assert.Empty(t, queue.completes)
+}
+
+func TestTranslationService_ProcessBatch_CapsTranslatedTabTitleToLimit(t *testing.T) {
+	job := translationJob(models.LangRU, 0)
+	job.Source.TabTitle = strings.Repeat("ж", MaxTabTitleLen)
+	queue := newTranslationQueueFake(job)
+	long := strings.Repeat("Ж", MaxTabTitleLen+1)
+	translator := &translatorFake{result: models.TranslationText{
+		Title:    "Переклад",
+		TabTitle: "  " + long + "  ",
+	}}
+	svc := newTranslationTestService(queue, translator, defaultTranslationConfig())
+
+	count, err := svc.ProcessBatch(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+	require.Len(t, queue.completes, 1)
+	assert.Equal(t, strings.Repeat("Ж", MaxTabTitleLen), queue.completes[0].text.TabTitle,
+		"a translated tab title must be capped before the store's length check")
 }
 
 func TestTranslationService_ProcessBatch_StaleResultIsDiscardedWithoutRetry(t *testing.T) {

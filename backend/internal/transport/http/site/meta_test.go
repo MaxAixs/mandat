@@ -139,6 +139,41 @@ func TestArticleMeta_RelativeImageGetsTheBaseURL(t *testing.T) {
 	assert.Equal(t, testBaseURL+"/media/cover.webp", ArticleMeta(testBaseURL, news, nil).Image)
 }
 
+func TestArticleMeta_CustomTabTitleReplacesTitleTagOnly(t *testing.T) {
+	news := testArticle()
+	news.TabTitle = "  Своя вкладка  "
+
+	meta := ArticleMeta(testBaseURL, news, []models.Lang{models.LangUA})
+
+	assert.Equal(t, "Своя вкладка", meta.Title,
+		"a non-empty tab_title replaces the whole <title>, without the site name")
+	assert.Equal(t, news.Title, meta.Headline, "og:title stays the article headline")
+}
+
+func TestArticleMeta_EmptyTabTitleFallsBackToHeadlineAndSiteName(t *testing.T) {
+	for _, value := range []string{"", "   "} {
+		news := testArticle()
+		news.TabTitle = value
+
+		meta := ArticleMeta(testBaseURL, news, nil)
+
+		assert.Equal(t, "Новина з Києва — МАНДАТ", meta.Title)
+		assert.Equal(t, "Новина з Києва", meta.Headline)
+	}
+}
+
+func TestArticleMeta_EmptyTabTitleUsesTheLocalizedHeadline(t *testing.T) {
+	news := testArticle()
+	news.Title = "English headline"
+	news.Language = string(models.LangEN)
+	news.TabTitle = ""
+
+	meta := ArticleMeta(testBaseURL, news, []models.Lang{models.LangUA, models.LangEN})
+
+	assert.Equal(t, "English headline — МАНДАТ", meta.Title)
+	assert.Equal(t, "English headline", meta.Headline)
+}
+
 func TestNotFoundMeta(t *testing.T) {
 	meta := NotFoundMeta("МАНДАТ — новини")
 

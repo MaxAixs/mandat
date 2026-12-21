@@ -343,7 +343,7 @@ const publishedDetailBody = `{"category":"Міжнародні новини","ti
 // publicDetailFields is the exact field set of a public detail payload.
 var publicDetailFields = []string{
 	"slug", "category", "title", "description", "cover_url",
-	"meta_description", "tags", "cover_caption", "cover_author",
+	"tab_title", "meta_description", "tags", "cover_caption", "cover_author",
 	"main_event", "hero", "source", "source_url", "video", "images", "views", "published_at", "text", "lang",
 }
 

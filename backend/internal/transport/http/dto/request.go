@@ -15,6 +15,7 @@ type NewsRequest struct {
 	Slug        string `json:"slug"`
 	Category    string `json:"category" binding:"required"`
 	Title       string `json:"title" binding:"required"`
+	TabTitle    string `json:"tab_title"`
 	Description string `json:"description"`
 	Text        string `json:"text"`
 	// MetaDescription is the optional SEO description.
@@ -45,6 +46,7 @@ func (r NewsRequest) ToInput() service.NewsInput {
 		Slug:            r.Slug,
 		Category:        models.Category(r.Category),
 		Title:           r.Title,
+		TabTitle:        r.TabTitle,
 		Description:     r.Description,
 		Text:            r.Text,
 		MetaDescription: r.MetaDescription,
@@ -79,6 +81,7 @@ type ImageRequest struct {
 // TranslationRequest is the body of a hand-edited translation.
 type TranslationRequest struct {
 	Title           string   `json:"title" binding:"required"`
+	TabTitle        string   `json:"tab_title"`
 	Description     string   `json:"description"`
 	Text            string   `json:"text"`
 	MetaDescription string   `json:"meta_description"`
@@ -91,7 +94,7 @@ type TranslationRequest struct {
 // ToText maps the request body onto the translatable article text.
 func (r TranslationRequest) ToText() models.TranslationText {
 	return models.TranslationText{
-		Title: r.Title, Description: r.Description, Text: r.Text, MetaDescription: r.MetaDescription,
+		Title: r.Title, TabTitle: r.TabTitle, Description: r.Description, Text: r.Text, MetaDescription: r.MetaDescription,
 		Tags: r.Tags, CoverCaption: r.CoverCaption, ImageCaptions: r.ImageCaptions,
 	}
 }
