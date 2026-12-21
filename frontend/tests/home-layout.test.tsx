@@ -171,9 +171,15 @@ test('NewsCard renders the prominent grid spans only when the large prop is set'
 
 test('Hero uses responsive minimum heights and preserves its background and text', async () => {
   const Hero = await loadHero()
+  const mainEvent = makeArticle({
+    id: 'main-event-slug',
+    title: 'Обрана головна подія',
+    excerpt: 'Короткий опис обраної головної події',
+    coverUrl: 'https://cdn.example.com/main-event-cover.jpg',
+  })
   const html = renderToStaticMarkup(
     <MemoryRouter>
-      <Hero />
+      <Hero mainEvent={mainEvent} />
     </MemoryRouter>,
   )
   const sectionClasses = classTokens(openingAttributes(html, 'section'))
@@ -193,25 +199,18 @@ test('Hero uses responsive minimum heights and preserves its background and text
 
   const images = Array.from(html.matchAll(/<img\b([^>]*)>/g), (match) => match[1])
   const backgroundImage = images.find((attributes) =>
-    (attribute(attributes, 'src') ?? '').endsWith('hero-bg.jpg'),
+    (attribute(attributes, 'src') ?? '').endsWith('main-event-cover.jpg'),
   )
-  assert.ok(backgroundImage, `expected the existing Hero background image in:\n${html}`)
+  assert.ok(backgroundImage, `expected the selected cover as the Hero background in:\n${html}`)
   assert.equal(attribute(backgroundImage, 'alt'), '')
   assert.equal(attribute(backgroundImage, 'aria-hidden'), 'true')
   assert.ok(
     classTokens(backgroundImage).includes('object-cover'),
-    'expected the existing Hero background image treatment',
+    'expected the Hero background image treatment',
   )
 
-  assert.ok(html.includes('Про владу, рішення,'), 'expected the existing Hero heading')
-  assert.ok(html.includes('гроші та '), 'expected the complete existing Hero heading')
-  assert.ok(html.includes('вплив.'), 'expected the highlighted Hero heading text')
-  assert.ok(
-    html.includes(
-      'Факти без емоцій. Аналітика без шуму. Новини та інсайди, яким довіряють — у зручному форматі сайту.',
-    ),
-    'expected the existing Hero description',
-  )
+  assert.ok(html.includes(mainEvent.title), `expected the selected title in:\n${html}`)
+  assert.ok(html.includes(mainEvent.excerpt), `expected the selected excerpt in:\n${html}`)
 })
 
 test('Hero renders the selected main event title, description, cover and news link', async () => {
@@ -260,7 +259,7 @@ test('Hero renders the selected main event title, description, cover and news li
   )
 })
 
-test('Hero keeps its static heading, description and background without a selected article', async () => {
+test('Hero renders no markup without a selected article', async () => {
   const Hero = await loadHero()
   const variants: Array<{ name: string; mainEvent: Article | null | undefined }> = [
     { name: 'omitted', mainEvent: undefined },
@@ -273,37 +272,12 @@ test('Hero keeps its static heading, description and background without a select
         <Hero mainEvent={mainEvent} />
       </MemoryRouter>,
     )
-    const heading = elementContent(html, 'h1')
 
-    assert.ok(html.includes('Про владу, рішення,'), `${name}: expected the static heading`)
-    assert.ok(html.includes('гроші та '), `${name}: expected the complete static heading`)
-    assert.ok(html.includes('вплив.'), `${name}: expected the highlighted static heading`)
-    assert.ok(
-      html.includes(
-        'Факти без емоцій. Аналітика без шуму. Новини та інсайди, яким довіряють — у зручному форматі сайту.',
-      ),
-      `${name}: expected the static description`,
-    )
-    assert.ok(
-      imageWithSrcSuffix(html, 'hero-bg.jpg'),
-      `${name}: expected the bundled Hero background`,
-    )
-    assert.ok(
-      !heading.includes('<a'),
-      `${name}: the fallback heading must not be a link in:\n${html}`,
-    )
-    assert.ok(
-      !html.includes('href="/news/'),
-      `${name}: the fallback Hero must not link to a news article in:\n${html}`,
-    )
-    assert.ok(
-      !html.includes('Головна подія дня'),
-      `${name}: the Hero must not add a separate «Головна подія дня» label`,
-    )
+    assert.equal(html, '', `${name}: expected Hero to render no markup, got:\n${html}`)
   }
 })
 
-test('Hero keeps the bundled background when the selected article has no cover', async () => {
+test('Hero renders the title without any background image when the selected article has no cover', async () => {
   const Hero = await loadHero()
   const mainEvent = makeArticle({
     id: 'main-event-without-cover',
@@ -317,22 +291,19 @@ test('Hero keeps the bundled background when the selected article has no cover',
   )
 
   assert.ok(html.includes(mainEvent.title), `expected the selected title in:\n${html}`)
-
-  const background = imageWithSrcSuffix(html, 'hero-bg.jpg')
-  assert.ok(background, `expected the bundled Hero background in:\n${html}`)
-  assert.equal(attribute(background, 'alt'), '')
-  assert.equal(attribute(background, 'aria-hidden'), 'true')
-  assert.ok(
-    classTokens(background).includes('object-cover'),
-    'expected the bundled background to keep its cover treatment',
+  assert.equal(
+    Array.from(html.matchAll(/<img\b/g)).length,
+    0,
+    `expected no background image without a cover in:\n${html}`,
   )
 })
 
 test('Hero no longer shows the audience block and keeps its copy in flow on mobile', async () => {
   const Hero = await loadHero()
+  const excerpt = 'Короткий опис головної події'
   const html = renderToStaticMarkup(
     <MemoryRouter>
-      <Hero />
+      <Hero mainEvent={makeArticle({ excerpt })} />
     </MemoryRouter>,
   )
 
@@ -342,7 +313,7 @@ test('Hero no longer shows the audience block and keeps its copy in flow on mobi
     'expected the audience label to stay hidden',
   )
 
-  const ancestors = openDivAncestors(html, 'Факти без емоцій.').map(classTokens)
+  const ancestors = openDivAncestors(html, excerpt).map(classTokens)
   const mobilePositioning = ancestors.flat().filter(
     (token) =>
       !token.includes(':') &&

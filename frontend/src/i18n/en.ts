@@ -68,10 +68,6 @@ export const en: Dictionary = {
     video: (title) => `Video: ${title}`,
   },
   home: {
-    heroTitleStart: 'On power, decisions,',
-    heroTitleEnd: 'money and',
-    heroTitleAccent: 'influence.',
-    heroDescription: 'Facts without emotion. Analysis without noise. News and insider reports you can trust, in a convenient website format.',
     currencies: 'Exchange rates',
     fuel: 'Fuel',
     currencyNames: { EUR: 'Euro', USD: 'US dollar', GBP: 'Pound sterling', PLN: 'Zloty' },

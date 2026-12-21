@@ -68,10 +68,6 @@ export const uk: Dictionary = {
     video: (title) => `Відео: ${title}`,
   },
   home: {
-    heroTitleStart: 'Про владу, рішення,',
-    heroTitleEnd: 'гроші та',
-    heroTitleAccent: 'вплив.',
-    heroDescription: 'Факти без емоцій. Аналітика без шуму. Новини та інсайди, яким довіряють — у зручному форматі сайту.',
     currencies: 'Курс валют',
     fuel: 'Паливо',
     currencyNames: { EUR: 'Євро', USD: 'Долар США', GBP: 'Фунт стерлінгів', PLN: 'Злотий' },

@@ -193,16 +193,13 @@ test('NewsCard uses the dictionary for labels and marks a fallback-language card
   )
 })
 
-test('Hero shows dictionary text, a localized link and the fallback lang attribute', async () => {
+test('Hero renders nothing without a main event and marks fallback content with a localized link', async () => {
   await loadComponents()
   assert.ok(Hero, 'Hero must be loaded')
   const HeroSection = Hero
-  const dictionary = DICTIONARIES.en
 
   const fallback = render(<HeroSection />, 'en')
-  for (const text of [dictionary.home.heroTitleStart, dictionary.home.heroTitleEnd, dictionary.home.heroDescription]) {
-    assert.ok(fallback.includes(text), `expected «${text}» in the English hero:\n${fallback}`)
-  }
+  assert.equal(fallback, '', `expected no markup without a main event:\n${fallback}`)
 
   const withEvent = render(
     <HeroSection mainEvent={makeArticle({ title: 'Головна подія', excerpt: 'Анонс', lang: 'ua' })} />,

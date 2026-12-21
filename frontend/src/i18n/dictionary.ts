@@ -58,10 +58,6 @@ export interface Dictionary {
     video: (title: string) => string
   }
   home: {
-    heroTitleStart: string
-    heroTitleEnd: string
-    heroTitleAccent: string
-    heroDescription: string
     currencies: string
     fuel: string
     currencyNames: Record<'EUR' | 'USD' | 'GBP' | 'PLN', string>
