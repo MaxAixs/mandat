@@ -40,13 +40,28 @@ services:
       HTTP_ALLOWED_ORIGINS: "${HTTP_ALLOWED_ORIGINS:-}"
       SITE_DIR: /srv/site
       SITE_BASE_URL: "${SITE_BASE_URL:-}"
-    ports:
-      - "80:8080"
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
 
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: "${DOMAIN:?DOMAIN is not set}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:

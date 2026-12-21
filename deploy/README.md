@@ -1,13 +1,17 @@
 # Production deployment
 
-The production host runs `/opt/mandat/docker-compose.yml` with PostgreSQL, Redis and
-the release image (`backend` binary + built `frontend/dist` served through `SITE_DIR`).
+The production host runs `/opt/mandat/docker-compose.yml` with PostgreSQL, Redis,
+Caddy (HTTPS termination) and the release image (`backend` binary + built
+`frontend/dist` served through `SITE_DIR`).
 
 ## Files on the server
 
 - `/opt/mandat/docker-compose.yml` — copy of `deploy/docker-compose.prod.yml`.
+- `/opt/mandat/Caddyfile` — copy of `deploy/Caddyfile`; Caddy obtains a Let's Encrypt
+  certificate for `DOMAIN` and redirects `www` to the apex domain.
 - `/opt/mandat/.env` — secrets and environment overrides (owned by `deploy`, mode `600`),
-  including `DB_PASSWORD`, `R2_*`, `OPENAI_API_KEY`, `SITE_BASE_URL`.
+  including `DB_PASSWORD`, `R2_*`, `OPENAI_API_KEY`, `DOMAIN`, `SITE_BASE_URL`,
+  `HTTP_SECURE_COOKIES=true`, `HTTP_ALLOWED_ORIGINS=https://<DOMAIN>`.
 - PostgreSQL data lives in the named Docker volume `mandat_pgdata`; migrations are
   embedded in the binary and applied automatically on startup.
 
@@ -39,4 +43,4 @@ VALUES ('editor', '<BCRYPT_HASH>', 'admin');
 ## R2 uploads
 
 For direct browser uploads set the bucket CORS to allow `PUT` with the `Content-Type`
-header from the site origin, for example `http://<server-ip>` while running over HTTP.
+header from the site origin, for example `https://mandat.com.ua`.
