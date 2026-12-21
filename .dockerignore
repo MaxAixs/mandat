@@ -1,0 +1,13 @@
+.git
+.idea
+.agents
+.claude
+.opencode
+.superpowers
+docs
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+*.tar.gz
+*.zip

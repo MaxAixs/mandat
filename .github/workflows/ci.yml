@@ -108,10 +108,12 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # Release image (backend + built frontend) pushed to GHCR, then rolled out
+  # to the production host over SSH. Uses the "deploy" user and /opt/mandat.
   backend-image:
-    name: Backend image
+    name: Release image and deploy
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: backend
+    needs: [backend, frontend, frontend-tests]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -130,16 +132,42 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/mandat-backend
+          images: ghcr.io/maxaixs/mandat-backend
           tags: |
-            type=sha
+            type=sha,format=long
             type=raw,value=latest
 
       - uses: docker/build-push-action@v6
         with:
-          context: backend
-          push: true
+          context: .
+          file: deploy/Dockerfile
+          push: false
+          load: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Push image to GHCR
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          printf '%s\n' "$TAGS" | while read -r tag; do
+            [ -n "$tag" ] && docker push "$tag"
+          done
+
+      - name: Deploy to production over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          IMAGE_REF: ghcr.io/maxaixs/mandat-backend:sha-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          docker save "$IMAGE_REF" | gzip -1 | ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" 'gunzip | docker load'
+          ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd /opt/mandat && docker tag '$IMAGE_REF' ghcr.io/maxaixs/mandat-backend:latest && docker compose -f docker-compose.yml up -d --remove-orphans && docker image prune -f"
