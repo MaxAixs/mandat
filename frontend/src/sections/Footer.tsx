@@ -31,44 +31,44 @@ export default function Footer() {
   ]
 
   return (
-    <footer className="border-t border-mandat-line bg-mandat-surface pt-14 pb-12">
-      <div className="mx-auto max-w-[1240px] px-6">
+    <footer className="border-t border-mandat-line bg-mandat-surface pt-10 pb-8">
+      <div className="mx-auto w-[90%] max-w-[1116px] px-6">
         <div className="flex flex-col items-center text-center">
           <a href={localize('/')} className="no-underline">
-            <MandatLogo className="h-14 sm:h-[72px]" />
+            <MandatLogo className="h-10 sm:h-[50px]" />
           </a>
 
-          <p className="mt-7 text-[13px] font-medium uppercase tracking-[0.04em] text-mandat-strong/85">
+          <p className="mt-5 text-[12px] font-medium uppercase tracking-[0.04em] text-mandat-strong/85">
             {t.footer.copyright(new Date().getFullYear())}
           </p>
 
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-            {SOCIAL_LINKS.map((social) => (
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {SOCIAL_LINKS.filter((social) => social.id !== 'instagram').map((social) => (
               <a
                 key={social.id}
                 href={social.href}
                 aria-label={social.label}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="grid size-12 place-items-center rounded-full border-2 border-mandat-strong/80 text-mandat-strong/90 no-underline transition-colors hover:border-mandat-red-bright hover:text-mandat-red-bright"
+                className="grid size-9 place-items-center rounded-full border-2 border-mandat-strong/80 text-mandat-strong/90 no-underline transition-colors hover:border-mandat-red-bright hover:text-mandat-red-bright"
               >
-                <SocialIcon id={social.id} className="size-[22px]" />
+                <SocialIcon id={social.id} className="size-4" />
               </a>
             ))}
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-8 border-t border-mandat-line pt-4 sm:grid-cols-3 sm:gap-x-[1.5cm] sm:gap-y-10">
+        <div className="mt-3 grid grid-cols-2 gap-6 border-t border-mandat-line pt-3 sm:grid-cols-3 sm:gap-x-[1.5cm] sm:gap-y-7">
           {columns.map(({ title, wide, links }) => {
             return (
               <div key={title} className={cn(wide && 'sm:col-span-2')}>
-                <h4 className="font-display text-[14px] tracking-[2px] uppercase mb-2">{title}</h4>
-                <ul className={cn('grid gap-2.5 list-none p-0', wide && 'sm:grid-flow-col sm:grid-rows-4 sm:justify-start sm:gap-x-4')}>
+                <h4 className="font-display text-[12px] tracking-[2px] uppercase mb-1.5">{title}</h4>
+                <ul className={cn('grid gap-2 list-none p-0', wide && 'sm:grid-flow-col sm:grid-rows-4 sm:justify-start sm:gap-x-4')}>
                   {links.map((link) => (
                     <li key={link.href}>
                       <a
                         href={localize(link.href)}
-                        className="text-mandat-muted text-[14px] hover:text-mandat-red-bright transition-colors no-underline"
+                        className="text-mandat-muted text-[12px] hover:text-mandat-red-bright transition-colors no-underline"
                       >
                         {link.label}
                       </a>

@@ -32,8 +32,8 @@ type NewsApi = typeof import('../src/api/news')
 
 // The detail API is specified but not exported yet. Declaring the expected
 // signatures locally keeps this suite compiling so the failure stays behavioral.
-type PublicNewsDetailPayload = PublicNews & { text: string }
-type ArticleDetailPayload = Article & { text: string }
+type PublicNewsDetailPayload = PublicNews & { text: string; tab_title?: string }
+type ArticleDetailPayload = Article & { text: string; tabTitle?: string }
 
 type ExpectedNewsApi = NewsApi & {
   getPublicNews?: (slug: string) => Promise<PublicNewsDetailPayload>
@@ -296,4 +296,24 @@ test('getPublicNewsArticle reports request errors', async () => {
     throw new TypeError('fetch failed')
   }
   await assert.rejects(getArticle('offline-slug'), /Не вдалося з’єднатися з сервером/)
+})
+
+test('getPublicNewsArticle exposes a non-empty tab_title as tabTitle', async () => {
+  const detail = makeDetail({ slug: 'tab-title', tab_title: '  Своя вкладка  ' })
+  mockResponse(detail)
+
+  const article = await requireFunction(getPublicNewsArticle, 'getPublicNewsArticle')('tab-title')
+
+  assert.equal(article.tabTitle, '  Своя вкладка  ')
+})
+
+test('getPublicNewsArticle leaves tabTitle absent when tab_title is empty or missing', async () => {
+  for (const tab_title of [undefined, '', '   ']) {
+    mockResponse(makeDetail({ slug: 'tab-fallback', tab_title }))
+
+    const article = await requireFunction(getPublicNewsArticle, 'getPublicNewsArticle')('tab-fallback')
+
+    assert.equal('tabTitle' in article, false, `tab_title ${JSON.stringify(tab_title)} must not set tabTitle`)
+    assert.equal(article.tabTitle, undefined)
+  }
 })

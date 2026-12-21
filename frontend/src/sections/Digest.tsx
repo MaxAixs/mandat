@@ -5,7 +5,7 @@ export default function Digest() {
       className="border-y border-mandat-line"
       style={{ background: 'linear-gradient(120deg, var(--mandat-surface) 60%, #2a1218)' }}
     >
-      <div className="mx-auto max-w-[1240px] px-6 py-[72px]">
+      <div className="mx-auto w-[90%] max-w-[1116px] px-6 py-[72px]">
         <div className="flex flex-wrap items-center justify-between gap-12">
           <div>
             <h2 className="text-[32px] tracking-wide">Дайджест МАНДАТ</h2>

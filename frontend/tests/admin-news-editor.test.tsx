@@ -98,6 +98,12 @@ function attribute(attributes: string, name: string): string | undefined {
   return match?.[1]
 }
 
+function fieldById(html: string, id: string): string | undefined {
+  return [...html.matchAll(/<input\b([^>]*)>/g), ...html.matchAll(/<textarea\b([^>]*)>/g)]
+    .map((match) => match[1])
+    .find((attributes) => attribute(attributes, 'id') === id)
+}
+
 function labelTarget(html: string, labelText: string): string | undefined {
   const labels = Array.from(html.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label>/g))
 
@@ -217,4 +223,23 @@ test('NewsEditorDialog renders no «На головній» switch once featured
       `${name}: expected no #news-featured switch id in:\n${html}`,
     )
   }
+})
+
+test('NewsEditorDialog shows the tab title field under the title and prefills it', async () => {
+  const emptyHtml = await renderEditor()
+  const emptyLabelTarget = labelTarget(emptyHtml, 'ЗАГОЛОВОК ВКЛАДКИ')
+  const emptyField = fieldById(emptyHtml, 'news-tab-title')
+
+  assert.equal(emptyLabelTarget, 'news-tab-title', `expected the «ЗАГОЛОВОК ВКЛАДКИ» label in:\n${emptyHtml}`)
+  assert.ok(emptyField, `expected #news-tab-title in:\n${emptyHtml}`)
+  assert.equal(attribute(emptyField, 'value'), '')
+  assert.ok(
+    emptyHtml.indexOf('news-title') < emptyHtml.indexOf('news-tab-title'),
+    `expected the tab title field under the title in:\n${emptyHtml}`,
+  )
+
+  const html = await renderEditor(makeArticle({ tab_title: 'Своя вкладка' }))
+  const field = fieldById(html, 'news-tab-title')
+  assert.ok(field, `expected #news-tab-title in:\n${html}`)
+  assert.equal(attribute(field, 'value'), 'Своя вкладка')
 })

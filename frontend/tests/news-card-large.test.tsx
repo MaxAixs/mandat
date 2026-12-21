@@ -91,6 +91,7 @@ test('NewsCard renders the large-block classes for the large prop', async () => 
 
   const linkClasses = classTokens(openingAttributes(html, 'a'))
   const titleClasses = classTokens(openingAttributes(html, 'h3'))
+  const excerptClasses = classTokens(openingAttributes(html, 'p'))
 
   assert.ok(
     linkClasses.includes('lg:col-span-2'),
@@ -101,8 +102,28 @@ test('NewsCard renders the large-block classes for the large prop', async () => 
     `expected the large outer link to include lg:row-span-2 in:\n${html}`,
   )
   assert.ok(
-    titleClasses.includes('text-[24px]'),
-    `expected the large card title to use text-[24px] in:\n${html}`,
+    titleClasses.includes('text-[18px]'),
+    `expected the large card title to use text-[18px] in:\n${html}`,
+  )
+  assert.ok(
+    html.includes('aspect-[30/11]'),
+    `expected the large card image to use aspect-[30/11] in:\n${html}`,
+  )
+  assert.ok(
+    html.includes('lg:min-h-[216px]'),
+    `expected the large card image to use lg:min-h-[216px] in:\n${html}`,
+  )
+  assert.ok(
+    html.includes('p-[18px] pb-[14px]'),
+    `expected the large card content to use p-[18px] pb-[14px] in:\n${html}`,
+  )
+  assert.ok(
+    excerptClasses.includes('text-[13px]'),
+    `expected the large card excerpt to use text-[13px] in:\n${html}`,
+  )
+  assert.ok(
+    html.includes('mt-4 pt-[10px] text-[11px]'),
+    `expected the large card meta row to use mt-4 pt-[10px] text-[11px] in:\n${html}`,
   )
   assert.ok(
     html.includes('lg:flex-1'),
@@ -126,8 +147,16 @@ test('NewsCard keeps the regular classes without the large prop', async () => {
     )
   }
   assert.ok(
-    titleClasses.includes('text-[17px]'),
-    `expected the regular card title to keep text-[17px] in:\n${html}`,
+    titleClasses.includes('text-[15px]'),
+    `expected the regular card title to keep text-[15px] in:\n${html}`,
+  )
+  assert.ok(
+    html.includes('p-[18px] pb-[14px]'),
+    `expected the regular card content to use the compact p-[18px] pb-[14px] in:\n${html}`,
+  )
+  assert.ok(
+    html.includes('mt-[22px] pt-[13px] text-[11px]'),
+    `expected the regular card meta row to use mt-[22px] pt-[13px] text-[11px] in:\n${html}`,
   )
   assert.ok(
     !html.includes('lg:flex-1'),

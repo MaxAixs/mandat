@@ -53,6 +53,8 @@ export interface PublicNews {
 
 export interface PublicNewsDetail extends PublicNews {
   text: string
+  /** Optional browser tab title; empty falls back to the article title and site name. */
+  tab_title?: string
   /** SEO description; empty when the editor left it out. */
   meta_description?: string
   tags?: string[]

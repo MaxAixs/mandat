@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, LoaderCircle, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router'
 
@@ -35,16 +35,15 @@ export default function Feed() {
   const pageLang = useLang()
   const filterLabel = (value: FeedFilter) => (value ? t.categories[value] : t.news.allNews)
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [])
+
   return (
     <div className="min-h-screen bg-mandat-bg text-mandat-text">
       <Header />
-      <main className="mx-auto min-h-[60vh] max-w-[1240px] px-6 py-[72px]">
-        <div className="mb-3">
-          <h1 className="text-[30px] font-bold leading-tight tracking-[1px] md:text-[42px]">
-            <span className="inline-block w-2 h-[1cap] bg-mandat-red-bright mr-3.5 align-baseline" />
-            {filterLabel(filter)}
-          </h1>
-        </div>
+      <main className="mx-auto min-h-[60vh] w-[90%] max-w-[1116px] px-6 py-[72px]">
+        <h1 className="sr-only">{filterLabel(filter)}</h1>
 
         <div className="mb-3 flex flex-wrap gap-2.5" role="group" aria-label={t.news.filterLabel}>
           {FILTERS.map((option) => (
@@ -100,9 +99,11 @@ export default function Feed() {
                 </div>
                 <div
                   lang={article.lang && article.lang !== pageLang ? LANG_HTML[article.lang] : undefined}
-                  className="mt-1.5 text-[15px] font-semibold leading-snug text-mandat-text group-hover:text-mandat-red-bright transition-colors"
+                  className="mt-1.5 text-[15px] font-semibold leading-snug text-mandat-text"
                 >
-                  {article.title}
+                  <span className="relative inline-block before:absolute before:-left-3 before:top-0 before:h-full before:w-1 before:origin-top before:scale-y-0 before:bg-mandat-red-bright before:transition-transform before:duration-200 group-hover:before:scale-y-100">
+                    {article.title}
+                  </span>
                 </div>
               </Link>
             ))}

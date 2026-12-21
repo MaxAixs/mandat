@@ -254,12 +254,12 @@ function headerCellTexts(html: string): string[] {
   return [...html.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].map((match) => visibleText(match[1]))
 }
 
-function headingContent(html: string): string {
-  const match = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)
+function headingContent(html: string): { attributes: string; content: string } {
+  const match = /<h1\b([^>]*)>([\s\S]*?)<\/h1>/i.exec(html)
 
   assert.ok(match, `expected an <h1> heading in:\n${html}`)
 
-  return match[1]
+  return { attributes: match[1], content: match[2] }
 }
 
 function labelTextFor(html: string, htmlFor: string): string {
@@ -293,18 +293,18 @@ test('validateNewsPayload asks for «категорію» instead of «рубр�
   }
 })
 
-test('Category route marks the rubric heading with a red rule instead of an eyebrow', async () => {
+test('Category route hides the rubric heading visually while keeping it for assistive tech', async () => {
   const html = await renderCategoryRoute()
   const heading = headingContent(html)
 
   assert.ok(
-    visibleText(heading).includes('спорт'),
+    visibleText(heading.content).includes('спорт'),
     `Category route: expected the <h1> to name the rubric «Спорт»:\n${html}`,
   )
   assert.match(
-    heading,
-    /<span\b[^>]*class="[^"]*\bbg-mandat-red-bright\b[^"]*"[^>]*>/,
-    `Category route: expected the red rule inside <h1>:\n${html}`,
+    heading.attributes,
+    /\bclass="[^"]*\bsr-only\b[^"]*"/,
+    `Category route: expected the rubric heading to be visually hidden:\n${html}`,
   )
   assert.ok(
     !visibleText(html).includes('категорія'),

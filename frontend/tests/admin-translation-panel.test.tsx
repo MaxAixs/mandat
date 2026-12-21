@@ -282,6 +282,7 @@ let panelLoaded = false
 // The SEO fields are not on NewsTranslation in the RED state; the local fixture
 // type accepts both shapes while keeping the suite type-correct.
 type TranslationFixture = NewsTranslation & {
+  tab_title?: string
   meta_description?: string
   tags?: string[]
   cover_caption?: string
@@ -291,6 +292,7 @@ type TranslationFixture = NewsTranslation & {
 function makeTranslation(overrides: Partial<TranslationFixture> = {}): TranslationFixture {
   return {
     title: 'Перекладений заголовок',
+    tab_title: 'Вкладка перекладу',
     description: 'Перекладений опис',
     text: 'Перекладений текст',
     meta_description: 'Перекладений SEO опис',
@@ -426,10 +428,11 @@ test('NewsTranslationPanel shows the status and prefilled fields for one transla
     const driver = await mount('ru', translation)
 
     assert.ok(text(driver).includes(status), `expected «${status}» in:\n${text(driver)}`)
-    for (const label of ['ЗАГОЛОВОК', 'ОПИС', 'ТЕКСТ']) {
+    for (const label of ['ЗАГОЛОВОК', 'ЗАГОЛОВОК ВКЛАДКИ', 'ОПИС', 'ТЕКСТ']) {
       assert.ok(text(driver).includes(label), `expected the «${label}» label in:\n${text(driver)}`)
     }
     assert.equal(fieldValue(driver, 'ЗАГОЛОВОК'), translation.title)
+    assert.equal(fieldValue(driver, 'ЗАГОЛОВОК ВКЛАДКИ'), translation.tab_title ?? '')
     assert.equal(fieldValue(driver, 'ОПИС'), translation.description)
     assert.equal(fieldValue(driver, 'ТЕКСТ'), translation.text)
     driver.unmount()
@@ -449,6 +452,7 @@ test('«Зберегти переклад» saves the edited translation and rep
   assert.equal(requests[0].init?.method, 'PUT')
   assert.deepEqual(JSON.parse(String(requests[0].init?.body)), {
     title: 'Перекладений заголовок',
+    tab_title: 'Вкладка перекладу',
     description: 'Перекладений опис',
     text: 'Перекладений текст',
     meta_description: 'Перекладений SEO опис',

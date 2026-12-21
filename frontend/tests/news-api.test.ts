@@ -10,7 +10,7 @@ import {
   updateNews,
 } from '../src/api/news'
 import type { PublicNews, PublicNewsListResponse } from '../src/api/news'
-import { validateNewsPayload } from '../src/lib/news-validation'
+import { MAX_TAB_TITLE_LENGTH, validateNewsPayload } from '../src/lib/news-validation'
 import type { NewsFormValues } from '../src/types'
 
 const SPORT_CATEGORY_ENCODED = '%D0%A1%D0%BF%D0%BE%D1%80%D1%82'
@@ -233,3 +233,25 @@ test('validation rejects an invalid cover URL', () => {
 
   assert.equal(errors.cover_url, 'Введіть коректне посилання, яке починається з http:// або https://.')
 })
+
+test('validation limits the tab title to 120 trimmed characters', () => {
+  assert.equal(MAX_TAB_TITLE_LENGTH, 120)
+  assert.deepEqual(validateNewsPayload({ ...payload, tab_title: strings120('ж') }), {})
+  assert.deepEqual(validateNewsPayload({ ...payload, tab_title: `  ${strings120('a')}  ` }), {})
+  assert.ok(
+    validateNewsPayload({ ...payload, tab_title: strings120('ж') + 'ж' }).tab_title,
+    'a tab title longer than 120 characters must be rejected',
+  )
+})
+
+test('validation counts tab title characters by code point, not UTF-16 units', () => {
+  assert.deepEqual(validateNewsPayload({ ...payload, tab_title: '😀'.repeat(120) }), {})
+  assert.ok(
+    validateNewsPayload({ ...payload, tab_title: '😀'.repeat(121) }).tab_title,
+    'a tab title of 121 non-BMP characters must be rejected',
+  )
+})
+
+function strings120(rune: string): string {
+  return rune.repeat(120)
+}

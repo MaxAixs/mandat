@@ -103,6 +103,7 @@ export async function getPublicNewsArticle(slug: string, lang: Lang = 'ua'): Pro
   const news = await getPublicNews(slug, lang)
 
   const article: ArticleDetail = { ...toArticle(news, lang), text: news.text }
+  if (news.tab_title?.trim()) article.tabTitle = news.tab_title
   if (news.meta_description) article.metaDescription = news.meta_description
   if (news.tags?.length) article.tags = news.tags
   if (news.cover_caption) article.coverCaption = news.cover_caption

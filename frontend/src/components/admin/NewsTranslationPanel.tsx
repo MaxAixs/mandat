@@ -6,7 +6,11 @@ import NewsTagsField from '@/components/admin/NewsTagsField'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { MAX_CAPTION_LENGTH, MAX_META_DESCRIPTION_LENGTH } from '@/lib/news-validation'
+import {
+  MAX_CAPTION_LENGTH,
+  MAX_META_DESCRIPTION_LENGTH,
+  MAX_TAB_TITLE_INPUT_LENGTH,
+} from '@/lib/news-validation'
 import type { Lang } from '@/i18n/langs'
 import type { AdminNews, NewsTranslation, TranslationFormValues } from '@/types'
 
@@ -92,6 +96,17 @@ export default function NewsTranslationPanel({ article, lang, onArticleChange }:
           id={fieldId('title')}
           value={values.title}
           onChange={(event) => setValues((current) => ({ ...current, title: event.target.value }))}
+          className={inputClassName}
+        />
+      </div>
+
+      <div className="space-y-2">
+        <label htmlFor={fieldId('tab-title')} className={labelClassName}>ЗАГОЛОВОК ВКЛАДКИ</label>
+        <Input
+          id={fieldId('tab-title')}
+          value={values.tab_title}
+          maxLength={MAX_TAB_TITLE_INPUT_LENGTH}
+          onChange={(event) => setValues((current) => ({ ...current, tab_title: event.target.value }))}
           className={inputClassName}
         />
       </div>
@@ -208,6 +223,7 @@ function formValues(translation: NewsTranslation | undefined, imageCount: number
 
   return {
     title: translation?.title ?? '',
+    tab_title: translation?.tab_title ?? '',
     description: translation?.description ?? '',
     text: translation?.text ?? '',
     meta_description: translation?.meta_description ?? '',

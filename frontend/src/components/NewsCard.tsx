@@ -33,8 +33,8 @@ export default function NewsCard({
         <div
           className={
             prominent
-              ? 'relative aspect-[21/9] overflow-hidden lg:aspect-auto lg:min-h-80 lg:flex-1'
-              : 'relative aspect-[21/9] overflow-hidden'
+              ? 'relative aspect-[30/11] overflow-hidden lg:aspect-auto lg:min-h-[216px] lg:flex-1'
+              : 'relative aspect-[70/33] overflow-hidden'
           }
         >
           {article.coverUrl ? (
@@ -67,12 +67,16 @@ export default function NewsCard({
             </span>
           )}
         </div>
-        <div className={prominent ? 'p-5 pb-4 flex flex-col' : 'p-5 pb-4 flex flex-col flex-1'}>
-          <h3 lang={textLang} className={`font-semibold leading-[1.15] tracking-[0.01em] ${prominent ? 'text-[24px]' : 'text-[17px]'}`}>
+        <div className={prominent ? 'p-[18px] pb-[14px] flex flex-col' : 'p-[18px] pb-[14px] flex flex-col flex-1'}>
+          <h3 lang={textLang} className={`font-semibold leading-[1.15] tracking-[0.01em] ${prominent ? 'text-[18px]' : 'text-[15px]'}`}>
             {article.title}
           </h3>
-          <p lang={textLang} className={`text-mandat-muted mt-2.5 ${prominent ? 'text-[15px]' : 'text-[14px]'}`}>{article.excerpt}</p>
-          <div className="mt-6 flex gap-4 border-t border-mandat-line pt-3.5 text-[12.5px] uppercase tracking-wider text-mandat-muted">
+          <p lang={textLang} className="text-mandat-muted mt-2.5 text-[13px]">{article.excerpt}</p>
+          <div
+            className={`flex gap-4 border-t border-mandat-line uppercase tracking-wider text-mandat-muted ${
+              prominent ? 'mt-4 pt-[10px] text-[11px]' : 'mt-[22px] pt-[13px] text-[11px]'
+            }`}
+          >
             {/* TODO: uncomment to show view counts again when the time comes.
             <span className="inline-flex items-center gap-1.5 text-mandat-red-bright">
               <Eye className="size-3.5" aria-hidden="true" />

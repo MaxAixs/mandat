@@ -9,6 +9,9 @@ export type NewsValidationErrors = Partial<Record<keyof NewsFormValues, string>>
 // up to MAX_META_DESCRIPTION_LENGTH, publishing needs at most MAX_PUBLISHED_META_DESCRIPTION_LENGTH.
 export const MAX_META_DESCRIPTION_LENGTH = 300
 export const MAX_PUBLISHED_META_DESCRIPTION_LENGTH = 160
+export const MAX_TAB_TITLE_LENGTH = 120
+// HTML maxLength counts UTF-16 code units, so allow two units per rune (e.g. emoji).
+export const MAX_TAB_TITLE_INPUT_LENGTH = MAX_TAB_TITLE_LENGTH * 2
 export const MAX_CAPTION_LENGTH = 300
 export const MAX_AUTHOR_LENGTH = 100
 
@@ -17,6 +20,9 @@ export function validateNewsPayload(values: NewsFormValues): NewsValidationError
 
   if (!values.title.trim()) {
     errors.title = 'Введіть заголовок новини.'
+  }
+  if (Array.from(values.tab_title?.trim() ?? '').length > MAX_TAB_TITLE_LENGTH) {
+    errors.tab_title = `Заголовок вкладки має бути не довшим за ${MAX_TAB_TITLE_LENGTH} символів.`
   }
   if (!values.category) {
     errors.category = 'Оберіть категорію.'

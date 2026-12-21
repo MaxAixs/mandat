@@ -31,6 +31,10 @@ export default function CategoryPage({ category }: { category: Category }) {
   const [latest, setLatest] = useState<{ category: Category; lang: string; items: LatestNewsItem[] } | null>(null)
 
   useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [category])
+
+  useEffect(() => {
     let cancelled = false
 
     getCategoryLatestNews(category, lang).then(
@@ -53,13 +57,8 @@ export default function CategoryPage({ category }: { category: Category }) {
   return (
     <div className="min-h-screen bg-mandat-bg text-mandat-text">
       <Header />
-      <main className="mx-auto min-h-[60vh] max-w-[1240px] px-4 sm:px-6 pt-4 pb-9">
-        <div className="mb-3">
-          <h1 className="text-[30px] font-bold leading-tight tracking-[1px] md:text-[42px]">
-            <span className="inline-block w-2 h-[1cap] bg-mandat-red-bright mr-3.5 align-baseline" />
-            {t.categories[category]}
-          </h1>
-        </div>
+      <main className="mx-auto min-h-[60vh] w-[90%] max-w-[1116px] px-4 sm:px-6 pt-4 pb-9">
+        <h1 className="sr-only">{t.categories[category]}</h1>
 
         {loading ? (
           <div role="status" aria-live="polite" className="flex min-h-40 items-center justify-center gap-3 border border-mandat-line bg-mandat-surface text-mandat-muted">
@@ -83,7 +82,7 @@ export default function CategoryPage({ category }: { category: Category }) {
             {t.news.empty}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-[22px] md:grid-cols-2 lg:grid-cols-3">
             {main && <NewsCard article={main} large showCategory={false} />}
             {rest.map((article) => (
               <NewsCard key={article.id} article={article} large={false} showCategory={false} />

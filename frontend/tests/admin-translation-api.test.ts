@@ -102,6 +102,7 @@ test('getAdminNews loads the encoded detail endpoint and returns its article', a
 test('saveNewsTranslation PUTs the translation body to the language endpoint', async () => {
   const values = {
     title: 'Новий заголовок',
+    tab_title: 'Нова вкладка',
     description: 'Новий опис',
     text: 'Новий текст',
     meta_description: 'Новий SEO опис',
@@ -156,6 +157,7 @@ test('admin translation helpers surface the server error message', async () => {
       call: () =>
         requireApi().saveNewsTranslation('missing', 'ru', {
           title: 'Заголовок',
+          tab_title: '',
           description: 'Опис',
           text: 'Текст',
           meta_description: 'SEO опис',

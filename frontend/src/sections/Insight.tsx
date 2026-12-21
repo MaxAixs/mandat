@@ -7,7 +7,7 @@ const INSIGHT_POINTS = [
 export default function Insight() {
   return (
     <section id="insight" className="py-[72px]">
-      <div className="mx-auto max-w-[1240px] px-6">
+      <div className="mx-auto w-[90%] max-w-[1116px] px-6">
         <div className="grid grid-cols-1 lg:grid-cols-[0.9fr_1.1fr] gap-12 items-center">
           <div className="h-[380px] border border-mandat-line relative overflow-hidden">
             <div

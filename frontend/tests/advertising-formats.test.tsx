@@ -90,6 +90,10 @@ function attribute(tag: string, name: string): string | undefined {
   return match?.[1]
 }
 
+function classTokens(tag: string): string[] {
+  return (attribute(tag, 'class') ?? '').split(/\s+/).filter(Boolean)
+}
+
 test('advertising constants no longer export the ADVERTISING_FORMATS list', () => {
   const legacy = advertisingConstants as unknown as Record<string, unknown>
 
@@ -151,5 +155,24 @@ test('AdvertisingFormatCard renders the title and description', () => {
     )
     assert.ok(html.includes(format.title), `expected the card title in:\n${html}`)
     assert.ok(html.includes(format.description), `expected the card description in:\n${html}`)
+  }
+})
+
+test('AdvertisingFormatCard uses the compact card sizing and type scale', () => {
+  const html = renderCard(makeFormat())
+  const anchor = anchorTags(html)[0] ?? ''
+  const linkClasses = classTokens(anchor)
+
+  for (const className of ['min-h-[234px]', 'sm:min-h-[288px]', 'p-[18px]', 'sm:p-[22px]']) {
+    assert.ok(
+      linkClasses.includes(className),
+      `expected the format card link to include ${className} in:\n${anchor}`,
+    )
+  }
+  for (const className of ['text-[18px]', 'text-[13px]']) {
+    assert.ok(
+      html.includes(className),
+      `expected the compact card type ${className} in:\n${html}`,
+    )
   }
 })

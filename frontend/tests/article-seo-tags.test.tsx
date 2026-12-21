@@ -356,6 +356,67 @@ test('ArticleContent shows the cover caption and photographer under the cover', 
   assert.ok(caption.includes('Іван Іванов'), `expected the cover author in:\n${caption}`)
 })
 
+// Regression guard: the row under the title holds only the source and the
+// date. These labels are written out instead of taken from SOCIAL_LINKS so the
+// check stays meaningful if the shared constant changes.
+const SOCIAL_ARIA_LABELS = ['Telegram', 'Threads', 'Facebook', 'Instagram']
+
+function assertNoSocialLinks(html: string): void {
+  for (const label of SOCIAL_ARIA_LABELS) {
+    assert.ok(
+      !html.includes(`aria-label="${label}"`),
+      `expected no ${label} link under the article title in:\n${html}`,
+    )
+  }
+}
+
+test('ArticleContent keeps the source and the date under the title with no socials', async () => {
+  const html = await contentHtml(
+    makeArticle({ source: 'NASA Science', sourceUrl: 'https://science.nasa.gov/' }),
+  )
+
+  const source = html.indexOf('NASA Science')
+  const date = html.indexOf('25.10.2026, 14:35')
+  assert.ok(source >= 0 && date > source, `expected the source before the date in:\n${html}`)
+  assert.ok(
+    html.includes('href="https://science.nasa.gov/"'),
+    `expected the source to stay a link in:\n${html}`,
+  )
+  assertNoSocialLinks(html)
+})
+
+test('ArticleContent keeps the date under the title with no socials when there is no source', async () => {
+  const html = await contentHtml(makeArticle())
+
+  assert.ok(
+    html.includes('25.10.2026, 14:35'),
+    `expected the publication date under the title in:\n${html}`,
+  )
+  assertNoSocialLinks(html)
+})
+
+test('ArticleContent puts the photo credit on its own line below the caption', async () => {
+  const html = await contentHtml(
+    makeArticle({ coverCaption: 'Міст уночі', coverAuthor: 'Іван Іванов' }),
+  )
+  // The raw <figcaption> markup: figureCaption() strips the tags this test is about.
+  const caption = decodeHtml(figureWithImage(html, COVER_URL)?.match(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/)?.[1] ?? '')
+  const credit = caption.match(/<(\w+)\b([^>]*)>\s*Фото: Іван Іванов\s*<\/\1>/)
+
+  assert.ok(credit, `expected «Фото: Іван Іванов» in its own element in:\n${caption}`)
+  assert.match(credit[2], /\bblock\b/, `expected the credit element to be a block in:\n${caption}`)
+  assert.ok(caption.indexOf('Міст уночі') < caption.indexOf('Фото:'), `expected the credit after the caption in:\n${caption}`)
+  assert.ok(!caption.includes(' · '), `expected no inline separator in:\n${caption}`)
+})
+
+test('ArticleContent shows only the credit line for a photo without a caption', async () => {
+  const html = await contentHtml(makeArticle({ coverCaption: '', coverAuthor: 'Іван Іванов' }))
+  const caption = figureCaption(figureWithImage(html, COVER_URL))
+
+  assert.match(caption, /Фото: Іван Іванов/)
+  assert.ok(!caption.includes(' · '), `expected no separator in:\n${caption}`)
+})
+
 test('ArticleContent shows captions for inline images and nothing when both fields are empty', async () => {
   const html = await contentHtml(
     makeArticle({
@@ -379,6 +440,54 @@ test('ArticleContent shows no photo credit for a cover without caption or author
   const html = await contentHtml(makeArticle())
 
   assert.ok(!html.includes('Фото:'), `expected no photo credit label in:\n${html}`)
+})
+
+test('ArticleContent leaves a gap between the cover photo credit and the title', async () => {
+  const captioned = await contentHtml(
+    makeArticle({ coverCaption: 'Метеори над обсерваторією', coverAuthor: 'International Gemini Observatory' }),
+  )
+  const h1 = captioned.match(/<h1\b([^>]*)>/)?.[1] ?? ''
+  const h1Class = attribute(h1, 'class') ?? ''
+
+  assert.match(h1Class, /\bmt-4\b/, `expected the title to keep a clear gap below the caption in:\n${h1}`)
+  assert.match(h1Class, /\bmd:mt-6\b/, `expected desktop breathing room below the caption in:\n${h1}`)
+  assert.doesNotMatch(h1Class, /\bmt-1\b/, `expected the title not to almost touch the caption in:\n${h1}`)
+
+  const bare = await contentHtml(makeArticle())
+  const bareH1 = bare.match(/<h1\b([^>]*)>/)?.[1] ?? ''
+  assert.match(attribute(bareH1, 'class') ?? '', /\bmt-6\b/, 'expected air under a bare cover too')
+})
+
+test('ArticleContent fits source and date on one line in the mobile article column', async () => {
+  const html = await contentHtml(
+    makeArticle({ source: 'NASA Science', sourceUrl: 'https://science.nasa.gov/' }),
+  )
+  const content = html.match(/<article\b[\s\S]*?<\/article>/)?.[0] ?? ''
+  const wrapper = content.match(/<article\b[^>]*>\s*<div\b([^>]*)>/)?.[1] ?? ''
+  const wrapperClass = attribute(wrapper, 'class') ?? ''
+  assert.match(wrapperClass, /\bpx-4\b/, `expected the mobile article to use compact gutters:\n${wrapper}`)
+  assert.match(wrapperClass, /\bsm:px-6\b/, `expected wider gutters from sm up:\n${wrapper}`)
+
+  const meta = content.slice(content.indexOf('</h1>')).match(/<div\b([^>]*)>/)?.[1] ?? ''
+  const metaClass = attribute(meta, 'class') ?? ''
+  assert.match(metaClass, /(?:^|\s)text-\[11px\](?:\s|$)/, `expected compact mobile meta text:\n${meta}`)
+  assert.match(metaClass, /(?:^|\s)sm:text-\[13px\](?:\s|$)/, `expected the meta text size to return from sm up:\n${meta}`)
+  assert.match(metaClass, /\bgap-x-3\b/, `expected mobile source/date spacing to fit one line:\n${meta}`)
+  assert.match(metaClass, /\bsm:gap-x-6\b/, `expected the wider source/date gap from sm up:\n${meta}`)
+})
+
+test('the article page uses a custom tab_title without the site suffix', async () => {
+  mockArticleDetail(detailBody({ tab_title: '  Вкладка статті  ' }))
+  await mountArticlePage()
+
+  assert.equal(document.title, 'Вкладка статті')
+})
+
+test('the article page falls back to the headline and site name when tab_title is blank', async () => {
+  mockArticleDetail(detailBody({ tab_title: '   ' }))
+  await mountArticlePage()
+
+  assert.equal(document.title, 'Повний заголовок статті — МАНДАТ')
 })
 
 test('the article page uses the SEO description for the meta tag', async () => {

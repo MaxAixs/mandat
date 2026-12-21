@@ -76,6 +76,10 @@ test('Search page renders the site header and footer around a centred search inp
     html.includes('mx-auto max-w-[680px]'),
     `expected the input to be centred on the page in:\n${html}`,
   )
+  assert.ok(
+    html.includes('max-w-[1116px]'),
+    `expected the page content to use the compact max-w-[1116px] wrapper in:\n${html}`,
+  )
 
   const input = inputTag(html)
   for (const attribute of [

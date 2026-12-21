@@ -237,6 +237,7 @@ function translation(
 ): NewsTranslation {
   return {
     title: 'Переклад',
+    tab_title: '',
     description: 'Опис',
     text: 'Текст',
     meta_description: '',

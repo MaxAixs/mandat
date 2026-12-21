@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 export type Theme = 'dark' | 'light'
 
 // Browser bar colors, same values as the theme script in index.html.
-const THEME_COLORS: Record<Theme, string> = { dark: '#101114', light: '#FFFFFF' }
+const THEME_COLORS: Record<Theme, string> = { dark: '#101213', light: '#FFFFFF' }
 
 const listeners = new Set<() => void>()
 

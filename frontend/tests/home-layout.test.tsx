@@ -178,13 +178,13 @@ test('Hero uses responsive minimum heights and preserves its background and text
   )
   const sectionClasses = classTokens(openingAttributes(html, 'section'))
 
-  for (const className of ['min-h-[280px]', 'sm:min-h-[420px]', 'lg:min-h-[560px]']) {
+  for (const className of ['min-h-[224px]', 'sm:min-h-[336px]', 'lg:min-h-[448px]']) {
     assert.ok(
       sectionClasses.includes(className),
       `expected the Hero section to include ${className} in:\n${html}`,
     )
   }
-  for (const className of ['h-[280px]', 'sm:h-[420px]', 'lg:h-[560px]']) {
+  for (const className of ['h-[224px]', 'sm:h-[336px]', 'lg:h-[448px]']) {
     assert.ok(
       !sectionClasses.includes(className),
       `expected the Hero section to use expandable minimum heights, not ${className}`,

@@ -27,11 +27,11 @@ export default function BannerAds() {
         <AdFormatSectionTitle>{BANNER_ADS_SETTINGS_TITLE}</AdFormatSectionTitle>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           {BANNER_ADS_SETTINGS.map((setting) => (
-            <div key={setting.title} className="flex flex-col border border-mandat-line bg-mandat-surface p-5 md:p-6">
-              <h3 className="text-[20px] font-semibold text-mandat-strong">{setting.title}</h3>
-              <p className="mt-3 text-[15px] leading-relaxed text-mandat-muted">{setting.text}</p>
+            <div key={setting.title} className="flex flex-col border border-mandat-line bg-mandat-surface p-[18px] md:p-[22px]">
+              <h3 className="text-[18px] font-semibold text-mandat-strong">{setting.title}</h3>
+              <p className="mt-3 text-[14px] leading-relaxed text-mandat-muted">{setting.text}</p>
               {setting.example && (
-                <p className="mb-0 mt-auto pt-5 text-[15px] text-mandat-strong">
+                <p className="mb-0 mt-auto pt-5 text-[14px] text-mandat-strong">
                   <span className="text-mandat-muted">{BANNER_ADS_EXAMPLE_LABEL} </span>
                   {setting.example}
                 </p>

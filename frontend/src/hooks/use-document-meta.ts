@@ -2,14 +2,16 @@ import { useEffect } from 'react'
 
 import { SITE_NAME } from '@/constants'
 
-// useDocumentMeta sets the tab title to «<title> — МАНДАТ» and <meta name="description">
-// while the page is shown; leaving the page restores both. Nothing changes without a title.
-export default function useDocumentMeta(title?: string, description?: string) {
+// useDocumentMeta sets the tab title to a trimmed non-empty tabTitle as-is, else
+// «<title> — МАНДАТ», and <meta name="description"> while the page is shown; leaving the page
+// restores both. Nothing changes without a title.
+export default function useDocumentMeta(title?: string, description?: string, tabTitle?: string) {
   useEffect(() => {
     if (!title) return
 
     const previousTitle = document.title
-    document.title = `${title} — ${SITE_NAME}`
+    const customTitle = tabTitle?.trim()
+    document.title = customTitle ? customTitle : `${title} — ${SITE_NAME}`
 
     let meta = document.head.querySelector<HTMLMetaElement>('meta[name="description"]')
     const created = !meta
@@ -26,5 +28,5 @@ export default function useDocumentMeta(title?: string, description?: string) {
       if (created) meta.remove()
       else meta.content = previousDescription
     }
-  }, [title, description])
+  }, [title, description, tabTitle])
 }

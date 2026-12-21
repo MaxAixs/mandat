@@ -529,6 +529,13 @@ test('Category page renders the main event as a large first card inside the grid
     'the large card must show the main-event title',
   )
 
+  const titleTag = largeCard.content.match(/<h3\b[^>]*>/)?.[0]
+  assert.ok(titleTag, `expected the main-event card title in:\n${largeCard.content}`)
+  assert.ok(
+    classTokens(titleTag).includes('text-[18px]'),
+    `expected the large main-event card title to use text-[18px] in:\n${largeCard.content}`,
+  )
+
   const gridIndex = html.indexOf('lg:grid-cols-3')
   const largeCardIndex = html.indexOf(largeCard.attributes)
 
@@ -562,6 +569,25 @@ test('Category page omits the large block when no article is the main event', as
 
   assert.deepEqual(largeBlocks, [], `expected no large main-event block in:\n${html}`)
   assert.equal(articleLinks(html).length, articles.length)
+})
+
+test('Category page uses a compact 90% content wrapper and a gap-[22px] card grid', async () => {
+  installFakeHook({ articles: makeArticles(2, 'Спорт', 'sport') })
+
+  const html = await renderRoute('/sport')
+  const mainTag = html.match(/<main\b[^>]*>/)?.[0]
+
+  assert.ok(mainTag, `expected the category <main> content wrapper in:\n${html}`)
+  for (const className of ['w-[90%]', 'max-w-[1116px]']) {
+    assert.ok(
+      classTokens(mainTag).includes(className),
+      `expected the category main wrapper to include ${className} in:\n${html}`,
+    )
+  }
+  assert.ok(
+    html.includes('gap-[22px]'),
+    `expected the card grid to use the compact gap-[22px] in:\n${html}`,
+  )
 })
 
 // ---------------------------------------------------------------------------

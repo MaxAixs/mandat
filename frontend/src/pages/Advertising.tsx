@@ -79,7 +79,7 @@ export default function Advertising() {
     <div className="min-h-screen bg-mandat-bg text-mandat-text">
       <Header />
 
-      <section className="mx-auto max-w-[1240px] px-6 pb-10 pt-12 md:pb-14 md:pt-16">
+      <section className="mx-auto w-[90%] max-w-[1116px] px-6 pb-10 pt-12 md:pb-14 md:pt-16">
         <h1 className="max-w-[820px] text-[34px] font-bold leading-[1.1] text-mandat-strong md:text-[54px]">
           {ADVERTISING_TITLE}
         </h1>
@@ -102,7 +102,7 @@ export default function Advertising() {
         </div>
       </div>
 
-      <main className="mx-auto max-w-[1240px] px-6 pb-20 pt-12 md:pt-16">
+      <main className="mx-auto w-[90%] max-w-[1116px] px-6 pb-20 pt-12 md:pt-16">
         <h2 className="text-[26px] font-bold leading-tight tracking-[0.3px] text-mandat-strong md:text-[32px]">
           <HeadingMarker />
           {ADVERTISING_AUDIENCE_TITLE}
@@ -114,16 +114,16 @@ export default function Advertising() {
               href={social.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="group flex flex-col justify-between gap-6 border border-mandat-line bg-mandat-surface p-4 no-underline transition-colors hover:border-mandat-red-bright sm:flex-row sm:items-end sm:p-5"
+              className="group flex flex-col justify-between gap-[22px] border border-mandat-line bg-mandat-surface p-[14px] no-underline transition-colors hover:border-mandat-red-bright sm:flex-row sm:items-end sm:p-[18px]"
             >
               <span>
-                <span className="block text-[22px] font-bold leading-none tabular-nums text-mandat-strong sm:text-[26px]">
+                <span className="block text-[20px] font-bold leading-none tabular-nums text-mandat-strong sm:text-[24px]">
                   {audience[social.id] ?? '—'}
                 </span>
-                <span className="mt-3 block text-[14px] text-mandat-muted">{social.label}</span>
+                <span className="mt-3 block text-[13px] text-mandat-muted">{social.label}</span>
               </span>
-              <span className="grid size-10 shrink-0 place-items-center rounded-full border border-mandat-line text-mandat-strong/80 transition-colors group-hover:border-mandat-red-bright group-hover:text-mandat-red-bright">
-                <SocialIcon id={social.id} className="size-[18px]" />
+              <span className="grid size-9 shrink-0 place-items-center rounded-full border border-mandat-line text-mandat-strong/80 transition-colors group-hover:border-mandat-red-bright group-hover:text-mandat-red-bright">
+                <SocialIcon id={social.id} className="size-4" />
               </span>
             </a>
           ))}
@@ -152,7 +152,7 @@ export default function Advertising() {
       </main>
 
       <section data-theme="dark" className="bg-mandat-red">
-        <div className="mx-auto flex max-w-[1240px] flex-col gap-8 px-6 py-12 md:flex-row md:items-end md:justify-between md:py-16">
+        <div className="mx-auto flex w-[90%] max-w-[1116px] flex-col gap-8 px-6 py-12 md:flex-row md:items-end md:justify-between md:py-16">
           <MandatLogo className="h-8 self-start md:h-10 md:self-auto" barClassName="fill-white" />
           <div className="md:text-right">
             <p className="text-[28px] font-bold leading-tight text-white md:text-[36px]">{ADVERTISING_CTA_TITLE}</p>

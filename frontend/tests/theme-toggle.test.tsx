@@ -386,7 +386,7 @@ test('toggleTheme updates the theme-color meta in both directions', async () => 
   document.documentElement.dataset.theme = 'dark'
   const meta = document.createElement('meta')
   meta.name = 'theme-color'
-  meta.content = '#101114'
+  meta.content = '#101213'
   document.head.appendChild(meta)
 
   try {
@@ -394,7 +394,7 @@ test('toggleTheme updates the theme-color meta in both directions', async () => 
     click(onlyButton())
     assert.equal(meta.getAttribute('content'), '#FFFFFF', 'expected the light browser-bar color')
     click(onlyButton())
-    assert.equal(meta.getAttribute('content'), '#101114', 'expected the dark browser-bar color back')
+    assert.equal(meta.getAttribute('content'), '#101213', 'expected the dark browser-bar color back')
   } finally {
     meta.remove()
   }

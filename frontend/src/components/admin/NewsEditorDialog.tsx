@@ -39,6 +39,7 @@ import {
   MAX_CAPTION_LENGTH,
   MAX_META_DESCRIPTION_LENGTH,
   MAX_PUBLISHED_META_DESCRIPTION_LENGTH,
+  MAX_TAB_TITLE_INPUT_LENGTH,
   validateNewsPayload,
   type NewsValidationErrors,
 } from '@/lib/news-validation'
@@ -52,6 +53,7 @@ const emptyNews: NewsFormValues = {
   slug: '',
   category: 'Міжнародні новини',
   title: '',
+  tab_title: '',
   description: '',
   text: '',
   meta_description: '',
@@ -97,6 +99,7 @@ export default function NewsEditorDialog({
           slug: article.slug,
           category: article.category,
           title: article.title,
+          tab_title: article.tab_title ?? '',
           description: article.description,
           text: article.text,
           meta_description: article.meta_description ?? '',
@@ -315,6 +318,22 @@ export default function NewsEditorDialog({
                   className={inputClassName}
                 />
                 {errors.title && <p className="text-xs text-mandat-red-bright">{errors.title}</p>}
+              </div>
+
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="news-tab-title" className="text-xs tracking-wide text-mandat-muted">
+                  ЗАГОЛОВОК ВКЛАДКИ
+                </Label>
+                <Input
+                  id="news-tab-title"
+                  value={values.tab_title ?? ''}
+                  onChange={(event) => update('tab_title', event.target.value)}
+                  placeholder="Порожньо — заголовок новини з назвою сайту"
+                  maxLength={MAX_TAB_TITLE_INPUT_LENGTH}
+                  aria-invalid={Boolean(errors.tab_title)}
+                  className={inputClassName}
+                />
+                {errors.tab_title && <p className="text-xs text-mandat-red-bright">{errors.tab_title}</p>}
               </div>
 
               <div className="space-y-2 md:col-span-2">

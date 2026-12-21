@@ -365,3 +365,26 @@ test('News keeps every card regular beyond page 1 even when the first card is a 
   )
   assertPagination(html, 2, false, true)
 })
+
+test('News uses a compact 90% content wrapper and a gap-[22px] card grid', async () => {
+  installFakeHook({
+    articles: [makeArticle({ id: 'compact-one' }), makeArticle({ id: 'compact-two' })],
+  })
+
+  const html = await renderNews()
+  const wrapper = (html.match(/<div\b[^>]*>/g) ?? []).find((tag) =>
+    tag.includes('max-w-[1116px]'),
+  )
+
+  assert.ok(wrapper, `expected a max-w-[1116px] content wrapper in:\n${html}`)
+  for (const className of ['w-[90%]', 'max-w-[1116px]']) {
+    assert.ok(
+      classTokens(wrapper).includes(className),
+      `expected the content wrapper to include ${className} in:\n${html}`,
+    )
+  }
+  assert.ok(
+    html.includes('gap-[22px]'),
+    `expected the card grid to use the compact gap-[22px] in:\n${html}`,
+  )
+})

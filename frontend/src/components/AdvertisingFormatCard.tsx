@@ -11,7 +11,7 @@ interface AdvertisingFormatCardProps {
 }
 
 const cardClassName =
-  'group relative isolate flex min-h-[260px] flex-col justify-end overflow-hidden border border-mandat-line bg-mandat-surface-2 p-5 no-underline transition-colors hover:border-mandat-red-bright focus-visible:border-mandat-red-bright focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mandat-red-bright sm:min-h-[320px] sm:p-6'
+  'group relative isolate flex min-h-[234px] flex-col justify-end overflow-hidden border border-mandat-line bg-mandat-surface-2 p-[18px] no-underline transition-colors hover:border-mandat-red-bright focus-visible:border-mandat-red-bright focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mandat-red-bright sm:min-h-[288px] sm:p-[22px]'
 
 // Ad format tile: photo on the background, title and description over a dark scrim at the bottom.
 export default function AdvertisingFormatCard({ format, to, ariaLabel }: AdvertisingFormatCardProps) {
@@ -30,13 +30,13 @@ export default function AdvertisingFormatCard({ format, to, ariaLabel }: Adverti
       <span className="absolute inset-0 -z-10 bg-gradient-to-t from-black/90 via-black/55 to-black/10" aria-hidden="true" />
 
       <ArrowRight
-        className="absolute right-5 top-5 size-6 text-white/80 transition-colors group-hover:text-white sm:right-6 sm:top-6"
+        className="absolute right-[18px] top-[18px] size-[22px] text-white/80 transition-colors group-hover:text-white sm:right-[22px] sm:top-[22px]"
         strokeWidth={1.5}
         aria-hidden="true"
       />
 
-      <span className="block text-[20px] font-bold leading-tight text-white sm:text-[22px]">{format.title}</span>
-      <span className="mt-2.5 block max-w-[34ch] text-[14px] leading-relaxed text-white/75">{format.description}</span>
+      <span className="block text-[18px] font-bold leading-tight text-white sm:text-[20px]">{format.title}</span>
+      <span className="mt-2.5 block max-w-[34ch] text-[13px] leading-relaxed text-white/75">{format.description}</span>
     </Link>
   )
 }

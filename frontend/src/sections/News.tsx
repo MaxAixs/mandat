@@ -14,13 +14,8 @@ export default function News() {
 
   return (
     <section id="news" className="pt-9 pb-4">
-      <div className="mx-auto max-w-[1240px] px-4 sm:px-6">
-        <div className="flex items-baseline justify-between mb-3">
-          <h2 className="text-[22px] sm:text-[34px] leading-tight tracking-[1px] font-semibold">
-            <span className="inline-block w-2 h-[1cap] bg-mandat-red-bright mr-3.5 align-baseline" />
-            {t.news.mainNews}
-          </h2>
-        </div>
+      <div className="mx-auto w-[90%] max-w-[1116px] px-4 sm:px-6">
+        <h2 className="sr-only">{t.news.mainNews}</h2>
 
         {loading ? (
           <div className="flex items-center justify-center gap-3 min-h-40 border border-mandat-line bg-mandat-surface text-mandat-muted">
@@ -46,7 +41,7 @@ export default function News() {
             {t.news.empty}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-[22px] md:grid-cols-2 lg:grid-cols-3">
             {articles.map((article, index) => (
               <NewsCard
                 key={article.id}

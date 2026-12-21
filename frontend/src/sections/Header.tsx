@@ -32,9 +32,9 @@ export default function Header() {
   }, [pathname])
 
   // Mobile: the header stays at the top of the page and scrolls away with it.
-  // Desktop: sticky with a translucent blurred background.
+  // Desktop: sticky with the same solid background as mobile.
   return (
-    <header className="relative top-0 z-50 border-mandat-line bg-mandat-bg lg:sticky lg:border-b lg:bg-[color-mix(in_srgb,var(--mandat-bg)_92%,transparent)] lg:backdrop-blur-[12px]">
+    <header className="relative top-0 z-50 [background:var(--mandat-header-bg)] lg:sticky">
       <div className="w-full px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 lg:gap-x-6 h-16 lg:h-[95px]">
           <Link to={localize('/')} className="flex min-w-0 items-center gap-4 no-underline text-mandat-text justify-self-center lg:justify-self-start">
@@ -43,14 +43,29 @@ export default function Header() {
 
           <nav className="hidden lg:flex min-w-0 gap-2 xl:gap-4 min-[1440px]:gap-5 min-[1680px]:gap-7 justify-self-center">
             {NAV_LINKS.map((link) => (
-              <Link
+              <NavLink
                 key={link.href}
                 to={localize(link.href)}
-                className="relative font-header text-[15px] xl:text-[16px] min-[1440px]:text-[18px] min-[1680px]:text-[20px] font-medium tracking-[0.5px] min-[1680px]:tracking-[1px] whitespace-nowrap py-2.5 group text-mandat-text"
+                end
+                className={({ isActive }) =>
+                  cn(
+                    'relative font-header text-[15px] xl:text-[16px] min-[1440px]:text-[18px] min-[1680px]:text-[20px] font-medium tracking-[0.5px] min-[1680px]:tracking-[1px] whitespace-nowrap py-2.5 group text-mandat-text',
+                    isActive && 'font-semibold',
+                  )
+                }
               >
-                {navLabel(link.href)}
-                <span className="absolute left-0 bottom-0 h-[2px] w-0 bg-mandat-red-bright transition-all duration-250 group-hover:w-full" />
-              </Link>
+                {({ isActive }) => (
+                  <>
+                    {navLabel(link.href)}
+                    <span
+                      className={cn(
+                        'absolute left-0 bottom-0 h-[2px] bg-mandat-red transition-all duration-250',
+                        isActive ? 'w-full' : 'w-0 group-hover:w-full',
+                      )}
+                    />
+                  </>
+                )}
+              </NavLink>
             ))}
           </nav>
           {/* Mobile: the theme left, language and search right of the centred logo. Desktop: all in the last grid column. */}
@@ -68,7 +83,7 @@ export default function Header() {
           </div>
         </div>
         {/* The lines keep the page margins while the rubrics scroll from edge to edge. */}
-        <div className="border-y border-mandat-line lg:hidden">
+        <div className="border-t border-mandat-line lg:hidden">
           <nav
             ref={mobileNavRef}
             aria-label={t.nav.rubricsLabel}
@@ -83,7 +98,7 @@ export default function Header() {
                   cn(
                     'relative flex h-full shrink-0 items-center whitespace-nowrap font-header text-[15px] no-underline transition-colors',
                     isActive
-                      ? 'font-semibold text-mandat-strong after:absolute after:inset-x-0 after:bottom-2 after:h-[3px] after:rounded-full after:bg-mandat-red-bright'
+                      ? 'font-semibold text-mandat-strong after:absolute after:inset-x-0 after:bottom-2 after:h-[3px] after:rounded-full after:bg-mandat-red'
                       : 'text-mandat-strong/70 hover:text-mandat-strong',
                   )
                 }

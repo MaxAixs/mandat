@@ -148,7 +148,8 @@ interface ImageFixture {
 }
 
 interface TranslationFixture
-  extends Omit<NewsTranslation, 'meta_description' | 'tags' | 'cover_caption' | 'image_captions'> {
+  extends Omit<NewsTranslation, 'tab_title' | 'meta_description' | 'tags' | 'cover_caption' | 'image_captions'> {
+  tab_title?: string
   meta_description?: string
   tags?: string[]
   cover_caption?: string
@@ -289,6 +290,7 @@ function makeArticle(overrides: Partial<SeoArticle> = {}): SeoArticle {
 function makeTranslation(overrides: Partial<TranslationFixture> = {}): TranslationFixture {
   return {
     title: 'Перекладений заголовок',
+    tab_title: 'Вкладка RU',
     description: 'Перекладений опис',
     text: 'Перекладений текст',
     meta_description: 'Перекладений SEO опис',
@@ -779,4 +781,59 @@ test('NewsEditorDialog warns when the slug has no keyword from the start of the 
 
   submitEditor()
   assert.equal(saved.length, 1, 'the keyword rule is advice and must not block saving')
+})
+
+test('NewsEditorDialog saves the tab title field', async () => {
+  assert.ok(Editor, 'NewsEditorDialog must be loaded')
+  const Dialog = Editor
+  const saved: Record<string, unknown>[] = []
+  mount(
+    <Dialog
+      article={makeArticle()}
+      onClose={() => {}}
+      onSave={(values) => saved.push(values)}
+    />,
+  )
+
+  changeInput(inputById('news-tab-title'), 'Своя вкладка статті')
+  const form = document.querySelector('form')
+  assert.ok(form, `expected the editor form in:\n${document.body.innerHTML}`)
+  act(() => {
+    form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+  })
+
+  assert.equal(saved.length, 1, 'a valid form must call onSave exactly once')
+  assert.equal(saved[0].tab_title, 'Своя вкладка статті')
+})
+
+test('NewsTranslationPanel shows and saves the translated tab title', async () => {
+  assert.ok(TranslationPanel, 'NewsTranslationPanel must be loaded')
+  const Panel = TranslationPanel
+  const translation = makeTranslation()
+  const article = makeArticle({ translations: { ru: translation } })
+  let requestBody: Record<string, unknown> | undefined
+
+  globalThis.fetch = async (input, init) => {
+    assert.equal(String(input), '/api/admin/news/news-1/translations/ru')
+    requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+    return new Response(JSON.stringify(article), { status: 200 })
+  }
+
+  mount(<Panel article={article} lang="ru" onArticleChange={() => {}} />)
+
+  const tabTitle = document.querySelector('[id$="tab-title"]') as HTMLInputElement | null
+  assert.ok(tabTitle, `expected the translated tab title field in:\n${document.body.innerHTML}`)
+  assert.equal(tabTitle.value, 'Вкладка RU')
+  assert.equal(tabTitle.maxLength, 240, 'HTML maxLength counts UTF-16 units, not runes')
+
+  changeInput(tabTitle, 'Нова вкладка RU')
+  const save = Array.from(document.querySelectorAll('button')).find((button) =>
+    (button.textContent ?? '').includes('Зберегти переклад'),
+  )
+  assert.ok(save, `expected the save button in:\n${document.body.innerHTML}`)
+  click(save)
+  await settle()
+
+  assert.ok(requestBody, 'saving a translation must send a PUT request')
+  assert.equal(requestBody.tab_title, 'Нова вкладка RU')
 })

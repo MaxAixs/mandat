@@ -62,7 +62,7 @@ export default function Search() {
   return (
     <div className="flex min-h-screen flex-col bg-mandat-bg text-mandat-text">
       <Header />
-      <main className="mx-auto w-full max-w-[1240px] flex-1 px-6 pb-20 pt-12 md:pt-20">
+      <main className="mx-auto w-[90%] max-w-[1116px] flex-1 px-6 pb-20 pt-12 md:pt-20">
         <div className="mx-auto max-w-[680px]">
           <input
             type="search"
@@ -89,7 +89,7 @@ export default function Search() {
           ) : current && current.articles.length === 0 ? (
             <p className="text-center text-mandat-muted">{t.search.nothingFound}</p>
           ) : current ? (
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-[18px] sm:grid-cols-2 lg:grid-cols-3">
               {current.articles.map((article) => (
                 <NewsCard key={article.id} article={article} showCategory />
               ))}

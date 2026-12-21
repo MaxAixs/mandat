@@ -3,10 +3,11 @@ import { Link } from 'react-router'
 import heroBg from '@/assets/hero-bg.jpg'
 import { useLang, useLocalizedPath, useT } from '@/i18n/hooks'
 import { LANG_HTML } from '@/i18n/langs'
+import { cn } from '@/lib/utils'
 import type { Article } from '@/types'
 
 const headingClassName = 'text-[clamp(34px,4.8vw,68px)] font-bold leading-[1.05] tracking-[0.5px]'
-const mainEventHeadingClassName = 'text-[clamp(28px,3.8vw,52px)] font-bold leading-[1.05] tracking-[0.5px] text-balance'
+const mainEventHeadingClassName = 'text-[clamp(25px,3.4vw,47px)] font-bold leading-[1.05] tracking-[0.5px] text-balance'
 
 interface HeroProps {
   mainEvent?: Article | null
@@ -21,7 +22,7 @@ export default function Hero({ mainEvent }: HeroProps) {
   const textLang = mainEvent?.lang && mainEvent.lang !== pageLang ? LANG_HTML[mainEvent.lang] : undefined
 
   return (
-    <section data-theme="dark" className="relative flex min-h-[280px] items-center overflow-hidden isolate border-b border-mandat-line text-mandat-text py-[72px] pb-14 sm:min-h-[420px] lg:min-h-[560px]">
+    <section data-theme="dark" className="relative flex min-h-[224px] items-center overflow-hidden isolate border-b border-mandat-line text-mandat-text py-[58px] pb-11 sm:min-h-[336px] lg:min-h-[448px]">
       {/* Background photo with a dark gradient so the text stays readable */}
       <img
         src={backgroundImage}
@@ -38,7 +39,7 @@ export default function Hero({ mainEvent }: HeroProps) {
             {mainEvent ? (
               <Link
                 to={localize(`/news/${encodeURIComponent(mainEvent.id)}`)}
-                className="inline-block origin-left text-inherit no-underline transition-transform duration-300 hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mandat-red-bright"
+                className="inline-block max-w-[800px] origin-left text-inherit no-underline transition-transform duration-300 hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mandat-red-bright"
               >
                 <h1 lang={textLang} className={mainEventHeadingClassName}>{mainEvent.title}</h1>
               </Link>
@@ -49,7 +50,13 @@ export default function Hero({ mainEvent }: HeroProps) {
                 {t.home.heroTitleEnd} <span className="text-mandat-red-bright">{t.home.heroTitleAccent}</span>
               </h1>
             )}
-            <p lang={mainEvent ? textLang : undefined} className="max-w-[520px] text-mandat-muted text-[17px] mt-7">
+            <p
+              lang={mainEvent ? textLang : undefined}
+              className={cn(
+                'max-w-[520px] text-mandat-muted mt-7',
+                mainEvent ? 'text-[15px]' : 'text-[17px]',
+              )}
+            >
               {mainEvent?.excerpt ?? t.home.heroDescription}
             </p>
           </div>

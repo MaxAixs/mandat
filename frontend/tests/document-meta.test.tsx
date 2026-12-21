@@ -8,7 +8,7 @@ import type { Root } from 'react-dom/client'
 // the suite compiles and fails behaviorally instead of failing with TS2307.
 const HOOK_SPECIFIER = '../src/hooks/use-document-meta'
 
-type UseDocumentMeta = (title?: string, description?: string) => void
+type UseDocumentMeta = (title?: string, description?: string, tabTitle?: string) => void
 
 interface DomWindow {
   document: Document
@@ -115,12 +115,13 @@ afterEach(() => {
 interface ProbeProps {
   title?: string
   description?: string
+  tabTitle?: string
 }
 
-function Probe({ title, description }: ProbeProps): null {
+function Probe({ title, description, tabTitle }: ProbeProps): null {
   const hook = useDocumentMeta
   assert.ok(hook, 'useDocumentMeta must be loaded before mounting the probe')
-  hook(title, description)
+  hook(title, description, tabTitle)
   return null
 }
 
@@ -211,4 +212,48 @@ test('useDocumentMeta follows changed title and description arguments', () => {
 
   assert.equal(document.title, 'Друга — МАНДАТ')
   assert.equal(descriptionMeta()?.getAttribute('content'), 'Другий опис')
+})
+
+test('useDocumentMeta uses a non-empty tabTitle as-is without the site suffix', () => {
+  seed('Попередня — МАНДАТ', 'Попередній опис')
+
+  mount({ title: 'Новина', description: 'Опис новини', tabTitle: '  Вкладка новини  ' })
+
+  assert.equal(document.title, 'Вкладка новини')
+  assert.equal(descriptionMeta()?.getAttribute('content'), 'Опис новини')
+})
+
+test('useDocumentMeta falls back to the article title when tabTitle is empty or blank', () => {
+  for (const tabTitle of [undefined, '', '   ']) {
+    seed('Попередня — МАНДАТ', 'Попередній опис')
+
+    mount({ title: 'Новина', description: 'Опис новини', tabTitle })
+
+    assert.equal(document.title, 'Новина — МАНДАТ', `tabTitle ${JSON.stringify(tabTitle)} must fall back`)
+  }
+})
+
+test('useDocumentMeta restores the previous title after a custom tabTitle unmounts', () => {
+  seed('Попередня — МАНДАТ', 'Попередній опис')
+
+  mount({ title: 'Новина', description: 'Опис новини', tabTitle: 'Своя вкладка' })
+  assert.equal(document.title, 'Своя вкладка')
+
+  assert.ok(root, 'expected a mounted probe')
+  const mountedRoot = root
+  act(() => mountedRoot.unmount())
+  root = undefined
+
+  assert.equal(document.title, 'Попередня — МАНДАТ')
+})
+
+test('useDocumentMeta follows a changed tabTitle argument', () => {
+  seed('Попередня — МАНДАТ', 'Попередній опис')
+
+  mount({ title: 'Новина', description: 'Опис', tabTitle: 'Перша вкладка' })
+  rerender({ title: 'Новина', description: 'Опис', tabTitle: 'Друга вкладка' })
+  assert.equal(document.title, 'Друга вкладка')
+
+  rerender({ title: 'Новина', description: 'Опис', tabTitle: '' })
+  assert.equal(document.title, 'Новина — МАНДАТ')
 })

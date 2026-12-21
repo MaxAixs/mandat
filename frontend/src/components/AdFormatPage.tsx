@@ -29,7 +29,7 @@ export default function AdFormatPage({ title, lead, principle, ctaTitle, childre
     <div className="min-h-screen bg-mandat-bg text-mandat-text">
       <Header />
 
-      <section className="mx-auto max-w-[1080px] px-6 pb-10 pt-10 md:pb-14 md:pt-14">
+      <section className="mx-auto w-[90%] max-w-[972px] px-6 pb-10 pt-10 md:pb-14 md:pt-14">
         <Link
           to={ADVERTISING_PATH}
           className="inline-flex items-center gap-2 text-[15px] text-mandat-muted no-underline transition-colors hover:text-mandat-strong"
@@ -44,7 +44,7 @@ export default function AdFormatPage({ title, lead, principle, ctaTitle, childre
         <p className="mt-6 max-w-[680px] text-[16px] leading-relaxed text-mandat-muted md:text-[18px]">{lead}</p>
       </section>
 
-      <main className="mx-auto max-w-[1080px] px-6 pb-20">
+      <main className="mx-auto w-[90%] max-w-[972px] px-6 pb-20">
         <p className="m-0 max-w-[860px] border-l-4 border-mandat-red-bright bg-mandat-surface py-6 pl-6 pr-6 text-[20px] font-medium leading-snug text-mandat-strong md:py-8 md:pl-8 md:text-[26px]">
           {principle}
         </p>
@@ -52,7 +52,7 @@ export default function AdFormatPage({ title, lead, principle, ctaTitle, childre
       </main>
 
       <section data-theme="dark" className="bg-mandat-red">
-        <div className="mx-auto flex max-w-[1080px] flex-col gap-8 px-6 py-12 md:flex-row md:items-end md:justify-between md:py-16">
+        <div className="mx-auto flex w-[90%] max-w-[972px] flex-col gap-8 px-6 py-12 md:flex-row md:items-end md:justify-between md:py-16">
           <MandatLogo className="h-8 self-start md:h-10 md:self-auto" barClassName="fill-white" />
           <div className="md:text-right">
             <p className="text-[28px] font-bold leading-tight text-white md:text-[36px]">{ctaTitle}</p>

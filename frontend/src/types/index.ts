@@ -46,6 +46,8 @@ export interface ArticleImageItem {
 
 export interface ArticleDetail extends Article {
   text: string
+  /** Optional browser tab title; empty uses «title — МАНДАТ». */
+  tabTitle?: string
   /** SEO description for <meta name="description">; the excerpt is used when absent. */
   metaDescription?: string
   /** Keywords shown at the end of the article; each links to the search page. */
@@ -123,6 +125,8 @@ export interface NewsFormValues {
   slug?: string
   category: Category
   title: string
+  /** Optional browser tab title; empty falls back to the article title and site name. */
+  tab_title?: string
   description: string
   text: string
   language: string
@@ -193,6 +197,7 @@ export type TranslationStatus = 'pending' | 'done' | 'failed'
 /** An article translation shown in the admin editor. */
 export interface NewsTranslation {
   title: string
+  tab_title: string
   description: string
   text: string
   meta_description: string
@@ -211,6 +216,7 @@ export interface NewsTranslation {
 /** The hand-editable part of a translation. */
 export interface TranslationFormValues {
   title: string
+  tab_title: string
   description: string
   text: string
   meta_description: string
