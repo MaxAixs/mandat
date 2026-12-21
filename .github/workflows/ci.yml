@@ -165,11 +165,17 @@ jobs:
         run: |
           set -euo pipefail
           install -d -m 700 ~/.ssh
+          key_len=${#DEPLOY_SSH_KEY}
+          key_head=${DEPLOY_SSH_KEY:0:16}
+          echo "DEPLOY_SSH_KEY length=${key_len}, starts_with=${key_head}"
           # DEPLOY_SSH_KEY may be the PEM/OpenSSH text or its base64 form.
           if printf '%s' "$DEPLOY_SSH_KEY" | grep -q 'PRIVATE KEY'; then
-            printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+            printf '%s\n' "$DEPLOY_SSH_KEY" \
+              | tr -d '\r' \
+              | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' \
+              | grep -v '^$' > ~/.ssh/deploy_key
           else
-            printf '%s' "$DEPLOY_SSH_KEY" | tr -d ' \r\n' | base64 -d > ~/.ssh/deploy_key
+            printf '%s' "$DEPLOY_SSH_KEY" | tr -cd 'A-Za-z0-9+/=' | base64 -d > ~/.ssh/deploy_key
           fi
           chmod 600 ~/.ssh/deploy_key
           ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null
