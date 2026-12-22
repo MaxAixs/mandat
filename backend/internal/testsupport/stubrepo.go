@@ -192,6 +192,29 @@ func (s *StubRepo) ListPublished(_ context.Context, filter models.ListFilter) ([
 	return window(matched, filter), nil
 }
 
+// ListPublishedSitemap lists published articles with their original and done translation languages.
+func (s *StubRepo) ListPublishedSitemap(_ context.Context) ([]models.SitemapArticle, error) {
+	if s.ListPublishedErr != nil {
+		return nil, s.ListPublishedErr
+	}
+
+	entries := []models.SitemapArticle{}
+	for _, item := range s.publishedNewestFirst() {
+		langs := []models.Lang{models.Lang(item.Language)}
+		for _, lang := range models.Langs {
+			if lang == models.Lang(item.Language) || string(lang) == item.Language {
+				continue
+			}
+			if translation := item.Translations[lang]; translation != nil && translation.Status == models.TranslationDone {
+				langs = append(langs, lang)
+			}
+		}
+		entries = append(entries, models.SitemapArticle{Slug: item.Slug, Langs: langs})
+	}
+
+	return entries, nil
+}
+
 // ListHomeFeed returns the home-page cards: published articles without the hero
 // pick, the newest other main event first, then newest first.
 func (s *StubRepo) ListHomeFeed(_ context.Context, filter models.ListFilter) ([]*models.News, error) {

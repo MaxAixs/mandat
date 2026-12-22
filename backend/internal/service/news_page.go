@@ -33,6 +33,20 @@ func (s *NewsService) GetPublishedPage(ctx context.Context, slug string, lang st
 	return &PublishedPage{News: news, Langs: textLangs(original)}, nil
 }
 
+// ListPublishedSitemap lists every published article with the languages it can be read in.
+func (s *NewsService) ListPublishedSitemap(ctx context.Context) ([]models.SitemapArticle, error) {
+	const fc = "newsService_ListPublishedSitemap"
+
+	articles, err := s.repo.ListPublishedSitemap(ctx)
+	if err != nil {
+		s.logFailure(ctx, "failed to list sitemap articles", fc, err)
+
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return articles, nil
+}
+
 // textLangs lists the original language and every done translation of an article read
 // with its translations, in site order.
 func textLangs(original *models.News) []models.Lang {

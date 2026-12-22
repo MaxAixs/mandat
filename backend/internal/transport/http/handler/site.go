@@ -35,9 +35,10 @@ const htmlContentType = "text/html; charset=utf-8"
 // reservedPrefixes keep their plain 404 instead of the site page.
 var reservedPrefixes = []string{routes.API, routes.Health}
 
-// SitePageService is the article lookup used by SiteHandler.
+// SitePageService is the article lookup and sitemap source used by SiteHandler.
 type SitePageService interface {
 	GetPublishedPage(ctx context.Context, slug string, lang string) (*service.PublishedPage, error)
+	ListPublishedSitemap(ctx context.Context) ([]models.SitemapArticle, error)
 }
 
 // SiteHandler serves the built frontend for every request no API route matches and writes an
@@ -67,17 +68,59 @@ func (h *SiteHandler) Fallback(c *gin.Context) {
 		return
 	}
 
+	if requestPath == "/robots.txt" {
+		h.serveRobots(c)
+		return
+	}
+	if requestPath == "/sitemap.xml" {
+		h.serveSitemap(c)
+		return
+	}
 	if h.serveFile(c, requestPath) {
 		return
 	}
-
-	lang, slug, ok := site.ParseArticlePath(requestPath)
-	if !ok {
-		h.writePage(c, http.StatusOK, h.shell.Raw())
-
+	if lang, slug, ok := site.ParseArticlePath(requestPath); ok {
+		h.serveArticle(c, lang, slug)
 		return
 	}
-	h.serveArticle(c, lang, slug)
+	if requestPath == "/"+site.IndexFile {
+		h.writePage(c, http.StatusOK, h.shell.Raw())
+		return
+	}
+
+	lang, route, _ := site.ParseLangPath(requestPath)
+	if meta, ok := site.PageMeta(h.publicBase(c), lang, route); ok {
+		h.writePage(c, http.StatusOK, h.shell.Render(meta))
+		return
+	}
+	h.writePage(c, http.StatusNotFound, h.shell.Render(site.NotFoundMeta(h.shell.DefaultTitle())))
+}
+
+// serveRobots writes the public robots.txt pointing at the sitemap.
+func (h *SiteHandler) serveRobots(c *gin.Context) {
+	c.Header("Cache-Control", fileCacheControl)
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", site.Robots(h.publicBase(c)))
+}
+
+// serveSitemap writes sitemap.xml from the published articles; a lookup failure is a 503.
+func (h *SiteHandler) serveSitemap(c *gin.Context) {
+	entries, err := h.svc.ListPublishedSitemap(c.Request.Context())
+	if err != nil {
+		h.writePage(c, http.StatusServiceUnavailable, h.shell.Render(site.NotFoundMeta(h.shell.DefaultTitle())))
+		return
+	}
+
+	c.Header("Cache-Control", fileCacheControl)
+	c.Data(http.StatusOK, "application/xml; charset=utf-8", site.Sitemap(h.publicBase(c), entries))
+}
+
+// publicBase returns the configured origin, else https:// plus the request host.
+func (h *SiteHandler) publicBase(c *gin.Context) string {
+	if h.baseURL != "" {
+		return h.baseURL
+	}
+
+	return "https://" + c.Request.Host
 }
 
 // serveFile serves an existing built file other than index.html; false means there is none.
@@ -113,8 +156,8 @@ func (h *SiteHandler) serveArticle(c *gin.Context, lang models.Lang, slug string
 
 		return
 	case err != nil:
-		// The service has logged the failure; the SPA still works without the tags.
-		h.writePage(c, http.StatusOK, h.shell.Raw())
+		// The service has logged the failure; a temporary outage is a 503 and not indexed.
+		h.writePage(c, http.StatusServiceUnavailable, h.shell.Render(site.NotFoundMeta(h.shell.DefaultTitle())))
 
 		return
 	}

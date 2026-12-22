@@ -215,6 +215,9 @@ func writeHeadTags(b *strings.Builder, meta Meta) {
 		card = "summary_large_image"
 	}
 	writeMeta(b, "name", "twitter:card", card)
+	if meta.JSONLD != "" {
+		b.WriteString("\n    <script type=\"application/ld+json\">" + meta.JSONLD + "</script>")
+	}
 }
 
 func writeElement(b *strings.Builder, name string, text string) {

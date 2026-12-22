@@ -946,6 +946,10 @@ func (r *searchFakeRepo) ListPublished(context.Context, models.ListFilter) ([]*m
 	return nil, nil
 }
 
+func (r *searchFakeRepo) ListPublishedSitemap(context.Context) ([]models.SitemapArticle, error) {
+	return nil, nil
+}
+
 func (r *searchFakeRepo) ListHomeFeed(context.Context, models.ListFilter) ([]*models.News, error) {
 	return nil, nil
 }

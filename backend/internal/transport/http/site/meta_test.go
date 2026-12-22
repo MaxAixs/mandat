@@ -1,11 +1,13 @@
 package site
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/maxaixs/mandat/backend/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const testBaseURL = "https://mandat.example"
@@ -179,4 +181,65 @@ func TestNotFoundMeta(t *testing.T) {
 
 	assert.Equal(t, "МАНДАТ — новини", meta.Title)
 	assert.True(t, meta.NoIndex)
+}
+
+func parseJSONLD(t *testing.T, raw string) map[string]any {
+	t.Helper()
+	require.NotEmpty(t, raw, "ArticleMeta must fill JSONLD")
+
+	var data map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &data))
+
+	return data
+}
+
+func TestArticleMeta_JSONLDNewsArticle(t *testing.T) {
+	news := testArticle()
+	langs := []models.Lang{models.LangUA, models.LangRU, models.LangEN}
+
+	data := parseJSONLD(t, ArticleMeta(testBaseURL, news, langs).JSONLD)
+
+	assert.Equal(t, "https://schema.org", data["@context"])
+	assert.Equal(t, "NewsArticle", data["@type"])
+	assert.Equal(t, news.Title, data["headline"])
+	assert.Equal(t, "SEO-опис", data["description"])
+	assert.Equal(t, news.CoverURL, data["image"])
+	assert.Equal(t, "2026-12-10T09:30:00Z", data["datePublished"])
+	assert.Equal(t, "2026-12-10T10:30:00Z", data["dateModified"])
+	assert.Equal(t, map[string]any{"@type": "Organization", "name": SiteName}, data["author"])
+	assert.Equal(t, "uk", data["inLanguage"])
+	assert.Equal(t, testBaseURL+"/news/kyiv-news", data["url"])
+}
+
+func TestArticleMeta_JSONLDOmitsOptionalFields(t *testing.T) {
+	news := testArticle()
+	news.CoverURL = ""
+	news.UpdatedAt = time.Time{}
+
+	data := parseJSONLD(t, ArticleMeta("", news, nil).JSONLD)
+
+	assert.NotContains(t, data, "image")
+	assert.NotContains(t, data, "dateModified")
+	assert.NotContains(t, data, "url")
+	assert.Equal(t, "2026-12-10T09:30:00Z", data["datePublished"])
+	assert.Equal(t, "uk", data["inLanguage"])
+}
+
+func TestArticleMeta_JSONLDUsesLocalizedLanguageAndURL(t *testing.T) {
+	news := testArticle()
+	news.Language = string(models.LangEN)
+
+	data := parseJSONLD(t, ArticleMeta(testBaseURL, news, []models.Lang{models.LangUA, models.LangEN}).JSONLD)
+
+	assert.Equal(t, "en", data["inLanguage"])
+	assert.Equal(t, testBaseURL+"/en/news/kyiv-news", data["url"])
+}
+
+func TestArticleMeta_JSONLDEscapesMarkup(t *testing.T) {
+	news := testArticle()
+	news.Title = `Новина </script><script>alert(1)</script>`
+
+	data := parseJSONLD(t, ArticleMeta(testBaseURL, news, nil).JSONLD)
+
+	assert.Equal(t, news.Title, data["headline"])
 }

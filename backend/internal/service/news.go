@@ -75,6 +75,7 @@ type NewsRepository interface {
 	GetLocalizedBySlug(ctx context.Context, slug string, lang models.Lang) (*models.News, error)
 	List(ctx context.Context, filter models.ListFilter) ([]*models.News, error)
 	ListPublished(ctx context.Context, filter models.ListFilter) ([]*models.News, error)
+	ListPublishedSitemap(ctx context.Context) ([]models.SitemapArticle, error)
 	ListHomeFeed(ctx context.Context, filter models.ListFilter) ([]*models.News, error)
 	GetHero(ctx context.Context, lang models.Lang) (*models.News, error)
 	SearchPublished(ctx context.Context, query string, lang models.Lang, limit int) ([]*models.News, error)

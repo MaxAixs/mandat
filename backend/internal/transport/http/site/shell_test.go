@@ -103,6 +103,17 @@ func TestShell_RenderSkipsEmptyTags(t *testing.T) {
 	for _, absent := range []string{"og:image", "og:url", "canonical", "hreflang", `name="description"`} {
 		assert.NotContains(t, page, absent)
 	}
+	assert.NotContains(t, page, "application/ld+json")
+}
+
+func TestShell_RenderWritesJSONLD(t *testing.T) {
+	shell, err := LoadShell(writeIndex(t, testIndex))
+	require.NoError(t, err)
+
+	jsonld := `{"@context":"https://schema.org","@type":"NewsArticle","headline":"Новина"}`
+	page := string(shell.Render(Meta{Title: "Новина — МАНДАТ", JSONLD: jsonld}))
+
+	assert.Contains(t, page, `<script type="application/ld+json">`+jsonld+`</script>`)
 }
 
 func TestShell_ContentSecurityPolicyAllowsInlineScriptsByHash(t *testing.T) {

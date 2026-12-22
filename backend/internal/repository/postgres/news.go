@@ -216,6 +216,52 @@ func (r *NewsRepo) ListPublished(ctx context.Context, filter models.ListFilter) 
 	return items, nil
 }
 
+// ListPublishedSitemap lists every published article's slug with its original and done
+// translation languages in site order.
+func (r *NewsRepo) ListPublishedSitemap(ctx context.Context) ([]models.SitemapArticle, error) {
+	const fc = "newsRepo_ListPublishedSitemap"
+
+	rows, err := r.pool.Query(ctx, `SELECT n.slug, n.language,
+		COALESCE(array_agg(t.lang ORDER BY t.lang) FILTER (WHERE t.status = 'done'), '{}')
+		FROM news n
+		LEFT JOIN news_translations t ON t.news_id = n.id
+		WHERE n.status = $1
+		GROUP BY n.id, n.slug, n.language
+		ORDER BY n.published_at DESC NULLS LAST, n.id DESC`, models.StatusPublished)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
+	}
+	defer rows.Close()
+
+	entries := []models.SitemapArticle{}
+	for rows.Next() {
+		var (
+			slug       string
+			original   string
+			translated []string
+		)
+		if err := rows.Scan(&slug, &original, &translated); err != nil {
+			return nil, fmt.Errorf("%s: scan: %w", fc, err)
+		}
+		done := make(map[string]bool, len(translated))
+		for _, lang := range translated {
+			done[lang] = true
+		}
+		langs := make([]models.Lang, 0, len(models.Langs))
+		for _, lang := range models.Langs {
+			if string(lang) == original || done[string(lang)] {
+				langs = append(langs, lang)
+			}
+		}
+		entries = append(entries, models.SitemapArticle{Slug: slug, Langs: langs})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%s: rows: %w", fc, err)
+	}
+
+	return entries, nil
+}
+
 // ListHomeFeed returns a page of the home-page cards: published articles without
 // the hero pick, the newest other category main event first, then newest first.
 // Texts follow filter.Lang (see GetLocalizedBySlug).

@@ -135,6 +135,12 @@ type SEODuplicates struct {
 	Slug bool
 }
 
+// SitemapArticle is a published article's slug and the languages it can be read in.
+type SitemapArticle struct {
+	Slug  string
+	Langs []Lang
+}
+
 // ListFilter selects a window of news: up to Limit rows after skipping Offset.
 // Nil Status and Category mean all statuses and categories. A non-empty Lang returns
 // the texts in that language, falling back to the original where no translation is done.

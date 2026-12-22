@@ -51,6 +51,8 @@ type Meta struct {
 	ModifiedTime  *time.Time
 	Alternates    []Alternate
 	NoIndex       bool
+	// JSONLD is a ready-to-inline JSON-LD object; empty writes no script tag.
+	JSONLD string
 }
 
 // Alternate is one hreflang link.
@@ -118,12 +120,11 @@ func ArticleMeta(baseURL string, news *models.News, langs []models.Lang) Meta {
 		updated := news.UpdatedAt
 		meta.ModifiedTime = &updated
 	}
-	if baseURL == "" {
-		return meta
+	if baseURL != "" {
+		meta.URL = baseURL + ArticlePath(textLang, news.Slug)
+		meta.Alternates = alternates(baseURL, news.Slug, langs)
 	}
-
-	meta.URL = baseURL + ArticlePath(textLang, news.Slug)
-	meta.Alternates = alternates(baseURL, news.Slug, langs)
+	meta.JSONLD = newsArticleJSON(news, meta)
 
 	return meta
 }
