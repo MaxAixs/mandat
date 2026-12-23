@@ -258,6 +258,8 @@ const coverTestPublicBaseURL = "https://cdn.example.com"
 // fakeImageStorage records upload and delete calls.
 type fakeImageStorage struct {
 	uploadURL string
+	// echoBase, when set, makes Upload answer with the URL of the key it was given.
+	echoBase string
 	// taken holds the keys already in the storage: uploading one is errs.ErrConflict.
 	taken       map[string]bool
 	uploadErr   error
@@ -290,6 +292,9 @@ func (f *fakeImageStorage) Upload(
 		f.taken = map[string]bool{}
 	}
 	f.taken[key] = true
+	if f.echoBase != "" {
+		return f.echoBase + "/" + key, nil
+	}
 
 	return f.uploadURL, nil
 }
@@ -476,6 +481,8 @@ type fakeMediaStorage struct {
 	copyDst []string
 
 	uploadURL string
+	// echoBase, when set, makes Upload and Copy answer with the URL of the key they were given.
+	echoBase string
 	// taken holds the keys already in the storage: uploading one is errs.ErrConflict.
 	taken       map[string]bool
 	uploadErr   error
@@ -532,6 +539,9 @@ func (f *fakeMediaStorage) Copy(_ context.Context, srcKey string, dstKey string)
 	if f.copyErr != nil {
 		return "", f.copyErr
 	}
+	if f.echoBase != "" {
+		return f.echoBase + "/" + dstKey, nil
+	}
 
 	return f.copyURL, nil
 }
@@ -569,6 +579,9 @@ func (f *fakeMediaStorage) Upload(
 		f.taken = map[string]bool{}
 	}
 	f.taken[key] = true
+	if f.echoBase != "" {
+		return f.echoBase + "/" + key, nil
+	}
 
 	return f.uploadURL, nil
 }
@@ -984,7 +997,7 @@ func (r *searchFakeRepo) Delete(context.Context, uuid.UUID) error { return nil }
 
 func (r *searchFakeRepo) ListArchiveImages(
 	context.Context,
-	string,
+	[]string,
 	string,
 	int,
 	int,
@@ -2517,7 +2530,7 @@ func TestService_Create_FetchedCoverKeyUniquePerUpload(t *testing.T) {
 
 func TestService_Update_FailedRepoDeletesOnlyNewKey(t *testing.T) {
 	const oldKey = "covers/cleanup-article-aaaaaaaa.jpg"
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/cleanup-article-new.jpg"}
+	storage := &fakeImageStorage{echoBase: coverTestPublicBaseURL}
 	repo := testsupport.NewStubRepo()
 	existing := seedCoverArticle(repo, "cleanup-article", coverTestPublicBaseURL+"/"+oldKey)
 	svc := newCoverTestService(repo, storage)
@@ -2743,7 +2756,7 @@ func TestService_Create_UploadFailureRemovesRowAndFails(t *testing.T) {
 }
 
 func TestService_Create_CoverURLSaveFailureRemovesRowAndObject(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/saved.jpg"}
+	storage := &fakeImageStorage{echoBase: coverTestPublicBaseURL}
 	inner := testsupport.NewStubRepo()
 	handler := &captureHandler{}
 	svc := coverValidationService(inner, storage, handler)
@@ -2923,7 +2936,7 @@ func TestService_Create_UploadFailureRemovesRow(t *testing.T) {
 }
 
 func TestService_Create_URLSaveFailureRemovesRowAndObject(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/saved-url.jpg"}
+	storage := &fakeImageStorage{echoBase: coverTestPublicBaseURL}
 	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
 	svc := newCoverTestService(repo, storage)
 
@@ -2980,7 +2993,7 @@ func TestService_Update_UploadFailureWritesNothing(t *testing.T) {
 }
 
 func TestService_Update_RepoFailureCleansObject(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/cleanup-article.png"}
+	storage := &fakeImageStorage{echoBase: coverTestPublicBaseURL}
 	repo := testsupport.NewStubRepo()
 	svc := newCoverTestService(repo, storage)
 	ctx := context.Background()
@@ -3834,7 +3847,7 @@ func TestVideo_Create_VideoKeySaveFailureCleansCopy(t *testing.T) {
 		inspectSize: 100,
 		inspectHead: videoTestMP4Head(),
 	}
-	storage.copyURL = coverTestPublicBaseURL + "/videos/new-abcdef12.mp4"
+	storage.echoBase = coverTestPublicBaseURL
 	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
 	repo.UpdateErr = errors.New("database is down")
 	svc := newVideoTestService(repo, storage)
@@ -3924,7 +3937,7 @@ func TestVideo_Update_ReplaceWithVideoKey(t *testing.T) {
 	storage := &fakeMediaStorage{
 		inspectSize: 200,
 		inspectHead: videoTestMP4Head(),
-		copyURL:     coverTestPublicBaseURL + "/videos/video-article-12345678.mp4",
+		echoBase:    coverTestPublicBaseURL,
 	}
 	repo := testsupport.NewStubRepo()
 	svc := newVideoTestService(repo, storage)
@@ -3945,8 +3958,8 @@ func TestVideo_Update_ReplaceWithVideoKey(t *testing.T) {
 	require.NotNil(t, updated)
 	require.NotNil(t, updated.Video)
 	assert.Equal(t, models.VideoKindFile, updated.Video.Kind)
-	assert.Equal(t, storage.copyURL, updated.Video.URL)
 	require.Len(t, storage.copySrc, 1)
+	assert.Equal(t, coverTestPublicBaseURL+"/"+storage.copyDst[0], updated.Video.URL)
 	assert.Equal(t, pending, storage.copySrc[0])
 	assertVideoDstKey(t, storage.copyDst[0], slug, "mp4")
 	assert.Contains(t, storage.deleteKeys, pending, "the pending object must be deleted")
@@ -4041,7 +4054,7 @@ func TestVideo_Update_SaveFailureKeepsOld(t *testing.T) {
 	storage := &fakeMediaStorage{
 		inspectSize: 200,
 		inspectHead: videoTestMP4Head(),
-		copyURL:     coverTestPublicBaseURL + "/videos/video-article-12345678.mp4",
+		echoBase:    coverTestPublicBaseURL,
 	}
 	repo := testsupport.NewStubRepo()
 	svc := newVideoTestService(repo, storage)
@@ -5100,8 +5113,7 @@ func TestImage_Create_SaveFailureCleansNewObjects(t *testing.T) {
 	media := &fakeMediaStorage{
 		inspectSize: 100,
 		inspectHead: fetchTestJPEG,
-		copyURL:     coverTestPublicBaseURL + "/images/new-abcdef12.jpg",
-		uploadURL:   coverTestPublicBaseURL + "/images/new-12345678.jpg",
+		echoBase:    coverTestPublicBaseURL,
 	}
 	fetcher := &fakeFetcher{data: fetchTestPNG, mime: "image/png"}
 	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
@@ -5128,7 +5140,7 @@ func TestImage_Create_SaveFailureCleansNewObjects(t *testing.T) {
 }
 
 func TestImage_Create_SaveFailureAfterLinkUploadDeletesUploadedKey(t *testing.T) {
-	media := &fakeMediaStorage{uploadURL: coverTestPublicBaseURL + "/images/link-abcdef12.jpg"}
+	media := &fakeMediaStorage{echoBase: coverTestPublicBaseURL}
 	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
 	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
 	repo.UpdateErr = errors.New("database is down")
@@ -5222,8 +5234,7 @@ func TestImage_Update_FullReplaceOrderAndCleanup(t *testing.T) {
 	media := &fakeMediaStorage{
 		inspectSize: 200,
 		inspectHead: fetchTestJPEG,
-		copyURL:     coverTestPublicBaseURL + "/images/image-article-12345678.jpg",
-		uploadURL:   coverTestPublicBaseURL + "/images/image-article-87654321.png",
+		echoBase:    coverTestPublicBaseURL,
 	}
 	fetcher := &fakeFetcher{data: fetchTestPNG, mime: "image/png"}
 	repo := testsupport.NewStubRepo()
@@ -5245,12 +5256,13 @@ func TestImage_Update_FullReplaceOrderAndCleanup(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotNil(t, updated)
-	require.Equal(t, []string{media.copyURL, oldURL, media.uploadURL}, updated.ImageURLs,
+	require.Len(t, media.copyDst, 1)
+	require.Len(t, media.uploadKeys, 1)
+	copyURL, uploadURL := coverTestPublicBaseURL+"/"+media.copyDst[0], coverTestPublicBaseURL+"/"+media.uploadKeys[0]
+	require.Equal(t, []string{copyURL, oldURL, uploadURL}, updated.ImageURLs,
 		"the saved ImageURLs must follow the request order exactly: pending, kept, external")
 	assert.Equal(t, updated.ImageURLs, repo.Items[seededID(repo, slug)].ImageURLs)
-	require.Len(t, media.copyDst, 1)
 	assertImageDstKey(t, media.copyDst[0], slug, "jpg")
-	require.Len(t, media.uploadKeys, 1)
 	assertImageDstKey(t, media.uploadKeys[0], slug, "png")
 	assert.Contains(t, media.deleteKeys, pending, "the pending object must be deleted after the save")
 	assert.Contains(t, media.deleteKeys, droppedKey, "the dropped image must be deleted after the save")
@@ -5504,8 +5516,7 @@ func TestImage_Update_SaveFailureKeepsOld(t *testing.T) {
 	media := &fakeMediaStorage{
 		inspectSize: 200,
 		inspectHead: fetchTestJPEG,
-		copyURL:     coverTestPublicBaseURL + "/images/image-article-12345678.jpg",
-		uploadURL:   coverTestPublicBaseURL + "/images/image-article-87654321.png",
+		echoBase:    coverTestPublicBaseURL,
 	}
 	fetcher := &fakeFetcher{data: fetchTestPNG, mime: "image/png"}
 	repo := testsupport.NewStubRepo()
@@ -7918,7 +7929,7 @@ func TestArchive_ListShowsStoredCoversAndPhotosNewestFirst(t *testing.T) {
 	assert.Equal(t, "Кіт на даху", result.Items[1].Caption)
 	assert.Equal(t, "Олена", result.Items[1].Author)
 	assert.Equal(t, "stara", result.Items[2].NewsSlug)
-	assert.Equal(t, coverTestPublicBaseURL+"/", repo.LastArchivePrefix)
+	assert.Equal(t, []string{coverTestPublicBaseURL + "/"}, repo.LastArchivePrefixes)
 }
 
 func TestArchive_ListPages(t *testing.T) {

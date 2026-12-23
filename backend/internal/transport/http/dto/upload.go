@@ -19,6 +19,19 @@ type UploadResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// Places a photo sent through the server ends up in.
+const (
+	storedOnCloud  = "cloud"
+	storedOnServer = "server"
+)
+
+// PendingImageResponse is a photo stored through the server. StoredOn is "server" while the
+// cloud storage is unavailable, otherwise "cloud".
+type PendingImageResponse struct {
+	Key      string `json:"key"`
+	StoredOn string `json:"stored_on"`
+}
+
 // ToInput maps the request body onto the service request.
 func (r UploadRequest) ToInput() service.UploadRequest {
 	return service.UploadRequest{ContentType: r.ContentType, Size: r.Size}
@@ -27,4 +40,14 @@ func (r UploadRequest) ToInput() service.UploadRequest {
 // UploadToResponse maps a presigned upload onto its response payload.
 func UploadToResponse(upload *service.PresignedUpload) *UploadResponse {
 	return &UploadResponse{Key: upload.Key, UploadURL: upload.UploadURL, ExpiresAt: upload.ExpiresAt}
+}
+
+// PendingImageToResponse maps a photo stored through the server onto its response payload.
+func PendingImageToResponse(image *service.PendingImage) *PendingImageResponse {
+	storedOn := storedOnCloud
+	if image.OnServer {
+		storedOn = storedOnServer
+	}
+
+	return &PendingImageResponse{Key: image.Key, StoredOn: storedOn}
 }

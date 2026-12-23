@@ -388,7 +388,7 @@ func TestAdFormat_Create_UploadFailureDeletesRow(t *testing.T) {
 }
 
 func TestAdFormat_Create_URLSaveFailureDeletesRowAndObject(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/ad-formats/saved.png"}
+	storage := &fakeImageStorage{echoBase: coverTestPublicBaseURL}
 	repo := newFakeAdFormatRepo()
 	repo.updateErr = errors.New("database is down")
 	svc := newAdFormatTestService(repo, storage)
@@ -509,7 +509,7 @@ func TestAdFormat_Update_ForeignURLsNeverDeleted(t *testing.T) {
 }
 
 func TestAdFormat_Update_RepoFailureDeletesNewKeyKeepsOld(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/ad-formats/new-abcdef01.png"}
+	storage := &fakeImageStorage{echoBase: coverTestPublicBaseURL}
 	repo := newFakeAdFormatRepo()
 	svc := newAdFormatTestService(repo, storage)
 	oldURL := coverTestPublicBaseURL + "/ad-formats/old-12345678.png"

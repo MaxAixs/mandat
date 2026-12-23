@@ -25,6 +25,8 @@ const (
 	PublicContacts = API + "/contacts"
 	// PublicTelegramChannel serves the subscriber count of the Telegram channel.
 	PublicTelegramChannel = API + "/telegram/channel"
+	// Media serves the photos kept by the server while the cloud storage is unavailable.
+	Media = "/media"
 	// Health is the root of the liveness and readiness probes.
 	Health = "/health"
 )

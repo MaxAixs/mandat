@@ -58,10 +58,20 @@ type AdFormatInput struct {
 
 // AdFormatService implements the business rules of ad format cards.
 type AdFormatService struct {
-	repo          AdFormatRepository
-	logger        *slog.Logger
-	storage       ImageStorage
-	publicBaseURL string
+	repo    AdFormatRepository
+	logger  *slog.Logger
+	storage ImageStorage
+	// mediaBases are the addresses of our stored files: the cloud's and, optionally, the server's.
+	mediaBases []string
+}
+
+// AdFormatOption customizes an AdFormatService.
+type AdFormatOption func(*AdFormatService)
+
+// WithAdServerMedia makes images under baseURL, kept by the server while the cloud storage is
+// unavailable, stored images like those under publicBaseURL.
+func WithAdServerMedia(baseURL string) AdFormatOption {
+	return func(s *AdFormatService) { s.mediaBases = append(s.mediaBases, baseURL) }
 }
 
 // NewAdFormatService creates an AdFormatService. Storage is required for image uploads.
@@ -70,8 +80,14 @@ func NewAdFormatService(
 	logger *slog.Logger,
 	storage ImageStorage,
 	publicBaseURL string,
+	opts ...AdFormatOption,
 ) *AdFormatService {
-	return &AdFormatService{repo: repo, logger: logger, storage: storage, publicBaseURL: publicBaseURL}
+	s := &AdFormatService{repo: repo, logger: logger, storage: storage, mediaBases: []string{publicBaseURL}}
+	for _, opt := range opts {
+		opt(s)
+	}
+
+	return s
 }
 
 // List returns all cards ordered by position.
@@ -256,6 +272,7 @@ func (s *AdFormatService) saveImage(ctx context.Context, format *models.AdFormat
 		return fmt.Errorf("%s: upload %s: %w", fc, key, err)
 	}
 
+	key = storedKey(url, key, s.mediaBases)
 	format.ImageURL = url
 	if err := s.repo.Update(ctx, format); err != nil {
 		if derr := s.storage.Delete(ctx, key); derr != nil {
@@ -283,20 +300,11 @@ func (s *AdFormatService) deleteOwnedImage(ctx context.Context, fc string, url s
 // ownedImageKey extracts the storage key when url points at an ad format
 // object in our bucket; other paths and unsafe key shapes are rejected.
 func (s *AdFormatService) ownedImageKey(url string) (string, bool) {
-	if s.storage == nil || s.publicBaseURL == "" || url == "" {
+	if s.storage == nil {
 		return "", false
 	}
 
-	prefix := strings.TrimRight(s.publicBaseURL, "/") + "/"
-	if !strings.HasPrefix(url, prefix) {
-		return "", false
-	}
-	key := strings.TrimPrefix(url, prefix)
-	if !strings.HasPrefix(key, adFormatKeyPrefix) || strings.Contains(key, "..") {
-		return "", false
-	}
-
-	return key, true
+	return ownedKey(url, adFormatKeyPrefix, s.mediaBases)
 }
 
 // logFailure logs unexpected failures with fc; client errors stay quiet.

@@ -45,7 +45,7 @@ Secrets come from `.env` (git-ignored) through the environment:
 | `REDIS_PASSWORD` | no | Only for deployments running the app directly against a password-protected Redis; the local Compose stack has none and does not forward it |
 | `OPENAI_API_KEY` | yes | OpenAI key of the background news translation (see «Translations»); the app does not start without it |
 | `SITE_DIR` | no | Built frontend (`frontend/dist`) to serve from this server (see «Site pages»); empty keeps the server API-only |
-| `SITE_BASE_URL` | no | Public origin such as `https://mandat.ua`; without it pages leave out `canonical`, `og:url` and `hreflang` |
+| `SITE_BASE_URL` | no | Public origin such as `https://mandat.ua`; without it pages leave out `canonical`, `og:url` and `hreflang`, and photos are not kept on the server while R2 is unavailable |
 
 ### Video and image uploads (Cloudflare R2)
 
@@ -54,6 +54,12 @@ Browsers upload videos and images straight to R2, so the bucket needs two settin
 - **CORS**: allow `PUT` from the admin site origin with the `Content-Type` header, e.g.
   `[{"AllowedOrigins":["https://<admin-origin>"],"AllowedMethods":["PUT"],"AllowedHeaders":["content-type"],"MaxAgeSeconds":3600}]`.
 - **Lifecycle rule**: delete objects with prefix `pending/` after 1 day (abandoned video and image uploads).
+
+When the browser cannot upload a photo to R2 (an outage, a missing CORS rule), it sends the photo to
+`POST /api/admin/news/image-uploads/file`, and the server tries R2 itself. If R2 fails there too, the photo, like
+covers and ad cards, is kept in the PostgreSQL table `media_files` and served from `<SITE_BASE_URL>/media/<key>`.
+Every minute the kept photos are offered to R2 and the deletions it missed (`media_deletions`) are repeated; once moved, the same address redirects there. Without
+`SITE_BASE_URL` this is off and R2 is used alone. Videos always need R2.
 
 If the site sets a Content-Security-Policy, allow `frame-src https://www.youtube-nocookie.com
 https://player.vimeo.com` and `media-src` for the R2 public base URL.

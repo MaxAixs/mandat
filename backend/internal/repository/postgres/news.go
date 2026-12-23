@@ -388,12 +388,12 @@ func (r *NewsRepo) FindSEODuplicates(
 	return duplicates, nil
 }
 
-// ListArchiveImages lists the stored covers and photos whose URL starts with urlPrefix and
+// ListArchiveImages lists the stored covers and photos whose URL starts with one of urlPrefixes and
 // whose article title, caption or author contains query (case-insensitive; empty matches all):
 // newest article first, its cover before its photos in their order.
 func (r *NewsRepo) ListArchiveImages(
 	ctx context.Context,
-	urlPrefix string,
+	urlPrefixes []string,
 	query string,
 	limit int,
 	offset int,
@@ -411,13 +411,13 @@ func (r *NewsRepo) ListArchiveImages(
 			unnest(n.image_urls, n.image_captions, n.image_authors) WITH ORDINALITY AS p(url, caption, author, position)
 	)
 	SELECT url, kind, caption, author, slug, title, created_at FROM photos
-	WHERE starts_with(url, $1) AND ($2 = ''
+	WHERE EXISTS (SELECT 1 FROM unnest($1::text[]) AS prefix WHERE starts_with(url, prefix)) AND ($2 = ''
 		OR title ILIKE '%' || $3 || '%' ESCAPE '\'
 		OR caption ILIKE '%' || $3 || '%' ESCAPE '\'
 		OR author ILIKE '%' || $3 || '%' ESCAPE '\')
 	ORDER BY created_at DESC, id, position
 	LIMIT $4 OFFSET $5`,
-		urlPrefix, query, escapeLike(query), limit, offset,
+		urlPrefixes, query, escapeLike(query), limit, offset,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)

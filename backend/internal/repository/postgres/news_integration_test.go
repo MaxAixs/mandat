@@ -2078,7 +2078,7 @@ func TestNewsRepo_ListArchiveImages(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, archiveArticle("bez-oblozhky", now.Add(-2*time.Hour), "")))
 
 	t.Run("newest article first, cover before photos, only storage URLs", func(t *testing.T) {
-		images, err := repo.ListArchiveImages(ctx, archiveBase, "", 10, 0)
+		images, err := repo.ListArchiveImages(ctx, []string{archiveBase}, "", 10, 0)
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{
@@ -2099,7 +2099,7 @@ func TestNewsRepo_ListArchiveImages(t *testing.T) {
 	})
 
 	t.Run("pages", func(t *testing.T) {
-		images, err := repo.ListArchiveImages(ctx, archiveBase, "", 2, 2)
+		images, err := repo.ListArchiveImages(ctx, []string{archiveBase}, "", 2, 2)
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{archiveBase + "images/nova-2.webp", archiveBase + "covers/stara.webp"}, archiveURLs(images))
@@ -2112,7 +2112,7 @@ func TestNewsRepo_ListArchiveImages(t *testing.T) {
 			"новина stara": {archiveBase + "covers/stara.webp"},
 			"100%":         {},
 		} {
-			images, err := repo.ListArchiveImages(ctx, archiveBase, query, 10, 0)
+			images, err := repo.ListArchiveImages(ctx, []string{archiveBase}, query, 10, 0)
 
 			require.NoError(t, err, query)
 			assert.Equal(t, want, archiveURLs(images), query)

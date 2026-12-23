@@ -23,6 +23,7 @@ import (
 type NewsService interface {
 	PresignVideoUpload(ctx context.Context, req service.UploadRequest) (*service.PresignedUpload, error)
 	PresignImageUpload(ctx context.Context, req service.UploadRequest) (*service.PresignedUpload, error)
+	UploadImage(ctx context.Context, upload service.CoverUpload) (*service.PendingImage, error)
 	Create(ctx context.Context, input service.NewsInput) (*models.News, error)
 	GetBySlug(ctx context.Context, slug string) (*models.News, error)
 	List(ctx context.Context, page int, limit int, status string, category string) (*service.ListResult, error)
@@ -33,6 +34,14 @@ type NewsService interface {
 	ListArchiveImages(ctx context.Context, page int, limit int, query string) (*service.ArchiveImagesResult, error)
 	CheckSEO(ctx context.Context, title string, metaDescription string, slug string, newSlug string) (models.SEODuplicates, error)
 }
+
+// A photo sent through the server may take longer than the server's usual timeouts, more so
+// when ten of them share a slow link: uploadReadTimeout to receive it, uploadWriteTimeout to
+// answer as well.
+const (
+	uploadReadTimeout  = 10 * time.Minute
+	uploadWriteTimeout = uploadReadTimeout + 30*time.Second
+)
 
 // NewsHandler exposes news administration endpoints.
 type NewsHandler struct {
@@ -56,6 +65,7 @@ func (h *NewsHandler) Register(r *gin.RouterGroup) {
 	news.DELETE("/:slug", h.Delete)
 	news.POST("/video-uploads", h.PresignVideoUpload)
 	news.POST("/image-uploads", h.PresignImageUpload)
+	news.POST("/image-uploads/file", h.UploadImage)
 	news.POST("/seo-check", h.CheckSEO)
 	news.PUT("/:slug/translations/:lang", h.SaveTranslation)
 	news.POST("/:slug/translations/:lang/retranslate", h.Retranslate)
@@ -269,6 +279,41 @@ func (h *NewsHandler) PresignVideoUpload(c *gin.Context) {
 // PresignImageUpload handles POST /api/admin/news/image-uploads.
 func (h *NewsHandler) PresignImageUpload(c *gin.Context) {
 	writePresign(c, h.svc.PresignImageUpload)
+}
+
+// UploadImage handles POST /api/admin/news/image-uploads/file: a photo in the form field
+// "file", for browsers that cannot reach the cloud storage.
+func (h *NewsHandler) UploadImage(c *gin.Context) {
+	// A writer without deadlines (a test recorder) has none to extend.
+	deadlines, now := http.NewResponseController(c.Writer), time.Now()
+	_ = deadlines.SetReadDeadline(now.Add(uploadReadTimeout))
+	_ = deadlines.SetWriteDeadline(now.Add(uploadWriteTimeout))
+
+	form, err := c.MultipartForm()
+	if err != nil {
+		httptransport.WriteError(c, bindError(err))
+
+		return
+	}
+	upload, err := openUpload(form, "file")
+	if err == nil && upload == nil {
+		err = errs.NewValidationError("file", "a photo is required")
+	}
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+	defer closeCover(upload)
+
+	image, err := h.svc.UploadImage(c.Request.Context(), *upload)
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	c.JSON(http.StatusCreated, dto.PendingImageToResponse(image))
 }
 
 // SaveTranslation handles PUT /api/admin/news/:slug/translations/:lang: a hand-edited

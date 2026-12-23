@@ -44,3 +44,8 @@ VALUES ('editor', '<BCRYPT_HASH>', 'admin');
 
 For direct browser uploads set the bucket CORS to allow `PUT` with the `Content-Type`
 header from the site origin, for example `https://mandat.com.ua`.
+
+Without that rule photos still upload, more slowly, through the server. While R2 itself is unavailable, new photos
+are kept in PostgreSQL (`media_files`) and move to R2 on their own once it works again; see `backend/README.md`.
+`SITE_BASE_URL` must be set for this; do not remove or change it later, because articles keep `<SITE_BASE_URL>/media/…`
+addresses of the photos added during an outage.

@@ -41,6 +41,7 @@ var errResps = []errMapping{
 	{errs.ErrUntrustedOrigin, ErrResp{Status: http.StatusForbidden, Message: "Untrusted request origin"}},
 	{errs.ErrTooManyRequests, ErrResp{Status: http.StatusTooManyRequests, Message: "Too many requests"}},
 	{errs.ErrServiceUnavailable, ErrResp{Status: http.StatusServiceUnavailable, Message: "Service unavailable"}},
+	{errs.ErrObjectNotFound, ErrResp{Status: http.StatusNotFound, Message: "File not found"}},
 }
 
 // respInternal is the fallback response for unexpected errors.

@@ -11,7 +11,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	neturl "net/url"
 	"path"
 	"slices"
 	"strings"
@@ -82,11 +81,11 @@ type NewsRepository interface {
 	FindSEODuplicates(ctx context.Context, excludeID uuid.UUID, title string, metaDescription string) (models.SEODuplicates, error)
 	// SlugTaken reports a slug that an article other than excludeID uses now or used before.
 	SlugTaken(ctx context.Context, slug string, excludeID uuid.UUID) (bool, error)
-	// ListArchiveImages lists stored covers and photos whose URL starts with urlPrefix and whose
+	// ListArchiveImages lists stored covers and photos whose URL starts with one of urlPrefixes and whose
 	// article title, caption or author contains query: newest article first, cover first.
 	ListArchiveImages(
 		ctx context.Context,
-		urlPrefix string,
+		urlPrefixes []string,
 		query string,
 		limit int,
 		offset int,
@@ -143,15 +142,30 @@ type ImageProcessor interface {
 
 // NewsService implements the business rules for news articles.
 type NewsService struct {
-	repo         NewsRepository
-	logger       *slog.Logger
-	storage      ImageStorage
-	coverBaseURL string
+	repo    NewsRepository
+	logger  *slog.Logger
+	storage ImageStorage
+	// mediaBases are the addresses of our stored files: the cloud's and, optionally, the server's.
+	mediaBases []string
+	// serverBase is the address of the files kept by the server; empty without them.
+	serverBase   string
 	fetcher      ImageFetcher
 	media        MediaStorage
 	translations NewsTranslationStore
 	notifier     TranslationNotifier
 	processor    ImageProcessor
+}
+
+// NewsOption customizes a NewsService.
+type NewsOption func(*NewsService)
+
+// WithServerMedia makes files under baseURL, kept by the server while the cloud storage is
+// unavailable, stored files like those under publicBaseURL.
+func WithServerMedia(baseURL string) NewsOption {
+	return func(s *NewsService) {
+		s.serverBase = baseURL
+		s.mediaBases = append(s.mediaBases, baseURL)
+	}
 }
 
 // NewNewsService creates a NewsService. Storage is required for cover uploads;
@@ -170,18 +184,24 @@ func NewNewsService(
 	translations NewsTranslationStore,
 	notifier TranslationNotifier,
 	processor ImageProcessor,
+	opts ...NewsOption,
 ) *NewsService {
-	return &NewsService{
+	s := &NewsService{
 		repo:         repo,
 		logger:       logger,
 		storage:      storage,
 		media:        media,
-		coverBaseURL: publicBaseURL,
+		mediaBases:   []string{publicBaseURL},
 		fetcher:      fetcher,
 		translations: translations,
 		notifier:     notifier,
 		processor:    processor,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+
+	return s
 }
 
 // NewsInput is the editable article payload accepted by the service.
@@ -698,13 +718,18 @@ func (s *NewsService) ListArchiveImages(
 	}
 
 	result := &ArchiveImagesResult{Items: []*models.ArchiveImage{}, Page: page, Limit: limit}
-	if s.media == nil || s.coverBaseURL == "" {
+	var prefixes []string
+	for _, base := range s.mediaBases {
+		if base != "" {
+			prefixes = append(prefixes, strings.TrimRight(base, "/")+"/")
+		}
+	}
+	if s.media == nil || len(prefixes) == 0 {
 		return result, nil
 	}
 
 	// One extra row reveals whether a next page exists.
-	prefix := strings.TrimRight(s.coverBaseURL, "/") + "/"
-	items, err := s.repo.ListArchiveImages(ctx, prefix, query, limit+1, (page-1)*limit)
+	items, err := s.repo.ListArchiveImages(ctx, prefixes, query, limit+1, (page-1)*limit)
 	if err != nil {
 		s.logFailure(ctx, "failed to list archive images", fc, err)
 
@@ -1223,7 +1248,7 @@ func (s *NewsService) uploadCover(ctx context.Context, slug string, cover *cover
 		return "", "", fmt.Errorf("%s: upload %s: %w", fc, key, err)
 	}
 
-	return key, url, nil
+	return storedKey(url, key, s.mediaBases), url, nil
 }
 
 // isExternalImageURL reports pasted links pointing outside our bucket.
@@ -1240,20 +1265,11 @@ func (s *NewsService) isExternalImageURL(raw string) bool {
 // Only keys under covers/ qualify: shared assets on the same host stay
 // untouched, and unsafe key shapes are rejected.
 func (s *NewsService) ownedCoverKey(url string) (string, bool) {
-	if s.storage == nil || s.coverBaseURL == "" || url == "" {
+	if s.storage == nil {
 		return "", false
 	}
 
-	prefix := strings.TrimRight(s.coverBaseURL, "/") + "/"
-	if !strings.HasPrefix(url, prefix) {
-		return "", false
-	}
-	key, err := neturl.PathUnescape(strings.TrimPrefix(url, prefix))
-	if err != nil || !strings.HasPrefix(key, coverKeyPrefix) || strings.Contains(key, "..") || strings.HasPrefix(key, "/") {
-		return "", false
-	}
-
-	return key, true
+	return ownedKey(url, coverKeyPrefix, s.mediaBases)
 }
 
 // logFailure logs unexpected failures with fc. Expected outcomes (missing

@@ -20,6 +20,7 @@ import (
 	newsrepo "github.com/maxaixs/mandat/backend/internal/repository/postgres"
 	redisrepo "github.com/maxaixs/mandat/backend/internal/repository/redis"
 	"github.com/maxaixs/mandat/backend/internal/service"
+	"github.com/maxaixs/mandat/backend/internal/storage/fallback"
 	"github.com/maxaixs/mandat/backend/internal/storage/r2"
 	httptransport "github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/handler"
@@ -43,6 +44,9 @@ const (
 
 // publicationInterval is how often scheduled articles are checked, so also how late they can be.
 const publicationInterval = 10 * time.Second
+
+// mediaSyncInterval is how often the photos kept by the server are offered to the cloud.
+const mediaSyncInterval = time.Minute
 
 func main() {
 	if err := run(); err != nil {
@@ -87,6 +91,22 @@ func run() error {
 		return fmt.Errorf("init r2 storage: %w", err)
 	}
 
+	// Photos survive a cloud outage on the server; without a public address of the site there
+	// is nowhere to show them from, and the cloud is used alone.
+	var (
+		mediaStorage service.MediaStorage = r2client
+		mediaStore   *fallback.Store
+		newsOptions  []service.NewsOption
+		adOptions    []service.AdFormatOption
+	)
+	if cfg.Site.BaseURL != "" {
+		serverMediaURL := cfg.Site.BaseURL + httptransport.Media
+		mediaStore = fallback.New(r2client, newsrepo.NewMediaFileRepo(pool), log, cfg.Storage.PublicBase(), serverMediaURL)
+		mediaStorage = mediaStore
+		newsOptions = append(newsOptions, service.WithServerMedia(serverMediaURL))
+		adOptions = append(adOptions, service.WithAdServerMedia(serverMediaURL))
+	}
+
 	openAI, err := translator.New(cfg.Translation.OpenAI)
 	if err != nil {
 		return fmt.Errorf("init openai translator: %w", err)
@@ -97,13 +117,14 @@ func run() error {
 	newsService := service.NewNewsService(
 		newsRepo,
 		log,
-		r2client,
-		r2client,
+		mediaStorage,
+		mediaStorage,
 		cfg.Storage.PublicBase(),
 		imgdownloader.NewDownloader(cfg.Download),
 		translationRepo,
 		translationService,
 		imgconverter.Converter{},
+		newsOptions...,
 	)
 	authRepo := newsrepo.NewAuthRepo(pool)
 	sessionStore := redisrepo.NewSessionStore(redisClient)
@@ -125,8 +146,9 @@ func run() error {
 	adFormatService := service.NewAdFormatService(
 		newsrepo.NewAdFormatRepo(pool),
 		log,
-		r2client,
+		mediaStorage,
 		cfg.Storage.PublicBase(),
+		adOptions...,
 	)
 	adFormatHandler := handler.NewAdFormatHandler(
 		adFormatService,
@@ -190,6 +212,10 @@ func run() error {
 	publicationService := service.NewPublicationService(newsRepo, log)
 	background.Go(func() { publicationService.Run(ctx, publicationInterval) })
 
+	if mediaStore != nil {
+		background.Go(func() { mediaStore.Run(ctx, mediaSyncInterval) })
+	}
+
 	runningLineHandler := handler.NewRunningLineHandler(exchangeService, fuelService)
 
 	rateLimitService := service.NewRateLimitService(rateLimitStore, log, cfg.RateLimit)
@@ -205,6 +231,9 @@ func run() error {
 		healthHandler,
 		runningLineHandler,
 		handler.NewTelegramHandler(telegramService),
+	}
+	if mediaStore != nil {
+		registrars = append(registrars, handler.NewMediaHandler(mediaStore))
 	}
 	if cfg.Site.Enabled() {
 		shell, err := site.LoadShell(cfg.Site.Dir, cfg.Storage.Endpoint)

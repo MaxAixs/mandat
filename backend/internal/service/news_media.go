@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -42,6 +43,13 @@ type PresignedUpload struct {
 	Key       string
 	UploadURL string
 	ExpiresAt time.Time
+}
+
+// PendingImage is a photo uploaded through the server: send Key with the article. OnServer
+// tells that the cloud storage is unavailable and the server keeps the photo for now.
+type PendingImage struct {
+	Key      string
+	OnServer bool
 }
 
 // uploadKind describes one kind of direct upload: where it waits, where the
@@ -167,6 +175,47 @@ func (s *NewsService) PresignImageUpload(ctx context.Context, req UploadRequest)
 	}
 
 	return upload, nil
+}
+
+// UploadImage stores a photo sent through the server as a pending upload: the way in when the
+// browser cannot reach the cloud storage itself. Its bytes tell the type, not its name.
+func (s *NewsService) UploadImage(ctx context.Context, upload CoverUpload) (*PendingImage, error) {
+	const fc = "newsService_UploadImage"
+
+	if s.media == nil {
+		return nil, fmt.Errorf("%s: %w: media storage is not configured", fc, errs.ErrServiceUnavailable)
+	}
+	if upload.Body == nil {
+		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("file", "file is empty"))
+	}
+	data, err := io.ReadAll(io.LimitReader(upload.Body, imageUploads.maxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%s: read photo: %w", fc, err)
+	}
+	if int64(len(data)) > imageUploads.maxBytes {
+		return nil, fmt.Errorf("%s: %w: photo exceeds %d bytes", fc, errs.ErrPayloadTooLarge, imageUploads.maxBytes)
+	}
+	mime := http.DetectContentType(data)
+	ext, ok := imageExtForMIME(mime)
+	if !ok {
+		reason := imageUploads.noun + " must be " + imageUploads.typesHint
+
+		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("file", reason))
+	}
+
+	key := newPendingKey(imageUploads.pendingPrefix, ext)
+	objectURL, err := s.media.Upload(ctx, key, bytes.NewReader(data), mime)
+	if err != nil {
+		if !errors.Is(err, errs.ErrInvalidInput) && !errors.Is(err, errs.ErrPayloadTooLarge) {
+			err = fmt.Errorf("%w: %w", errs.ErrServiceUnavailable, err)
+		}
+		s.logFailure(ctx, "failed to store an uploaded photo", fc, err)
+
+		return nil, fmt.Errorf("%s: upload %s: %w", fc, key, err)
+	}
+	_, onServer := storageKey(objectURL, []string{s.serverBase})
+
+	return &PendingImage{Key: key, OnServer: onServer}, nil
 }
 
 // prepareVideo validates the requested video before any write. current is the
@@ -427,7 +476,7 @@ func (s *NewsService) storeImages(ctx context.Context, slug string, items []imag
 
 				return nil, created, fmt.Errorf("%s: upload %s: %w", fc, key, err)
 			}
-			created = append(created, key)
+			created = append(created, storedKey(imageURL, key, s.mediaBases))
 			urls = append(urls, imageURL)
 		}
 	}
@@ -561,12 +610,14 @@ func (s *NewsService) copyPending(
 		return "", "", fmt.Errorf("%s: copy %s: %w: %w", fc, pendingKey, errs.ErrServiceUnavailable, err)
 	}
 
-	return key, objectURL, nil
+	return storedKey(objectURL, key, s.mediaBases), objectURL, nil
 }
 
 // isStorageURL reports links pointing into our public storage.
 func (s *NewsService) isStorageURL(raw string) bool {
-	return s.coverBaseURL != "" && strings.HasPrefix(raw, strings.TrimRight(s.coverBaseURL, "/")+"/")
+	return slices.ContainsFunc(s.mediaBases, func(base string) bool {
+		return base != "" && strings.HasPrefix(raw, strings.TrimRight(base, "/")+"/")
+	})
 }
 
 // archiveKey extracts the storage key of a stored cover or article photo, which any
@@ -582,16 +633,11 @@ func (s *NewsService) archiveKey(objectURL string) (string, bool) {
 // ownedMediaKey extracts the storage key of an object the article owns under prefix.
 // Unsafe key shapes never qualify, and without media storage nothing is owned.
 func (s *NewsService) ownedMediaKey(objectURL string, prefix string) (string, bool) {
-	if s.media == nil || !s.isStorageURL(objectURL) {
+	if s.media == nil {
 		return "", false
 	}
 
-	key, err := url.PathUnescape(strings.TrimPrefix(objectURL, strings.TrimRight(s.coverBaseURL, "/")+"/"))
-	if err != nil || !strings.HasPrefix(key, prefix) || strings.HasPrefix(key, "/") || strings.Contains(key, "..") {
-		return "", false
-	}
-
-	return key, true
+	return ownedKey(objectURL, prefix, s.mediaBases)
 }
 
 // sniffVideo reports the video type of data from its leading bytes, or "" when unsupported.

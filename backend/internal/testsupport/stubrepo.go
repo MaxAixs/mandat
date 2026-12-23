@@ -4,6 +4,7 @@ package testsupport
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,9 +38,9 @@ type StubRepo struct {
 	LastHeroLang      models.Lang
 	LastSearchLang    models.Lang
 	LastLocalizedLang models.Lang
-	// LastArchivePrefix and LastArchiveQuery record the last ListArchiveImages call.
-	LastArchivePrefix string
-	LastArchiveQuery  string
+	// LastArchivePrefixes and LastArchiveQuery record the last ListArchiveImages call.
+	LastArchivePrefixes []string
+	LastArchiveQuery    string
 }
 
 // NewStubRepo creates an empty StubRepo.
@@ -374,17 +375,17 @@ func (s *StubRepo) SlugTaken(_ context.Context, slug string, excludeID uuid.UUID
 	return ok && owner != excludeID, nil
 }
 
-// ListArchiveImages lists the covers and photos under urlPrefix whose article title, caption
+// ListArchiveImages lists the covers and photos under urlPrefixes whose article title, caption
 // or author contains query (case-insensitive): newest article first, cover before photos.
 // ListErr fails it.
 func (s *StubRepo) ListArchiveImages(
 	_ context.Context,
-	urlPrefix string,
+	urlPrefixes []string,
 	query string,
 	limit int,
 	offset int,
 ) ([]*models.ArchiveImage, error) {
-	s.LastArchivePrefix, s.LastArchiveQuery = urlPrefix, query
+	s.LastArchivePrefixes, s.LastArchiveQuery = urlPrefixes, query
 	if s.ListErr != nil {
 		return nil, s.ListErr
 	}
@@ -409,7 +410,10 @@ func (s *StubRepo) ListArchiveImages(
 				at(news.ImageCaptions, i), at(news.ImageAuthors, i)))
 		}
 		for _, image := range candidates {
-			if strings.HasPrefix(image.URL, urlPrefix) && archiveMatches(image, query) {
+			stored := slices.ContainsFunc(urlPrefixes, func(prefix string) bool {
+				return strings.HasPrefix(image.URL, prefix)
+			})
+			if stored && archiveMatches(image, query) {
 				images = append(images, image)
 			}
 		}

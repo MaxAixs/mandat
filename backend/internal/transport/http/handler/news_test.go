@@ -163,6 +163,12 @@ type recordingNewsService struct {
 	imageLastSize        int64
 	imageUpload          *service.PresignedUpload
 	imageErr             error
+
+	// uploads and uploadBodies record the files sent through the server.
+	uploads      []service.CoverUpload
+	uploadBodies [][]byte
+	pendingImage *service.PendingImage
+	uploadErr    error
 }
 
 var _ handler.NewsService = (*recordingNewsService)(nil)
@@ -286,6 +292,24 @@ func (s *recordingNewsService) PresignImageUpload(
 	}
 
 	return s.imageUpload, nil
+}
+
+// UploadImage records the file with its bytes and returns the scripted result.
+func (s *recordingNewsService) UploadImage(
+	_ context.Context,
+	upload service.CoverUpload,
+) (*service.PendingImage, error) {
+	body, err := io.ReadAll(upload.Body)
+	if err != nil {
+		return nil, err
+	}
+	s.uploads = append(s.uploads, upload)
+	s.uploadBodies = append(s.uploadBodies, body)
+	if s.uploadErr != nil {
+		return nil, s.uploadErr
+	}
+
+	return s.pendingImage, nil
 }
 
 // recordCover drains and stores the cover body, if any.
@@ -500,6 +524,11 @@ func (s *stubNewsVideoService) Update(
 	return news, nil
 }
 
+// UploadImage is not exercised by these tests.
+func (s *stubNewsVideoService) UploadImage(_ context.Context, _ service.CoverUpload) (*service.PendingImage, error) {
+	return &service.PendingImage{}, nil
+}
+
 // ListArchiveImages is not exercised by these tests.
 func (s *stubNewsVideoService) ListArchiveImages(_ context.Context, _ int, _ int, _ string) (*service.ArchiveImagesResult, error) {
 	return &service.ArchiveImagesResult{}, nil
@@ -625,6 +654,11 @@ func (s *stubNewsImageService) Update(
 	news.Slug = slug
 
 	return news, nil
+}
+
+// UploadImage is not exercised by these tests.
+func (s *stubNewsImageService) UploadImage(_ context.Context, _ service.CoverUpload) (*service.PendingImage, error) {
+	return &service.PendingImage{}, nil
 }
 
 // ListArchiveImages is not exercised by these tests.
@@ -875,6 +909,11 @@ func (s *translationRecordingService) Update(
 	_ service.NewsInput,
 ) (*models.News, error) {
 	return s.article, nil
+}
+
+// UploadImage is not exercised by these tests.
+func (s *translationRecordingService) UploadImage(_ context.Context, _ service.CoverUpload) (*service.PendingImage, error) {
+	return &service.PendingImage{}, nil
 }
 
 // ListArchiveImages is not exercised by these tests.
