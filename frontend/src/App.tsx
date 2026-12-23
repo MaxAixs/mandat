@@ -26,6 +26,7 @@ import Contacts from './pages/Contacts'
 import Search from './pages/Search'
 import About from './pages/About'
 import EditorialPolicy from './pages/EditorialPolicy'
+import NotFound from './pages/NotFound'
 
 // Public pages, mounted once per site language: unprefixed for Ukrainian, under /ru and /en.
 function publicRoutes() {
@@ -79,6 +80,10 @@ export default function App() {
             </RequireAuth>
           )}
         />
+        {/* Admin routes are unprefixed only; unknown localized admin paths get no public chrome. */}
+        <Route path="/:lang/admin" element={<NotFound bare />} />
+        <Route path="/:lang/admin/login" element={<NotFound bare />} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </AuthProvider>
   )

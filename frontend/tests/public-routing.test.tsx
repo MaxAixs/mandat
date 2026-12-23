@@ -168,3 +168,15 @@ test('admin routes exist only unprefixed and stay Ukrainian', async () => {
     assert.ok(!html.includes('<header'), `${entry}: no public page should be rendered`)
   }
 })
+
+test('an unknown path renders a Ukrainian not-found message with a link home', async () => {
+  const html = await renderApp('/mandat-404-test-dec22')
+
+  const match = /не знайдено|не існує|сторінку не/i.exec(html)
+  assert.ok(match, `expected a Ukrainian not-found message in:\n${html}`)
+  assert.ok(
+    html.slice(match.index).includes('href="/"'),
+    `expected a link to the home page after the not-found message in:\n${html}`,
+  )
+  assert.ok(html.includes('<header'), 'the public header stays on the not-found page')
+})
