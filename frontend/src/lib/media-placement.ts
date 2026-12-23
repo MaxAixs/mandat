@@ -3,6 +3,8 @@ import { hasVisibleText } from './rich-text'
 
 export type MediaSegment = { type: 'text'; html: string } | { type: 'video' } | { type: 'image'; index: number }
 
+const PHOTO_MARKER = /<figure data-photo="(\d+)"><\/figure>/
+
 // splitTopLevelBlocks cuts sanitized article HTML into its p, h2 and h3 blocks, which never
 // nest. Text outside a block is kept as a block of its own; blocks without text are dropped.
 export function splitTopLevelBlocks(html: string): string[] {
@@ -17,23 +19,35 @@ interface Line {
   breaks: string
 }
 
-// placeMedia lays the article HTML out with its media: the video after the middle line and
-// image i after line round(i * n / (k + 1)); at one gap the video comes before the images.
-// Lines are the blocks and the parts of a <p> between <br>s: older articles have one <br> per
+// placeMedia lays the article HTML out with its media: a marked image where the author put its
+// marker, the video after the middle line, and the k unmarked images evenly, the i-th after line
+// round(i * n / (k + 1)). At one gap marked images come first, then the video. Lines are the blocks and the parts of a <p> between <br>s: older articles have one <br> per
 // paragraph. Media inside such a <p> splits it in two; media never parts a heading from its text.
 export function placeMedia(html: string, media: { hasVideo: boolean; imageCount: number }): MediaSegment[] {
-  const lines = splitTopLevelBlocks(html).flatMap(splitLines)
-
+  const lines: Line[] = []
   const mediaAtGap = new Map<number, MediaSegment[]>()
-  const addAt = (middle: number, segment: MediaSegment) => {
-    const gap = beforeHeading(lines, middle)
+  const addAt = (gap: number, segment: MediaSegment) => {
     mediaAtGap.set(gap, [...(mediaAtGap.get(gap) ?? []), segment])
   }
-  if (media.hasVideo) addAt(Math.ceil(lines.length / 2), { type: 'video' })
-  for (let index = 0; index < media.imageCount; index++) {
-    const gap = Math.round(((index + 1) * lines.length) / (media.imageCount + 1))
-    addAt(Math.min(Math.max(gap, 1), lines.length), { type: 'image', index })
-  }
+
+  // Splitting by the marker puts the photo numbers at the odd places.
+  const unmarked = new Set(Array.from({ length: media.imageCount }, (_, index) => index))
+  let blocks = 0
+  html.split(PHOTO_MARKER).forEach((part, position) => {
+    if (position % 2 === 0) {
+      const texts = splitTopLevelBlocks(part)
+      lines.push(...texts.flatMap((text, index) => splitLines(text, blocks + index)))
+      blocks += texts.length
+    } else if (unmarked.delete(Number(part) - 1)) {
+      addAt(lines.length, { type: 'image', index: Number(part) - 1 })
+    }
+  })
+
+  if (media.hasVideo) addAt(beforeHeading(lines, Math.ceil(lines.length / 2)), { type: 'video' })
+  Array.from(unmarked).forEach((index, order) => {
+    const gap = Math.round(((order + 1) * lines.length) / (unmarked.size + 1))
+    addAt(beforeHeading(lines, Math.min(Math.max(gap, 1), lines.length)), { type: 'image', index })
+  })
 
   const segments: MediaSegment[] = []
   let start = 0

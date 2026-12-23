@@ -146,3 +146,82 @@ for (const { name, html, video: hasVideo, images, expected } of cases) {
     assert.deepEqual(placeMedia(html, { hasVideo, imageCount: images }), expected)
   })
 }
+
+const M = (photo: number) => `<figure data-photo="${photo}"></figure>`
+
+const markerCases: typeof cases = [
+  { name: 'a marker first', html: M(1) + P('A', 'B'), video: false, images: 1, expected: [image(0), text('A', 'B')] },
+  { name: 'a marker last', html: P('A', 'B') + M(1), video: false, images: 1, expected: [text('A', 'B'), image(0)] },
+  {
+    name: 'a marker in the middle',
+    html: P('A') + M(1) + P('B', 'C'),
+    video: false,
+    images: 1,
+    expected: [text('A'), image(0), text('B', 'C')],
+  },
+  {
+    name: 'two markers in a row keep the order of the text',
+    html: P('A') + M(2) + M(1) + P('B'),
+    video: false,
+    images: 2,
+    expected: [text('A'), image(1), image(0), text('B')],
+  },
+  {
+    name: 'unmarked images are spread counting only themselves',
+    html: P('P1', 'P2', 'P3', 'P4') + M(2),
+    video: false,
+    images: 3,
+    expected: [text('P1'), image(0), text('P2', 'P3'), image(2), text('P4'), image(1)],
+  },
+  {
+    name: 'markers are not lines for the video',
+    html: P('P1') + M(1) + P('P2', 'P3', 'P4'),
+    video: true,
+    images: 1,
+    expected: [text('P1'), image(0), text('P2'), video(), text('P3', 'P4')],
+  },
+  {
+    name: 'a marker without an image and a marker of number zero are ignored',
+    html: P('A') + M(3) + M(0) + P('B') + M(1),
+    video: false,
+    images: 1,
+    expected: [text('A', 'B'), image(0)],
+  },
+  {
+    name: 'a repeated marker is ignored',
+    html: M(1) + P('A', 'B') + M(1),
+    video: false,
+    images: 1,
+    expected: [image(0), text('A', 'B')],
+  },
+  {
+    name: 'a marked image stays right after a heading',
+    html: `${P('A')}<h2>T</h2>${M(1)}${P('B')}`,
+    video: false,
+    images: 1,
+    expected: [{ type: 'text', html: '<p>A</p><h2>T</h2>' }, image(0), text('B')],
+  },
+  {
+    name: 'a marker after a paragraph with line breaks',
+    html: `<p>a<br>b</p>${M(1)}${P('c')}`,
+    video: false,
+    images: 1,
+    expected: [text('a<br>b'), image(0), text('c')],
+  },
+  {
+    name: 'at one gap the marked image comes before the video and the unmarked one',
+    html: P('A') + M(2) + P('B'),
+    video: true,
+    images: 2,
+    expected: [text('A'), image(1), video(), image(0), text('B')],
+  },
+  { name: 'only markers', html: M(2) + M(1), video: false, images: 2, expected: [image(1), image(0)] },
+]
+
+for (const { name, html, video: hasVideo, images, expected } of markerCases) {
+  test(`placeMedia: ${name}`, async () => {
+    const { placeMedia } = await load()
+
+    assert.deepEqual(placeMedia(html, { hasVideo, imageCount: images }), expected)
+  })
+}

@@ -324,3 +324,26 @@ test('ArticleContent renders no extra media without images and a video', async (
   assert.ok(html.includes('First paragraph.'), `expected the article text in:\n${html}`)
   assert.ok(html.includes('Second paragraph.'), `expected the article text in:\n${html}`)
 })
+
+test('ArticleContent renders a marked photo between its paragraphs with its caption', async () => {
+  const html = await renderArticleContent(
+    makeArticleDetail({
+      text: '<p>P1</p><figure data-photo="2"></figure><p>P2</p><p>P3</p><figure data-photo="1"></figure><p>P4</p>',
+      images: [
+        { url: IMAGE_A, caption: 'Підпис А' },
+        { url: IMAGE_B, caption: 'Підпис Б' },
+      ],
+    }),
+  )
+
+  // The caption text also is the alt of its photo, so it is searched as element text.
+  assertOrder(html, ['P1', IMAGE_B, '>Підпис Б', 'P2', 'P3', IMAGE_A, '>Підпис А', 'P4'])
+})
+
+test('ArticleImage shows the whole photo inline, without cropping', async () => {
+  const html = await renderArticleImage({ src: IMAGE_A, alt: ARTICLE_TITLE })
+  const [img] = imgTags(imageOpenerButtons(html)[0]?.content ?? '')
+
+  assert.ok(img !== undefined, `expected the inline <img> in:\n${html}`)
+  assert.ok(!(attribute(img, 'class') ?? '').includes('object-cover'), `expected no object-cover on <img${img}>`)
+})

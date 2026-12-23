@@ -193,6 +193,17 @@ export function caretAfter(element: Element, needle: string): void {
   setRange(element, node, index + needle.length, node, index + needle.length)
 }
 
+/** caretBefore puts the caret right before needle. */
+export function caretBefore(element: Element, needle: string): void {
+  const { node, index } = textNode(element, needle)
+  setRange(element, node, index, node, index)
+}
+
+/** caretIn puts the caret at the start of an element, such as an empty paragraph. */
+export function caretIn(element: Element): void {
+  setRange(element, element, 0, element, 0)
+}
+
 export function caretAtEnd(element: Element): void {
   const target = element.lastElementChild ?? element
   setRange(element, target, target.childNodes.length, target, target.childNodes.length)

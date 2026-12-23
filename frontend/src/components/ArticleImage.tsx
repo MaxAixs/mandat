@@ -12,8 +12,8 @@ interface ArticleImageProps {
   author?: string
 }
 
-// ArticleImage shows an article photo inline with its caption and author; a click opens it
-// full screen.
+// ArticleImage shows a whole article photo, portrait or landscape, with its caption and author;
+// a click opens it full screen.
 export default function ArticleImage({ src, alt, caption, author }: ArticleImageProps) {
   const [open, setOpen] = useState(false)
   const t = useT()
@@ -38,16 +38,17 @@ export default function ArticleImage({ src, alt, caption, author }: ArticleImage
   const description = caption || alt
 
   return (
-    <figure>
+    <figure className="mx-auto w-fit max-w-full">
       <button
         type="button"
         aria-label={t.article.openPhoto}
         onClick={() => setOpen(true)}
-        className="block w-full cursor-zoom-in border border-mandat-line bg-mandat-surface-2"
+        className="block max-w-full cursor-zoom-in border border-mandat-line bg-mandat-surface-2"
       >
-        <img src={src} alt={description} loading="lazy" className="max-h-[560px] w-full object-cover" />
+        <img src={src} alt={description} loading="lazy" className="block max-h-[min(80vh,720px)] max-w-full" />
       </button>
-      <PhotoCaption caption={caption} author={author} />
+      {/* As wide as the photo: a long caption must not widen the figure. */}
+      <PhotoCaption caption={caption} author={author} className="w-0 min-w-full" />
 
       {open && (
         <div

@@ -44,7 +44,7 @@ import {
   validateNewsPayload,
   type NewsValidationErrors,
 } from '@/lib/news-validation'
-import { htmlToText } from '@/lib/rich-text'
+import { htmlToText, renumberPhotos } from '@/lib/rich-text'
 import { hasBlockingSeoProblem, seoChecks } from '@/lib/seo-checks'
 import { fileNameFromUrl, normalizeFileName, validateFileName } from '@/lib/file-name'
 import { defaultSlug, slugHasKeyword, validateSlug } from '@/lib/slug'
@@ -236,6 +236,21 @@ export default function NewsEditorDialog({
     setArchiveTarget(null)
   }
 
+  // The photo markers in the text follow the photos when the list changes.
+  const movePhoto = (id: string, direction: 'up' | 'down') => {
+    const from = imageUploads.items.findIndex((item) => item.id === id) + 1
+    const to = direction === 'up' ? from - 1 : from + 1
+    imageUploads.move(id, direction)
+    if (to < 1 || to > imageUploads.items.length) return
+    update('text', renumberPhotos(values.text, (photo) => (photo === from ? to : photo === to ? from : photo)))
+  }
+
+  const removePhoto = (id: string) => {
+    const removed = imageUploads.items.findIndex((item) => item.id === id) + 1
+    imageUploads.remove(id)
+    update('text', renumberPhotos(values.text, (photo) => (photo === removed ? null : photo > removed ? photo - 1 : photo)))
+  }
+
   const removeVideo = () => {
     videoUpload.cancel()
     setVideo('', '')
@@ -245,8 +260,11 @@ export default function NewsEditorDialog({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (uploading || seoBlocked || slugTaken) return
+    // A photo whose upload failed is not saved, so its marker goes and the later ones move up.
+    const savedPhotos = imageUploads.items.filter((item) => item.status === 'ready')
     const payload: NewsFormValues = {
       ...values,
+      text: renumberPhotos(values.text, (photo) => savedPhotos.indexOf(imageUploads.items[photo - 1]) + 1 || null),
       slug: typedSlug,
       status: values.status,
       publish_at: scheduled ? publishAt : null,
@@ -276,7 +294,7 @@ export default function NewsEditorDialog({
         showCloseButton={false}
         // Escape in the editor's link form closes only that form.
         onEscapeKeyDown={(event) => {
-          if (event.target instanceof Element && event.target.closest('[data-link-form]')) event.preventDefault()
+          if (event.target instanceof Element && event.target.closest('[data-editor-panel]')) event.preventDefault()
         }}
         className="flex max-h-[94vh] flex-col sm:max-w-5xl gap-0 overflow-hidden rounded-none border-mandat-line bg-mandat-surface p-0 text-mandat-text shadow-2xl shadow-black/50"
       >
@@ -498,6 +516,7 @@ export default function NewsEditorDialog({
                   onChange={(text) => update('text', text)}
                   placeholder="Основний текст матеріалу..."
                   invalid={Boolean(errors.text)}
+                  photos={imageUploads.items}
                 />
                 {errors.text && <p className="text-xs text-mandat-red-bright">{errors.text}</p>}
               </div>
@@ -620,8 +639,8 @@ export default function NewsEditorDialog({
                   onAddFiles={imageUploads.addFiles}
                   onAddLink={imageUploads.addLink}
                   onPickFromArchive={() => setArchiveTarget('images')}
-                  onMove={imageUploads.move}
-                  onRemove={imageUploads.remove}
+                  onMove={movePhoto}
+                  onRemove={removePhoto}
                   onDescribe={imageUploads.describe}
                 />
               </div>

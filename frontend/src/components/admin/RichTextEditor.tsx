@@ -1,11 +1,36 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ClipboardEvent, FormEvent, KeyboardEvent, ReactNode } from 'react'
-import { Bold, Heading2, Heading3, Italic, Link2, Minus, Quote } from 'lucide-react'
+import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import { Bold, Heading2, Heading3, ImagePlus, Italic, Link2, Minus, Quote } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { historyKey, recordEdit, rememberSelection, startHistory, travel, type EditorHistory } from '@/lib/editor-history'
-import { escapeHtml, hasVisibleText, normalizeLinkUrl, sanitizeEditorHtml } from '@/lib/rich-text'
+import {
+  historyKey,
+  mapHistory,
+  recordEdit,
+  refreshState,
+  rememberSelection,
+  startHistory,
+  travel,
+  type EditorHistory,
+} from '@/lib/editor-history'
+import {
+  blockBeside,
+  caretNextTo,
+  decoratePhotos,
+  findPhoto,
+  forgetSplits,
+  insertPhoto,
+  movePhoto,
+  photosChange,
+  placeAtCaret,
+  placeAtHeight,
+  removePhoto,
+  selectedMarker,
+  takeOut,
+  type EditorPhoto,
+} from '@/lib/editor-photos'
+import { escapeHtml, normalizeLinkUrl, photoMarker, renumberPhotos, sanitizeEditorHtml } from '@/lib/rich-text'
 import { cn } from '@/lib/utils'
 
 const EMPTY_BODY = '<p><br></p>'
@@ -14,6 +39,7 @@ const EM_DASH = '—'
 // character after the quote, because Chrome drops a <q> inserted at the very end of a block.
 const CARET = '\u200b'
 const QUOTE_END = '\ufeff'
+const NO_PHOTOS: EditorPhoto[] = []
 const MARKERS = new RegExp(`[${CARET}${QUOTE_END}]`, 'g')
 // One pair of quotes typed around the whole selection; «Цитата» replaces it with «…».
 const OUTER_QUOTES = /^(?:"[^"]*"|[“„][^“”„]*[“”]|«[^«»]*»)$/
@@ -27,6 +53,8 @@ interface RichTextEditorProps {
   onChange: (html: string) => void
   placeholder?: string
   invalid?: boolean
+  /** The article's photos in order; with them the author can place each one in the text. */
+  photos?: EditorPhoto[]
 }
 
 interface FormatState {
@@ -40,7 +68,8 @@ interface FormatState {
 const noFormat: FormatState = { bold: false, italic: false, heading: '', quote: false, link: false }
 
 /**
- * RichTextEditor edits the article body: bold, italic, links, H2/H3, «…» quotes and an em dash.
+ * RichTextEditor edits the article body: bold, italic, links, H2/H3, «…» quotes, an em dash and
+ * the places of the article's photos.
  * Commands go through document.execCommand, so the browser's typing state keeps working; undo has
  * its own history. Whatever the browser makes of the markup, onChange gets only allowlisted HTML.
  */
@@ -51,6 +80,7 @@ export default function RichTextEditor({
   onChange,
   placeholder,
   invalid = false,
+  photos,
 }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null)
   // The HTML the editable element stands for: an equal value never rewrites it under the caret.
@@ -62,15 +92,40 @@ export default function RichTextEditor({
   // The link form's URL; null while the form is closed.
   const [linkUrl, setLinkUrl] = useState<string | null>(null)
   const [linkError, setLinkError] = useState(false)
+  const photosRef = useRef(photos)
+  const [photosOpen, setPhotosOpen] = useState(false)
+  // The number of the marker being dragged, and the height of the line showing where it lands.
+  const draggedRef = useRef<number | null>(null)
+  const [dropTop, setDropTop] = useState<number | null>(null)
 
   useLayoutEffect(() => {
     const editor = editorRef.current
-    if (!editor || shownRef.current === value) return
+    if (!editor) return
+    // After a reorder or removal in the photo list the markers keep their photos, in the undo
+    // history too; the value arrives renumbered in the same way.
+    const next = photosChange(photosRef.current ?? NO_PHOTOS, photos ?? NO_PHOTOS)
+    photosRef.current = photos
+    if (next && historyRef.current && shownRef.current !== null) {
+      editor.querySelectorAll<HTMLElement>('figure[data-photo]').forEach((figure) => {
+        const number = next(Number(figure.dataset.photo))
+        if (number === null) figure.remove()
+        else figure.dataset.photo = String(number)
+      })
+      mapHistory(historyRef.current, (html) => renumberPhotos(html, next))
+      shownRef.current = renumberPhotos(shownRef.current, next)
+    }
+    if (shownRef.current === value) {
+      decoratePhotos(editor, photos ?? NO_PHOTOS)
+      if (historyRef.current) refreshState(historyRef.current, editor)
+
+      return
+    }
     editor.innerHTML = sanitizeEditorHtml(value) || EMPTY_BODY
+    decoratePhotos(editor, photos ?? NO_PHOTOS)
     shownRef.current = value
     rangeRef.current = null
     historyRef.current = startHistory(editor)
-  }, [value])
+  }, [value, photos])
 
   const readSelection = useCallback(() => {
     const editor = editorRef.current
@@ -104,9 +159,11 @@ export default function RichTextEditor({
   const restore = useCallback(
     (direction: 'undo' | 'redo') => {
       const editor = editorRef.current
-      if (editor && historyRef.current && travel(historyRef.current, editor, direction)) emit(editor)
+      if (!editor || !historyRef.current || !travel(historyRef.current, editor, direction)) return
+      decoratePhotos(editor, photos ?? NO_PHOTOS)
+      emit(editor)
     },
-    [emit],
+    [emit, photos],
   )
 
   useEffect(() => {
@@ -123,10 +180,13 @@ export default function RichTextEditor({
       const range = window.getSelection()?.rangeCount ? window.getSelection()?.getRangeAt(0) : undefined
       if (!range) return
       const { heading, quote } = readFormat(editor, range)
+      // Typing must not replace a selected photo.
       const blocked =
-        event.inputType.startsWith('format') &&
-        !(event.inputType === 'formatBold' && !heading) &&
-        !(event.inputType === 'formatItalic' && !quote)
+        selectedMarker(editor, range) !== null ||
+        (event.inputType.startsWith('format') &&
+          !(event.inputType === 'formatBold' && !heading) &&
+          !(event.inputType === 'formatItalic' && !quote))
+      if (event.inputType === 'insertParagraph') forgetSplits(editor)
       if (blocked) event.preventDefault()
       else if (event.inputType === 'insertText' && event.data && leaveQuote(editor, range, event.data)) {
         event.preventDefault()
@@ -142,15 +202,52 @@ export default function RichTextEditor({
     const editor = event.currentTarget
     const inputType = (event.nativeEvent as InputEvent).inputType
     tidyEditor(editor, inputType)
+    decoratePhotos(editor, photos ?? NO_PHOTOS)
     if (historyRef.current) recordEdit(historyRef.current, editor, editor.innerHTML.replace(MARKERS, ''), inputType)
     emit(editor)
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const direction = historyKey(event)
-    if (!direction) return
+    if (direction) {
+      event.preventDefault()
+      restore(direction)
+
+      return
+    }
+    if (event.key !== 'Backspace' && event.key !== 'Delete') return
+    const editor = event.currentTarget
+    const selection = window.getSelection()
+    if (!selection?.rangeCount) return
+    const range = selection.getRangeAt(0)
+    const back = event.key === 'Backspace'
+    const block = selectedMarker(editor, range) ?? blockBeside(editor, range, back ? 'before' : 'after')
+    if (!block) return
     event.preventDefault()
-    restore(direction)
+    // The caret leaves the block first, to the text it is next to.
+    if (!block.matches('figure') || !range.collapsed || range.startContainer === editor) {
+      caretNextTo(block, range)
+      select(range)
+    }
+    keepSelection(editor, () => takeOut(block))
+    editor.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  // A click on a marker selects it: browsers would leave the caret inside, where nothing works.
+  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Element)) return
+    const figure = event.target.closest('figure[data-photo]')
+    const range = document.createRange()
+    if (figure) {
+      range.selectNode(figure)
+      select(range)
+    } else if (event.detail === 3 && window.getSelection()?.isCollapsed) {
+      // Chrome selects nothing when the triple-clicked paragraph stands before a marker.
+      const block = event.target.closest('p,h2,h3')
+      if (!block) return
+      range.selectNodeContents(block)
+      select(range)
+    }
   }
 
   // focusEditor returns the focus with the last selection, or the caret at the end of the text.
@@ -163,6 +260,7 @@ export default function RichTextEditor({
       range.selectNodeContents(editor.lastElementChild ?? editor)
       range.collapse(false)
     }
+    dropUntouchedEnd(editor, range)
     // Focusing may move the caret, so the selection is set after it.
     editor.focus({ preventScroll: true })
     select(range)
@@ -183,7 +281,24 @@ export default function RichTextEditor({
   const toggleHeading = (heading: 'h2' | 'h3') => {
     const target = focusEditor()
     if (!target) return
-    exec('formatBlock', readFormat(target.editor, target.range).heading === heading ? '<p>' : `<${heading}>`)
+    const { editor, range } = target
+    const blocks = Array.from(editor.children).filter((child) => child.matches('p,h2,h3') && range.intersectsNode(child))
+    const tag = blocks.length > 0 && blocks.every((block) => block.matches(heading)) ? 'p' : heading
+    if (blocks.length < 2) {
+      exec('formatBlock', `<${tag}>`)
+
+      return
+    }
+
+    // The command would join several blocks into one.
+    keepSelection(editor, () =>
+      blocks.forEach((block) => {
+        const changed = document.createElement(tag)
+        changed.append(...Array.from(block.childNodes))
+        block.replaceWith(changed)
+      }),
+    )
+    editor.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
   const toggleQuote = () => {
@@ -226,8 +341,57 @@ export default function RichTextEditor({
     if (!target) return
     // The marker keeps the caret behind a quote: browsers move it back inside otherwise.
     leaveQuote(target.editor, target.range, QUOTE_END)
+    forgetSplits(target.editor)
     exec('insertHTML', lines.map((line) => `<p>${escapeHtml(line.trim())}</p>`).join(''))
     takeMarker(target.editor, QUOTE_END)
+  }
+
+  // changePhotos runs a change of the markers as one edit and shows the marker it was about.
+  const changePhotos = (photo: number, change: (editor: HTMLDivElement, range: Range) => void) => {
+    const target = focusEditor()
+    if (!target) return
+    keepSelection(target.editor, () => change(target.editor, target.range))
+    target.editor.dispatchEvent(new Event('input', { bubbles: true }))
+    findPhoto(target.editor, photo)?.scrollIntoView({ block: 'nearest' })
+  }
+
+  const handleDragStart = (event: DragEvent<HTMLDivElement>) => {
+    const figure = event.target instanceof Element ? event.target.closest<HTMLElement>('figure[data-photo]') : null
+    draggedRef.current = figure ? Number(figure.dataset.photo) : null
+    if (!figure) return
+    // Firefox starts a drag only with some data.
+    event.dataTransfer.setData('text/plain', '')
+    event.dataTransfer.effectAllowed = 'move'
+  }
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (draggedRef.current === null) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    const editor = event.currentTarget
+    setDropTop(placeAtHeight(editor, event.clientY).top - editor.getBoundingClientRect().top)
+  }
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    const photo = draggedRef.current
+    if (photo === null) return
+    event.preventDefault()
+    const { place } = placeAtHeight(event.currentTarget, event.clientY)
+    changePhotos(photo, (editor) => insertPhoto(editor, photo, place))
+    endDrag()
+  }
+
+  const endDrag = () => {
+    draggedRef.current = null
+    setDropTop(null)
+  }
+
+  const handlePhotosKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    setPhotosOpen(false)
+    focusEditor()
   }
 
   const toggleLinkForm = () => {
@@ -310,10 +474,82 @@ export default function RichTextEditor({
         <ToolButton label="Заголовок 3" icon={<Heading3 />} onPress={() => toggleHeading('h3')} pressed={format.heading === 'h3'} />
         <ToolButton label="Цитата" icon={<Quote />} onPress={toggleQuote} pressed={format.quote} />
         <ToolButton label="Тире" icon={<Minus />} onPress={() => insertText(EM_DASH)} />
+        {photos && (
+          <ToolButton label="Фото" icon={<ImagePlus />} onPress={() => setPhotosOpen((open) => !open)} expanded={photosOpen} />
+        )}
       </div>
 
+      {photos && photosOpen && (
+        <div
+          role="group"
+          aria-label="Фото в тексті"
+          data-editor-panel=""
+          onKeyDown={handlePhotosKeyDown}
+          className="space-y-2 border-b border-mandat-line p-2 text-xs"
+        >
+          {photos.length === 0 ? (
+            <p className="text-mandat-muted">Спочатку додайте фото нижче, у полі з фото новини.</p>
+          ) : (
+            <>
+              <p className="text-mandat-muted">
+                Поставте курсор у текст і натисніть «Поставити тут». Фото в тексті можна перетягнути мишею.
+              </p>
+              <ul className="max-h-56 space-y-1 overflow-y-auto">
+                {photos.map((photo, index) => {
+                  const number = index + 1
+                  const placed = value.includes(photoMarker(number))
+
+                  return (
+                    <li key={number} className="flex flex-wrap items-center gap-2 bg-mandat-surface p-1.5">
+                      <img src={photo.preview} alt="" className="size-10 shrink-0 object-contain" />
+                      <div className="min-w-24 flex-1">
+                        <div className="text-mandat-text">
+                          Фото {number}{' '}
+                          <span className={placed ? 'text-mandat-red-bright' : 'text-mandat-muted'}>
+                            {placed ? 'у тексті' : 'автоматично'}
+                          </span>
+                        </div>
+                        {photo.caption && <div className="line-clamp-1 text-mandat-muted">{photo.caption}</div>}
+                      </div>
+                      <PhotoButton
+                        label="Поставити тут"
+                        photo={number}
+                        onPress={() =>
+                          changePhotos(number, (editor, range) => insertPhoto(editor, number, placeAtCaret(editor, range)))
+                        }
+                      />
+                      {placed && (
+                        <>
+                          <PhotoButton
+                            label="Вище"
+                            photo={number}
+                            disabled={value.startsWith(photoMarker(number))}
+                            onPress={() => changePhotos(number, (editor) => movePhoto(editor, number, 'up'))}
+                          />
+                          <PhotoButton
+                            label="Нижче"
+                            photo={number}
+                            disabled={value.endsWith(photoMarker(number))}
+                            onPress={() => changePhotos(number, (editor) => movePhoto(editor, number, 'down'))}
+                          />
+                          <PhotoButton
+                            label="Прибрати з тексту"
+                            photo={number}
+                            onPress={() => changePhotos(number, (editor) => removePhoto(editor, number))}
+                          />
+                        </>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+
       {linkUrl !== null && (
-        <div data-link-form="" onKeyDown={handleLinkKeyDown} className="space-y-2 border-b border-mandat-line p-2">
+        <div data-editor-panel="" onKeyDown={handleLinkKeyDown} className="space-y-2 border-b border-mandat-line p-2">
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
               autoFocus
@@ -354,7 +590,7 @@ export default function RichTextEditor({
       )}
 
       <div className="relative">
-        {placeholder && !hasVisibleText(value) && (
+        {placeholder && !value && (
           <div aria-hidden="true" className="pointer-events-none absolute left-3 top-3 text-[17px] leading-8 text-mandat-muted">
             {placeholder}
           </div>
@@ -372,9 +608,22 @@ export default function RichTextEditor({
           onFocus={setUpCommands}
           onInput={handleInput}
           onKeyDown={handleKeyDown}
+          onClick={handleClick}
           onPaste={handlePaste}
+          onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
+          onDragLeave={() => setDropTop(null)}
+          onDrop={handleDrop}
+          onDragEnd={endDrag}
           className="article-body h-80 min-h-40 resize-y overflow-y-auto whitespace-pre-wrap px-3 py-3 outline-none"
         />
+        {dropTop !== null && (
+          <div
+            aria-hidden="true"
+            style={{ top: dropTop }}
+            className="pointer-events-none absolute inset-x-2 h-0.5 bg-mandat-red-bright"
+          />
+        )}
       </div>
     </div>
   )
@@ -386,26 +635,51 @@ interface ToolButtonProps {
   onPress: () => void
   /** Undefined for a tool without an on/off state. */
   pressed?: boolean
+  /** For a tool that opens a panel: whether it is open. */
+  expanded?: boolean
   disabled?: boolean
 }
 
-function ToolButton({ label, icon, onPress, pressed, disabled = false }: ToolButtonProps) {
+function ToolButton({ label, icon, onPress, pressed, expanded, disabled = false }: ToolButtonProps) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
       aria-pressed={pressed}
+      aria-expanded={expanded}
       disabled={disabled}
       // The editor keeps its focus and selection while a tool is pressed.
       onMouseDown={(event) => event.preventDefault()}
       onClick={onPress}
       className={cn(
         'flex size-9 items-center justify-center transition-colors hover:bg-mandat-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-mandat-red-bright disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:size-4',
-        pressed ? 'bg-mandat-red text-white hover:bg-mandat-red' : 'text-mandat-text',
+        pressed || expanded ? 'bg-mandat-red text-white hover:bg-mandat-red' : 'text-mandat-text',
       )}
     >
       {icon}
+    </button>
+  )
+}
+
+interface PhotoButtonProps {
+  label: string
+  photo: number
+  onPress: () => void
+  disabled?: boolean
+}
+
+function PhotoButton({ label, photo, onPress, disabled }: PhotoButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-label={`${label}: фото ${photo}`}
+      disabled={disabled}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onPress}
+      className="border border-mandat-line px-2 py-1 text-mandat-text transition-colors hover:bg-mandat-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      {label}
     </button>
   )
 }
@@ -444,6 +718,23 @@ function readFormat(editor: Element, range: Range): FormatState {
   }
 }
 
+// dropUntouchedEnd pulls back a selection that only touches the start of its last block, as after
+// a triple click on the paragraph before it: a command must not change or join that block.
+function dropUntouchedEnd(editor: Element, range: Range) {
+  const last = Array.from(editor.children).find((block) => block.contains(range.endContainer))
+  if (range.collapsed || !last || last.contains(range.startContainer)) return
+  const head = document.createRange()
+  head.setStart(last, 0)
+  head.setEnd(range.endContainer, range.endOffset)
+  let previous = last.previousElementSibling
+  while (previous?.matches('figure')) previous = previous.previousElementSibling
+  if (head.toString() !== '' || !previous) return
+  const text = document.createRange()
+  text.selectNodeContents(previous)
+  while (text.endContainer.lastChild) text.setEnd(text.endContainer.lastChild, nodeLength(text.endContainer.lastChild))
+  range.setEnd(text.endContainer, text.endOffset)
+}
+
 // quoteHtml wraps the selected content into <q>«…»</q>, one <q> per selected block; null when
 // no text is selected. Spaces around the selection stay outside the quote.
 function quoteHtml(range: Range): string | null {
@@ -459,6 +750,8 @@ function quoteHtml(range: Range): string | null {
     content.append(wrapper)
   }
   content.querySelectorAll('q').forEach(unwrap)
+  // The label of a photo marker is not text.
+  content.querySelectorAll('figure').forEach((figure) => figure.replaceChildren())
   const text = content.textContent ?? ''
   if (!text.trim()) return null
 
@@ -470,8 +763,11 @@ function quoteHtml(range: Range): string | null {
   const blocks = Array.from(content.children).filter((child) => child.matches('p,h2,h3') && child.textContent)
   if (blocks.length === 0) return `${text.slice(0, before)}<q>«${content.innerHTML}»</q>${text.slice(text.length - after)}${QUOTE_END}`
 
-  return blocks
-    .map((block, index) => {
+  return Array.from(content.children)
+    .map((block) => {
+      if (block.matches('figure')) return photoMarker(Number(block.getAttribute('data-photo')))
+      const index = blocks.indexOf(block)
+      if (index < 0) return ''
       const tag = block.tagName.toLowerCase()
       const open = index === 0 ? '«' : ''
       const close = index === blocks.length - 1 ? '»' : ''
@@ -487,8 +783,9 @@ function quoteParts(editor: Element, quote: Element): Element[] {
   const quotes = Array.from(editor.querySelectorAll('q'))
   const blockOf = (element: Element) => element.closest('p,h2,h3')
   const continues = (a: Element, b: Element) => {
-    const block = blockOf(a)
-    if (block === null || block.nextElementSibling !== blockOf(b)) return false
+    let next = blockOf(a)?.nextElementSibling
+    while (next?.matches('figure')) next = next.nextElementSibling
+    if (!next || next !== blockOf(b)) return false
 
     return !a.textContent?.endsWith('»') && !b.textContent?.startsWith('«')
   }
@@ -609,6 +906,8 @@ function keepSelection(editor: Element, change: () => void) {
   if (!range) return change()
   const { startContainer, startOffset, endContainer, endOffset } = range
   change()
+  // The browser itself keeps a place between two blocks.
+  if (startContainer === editor || endContainer === editor) return
   if (!editor.contains(startContainer) || !editor.contains(endContainer)) return
   range.setStart(startContainer, Math.min(startOffset, nodeLength(startContainer)))
   range.setEnd(endContainer, Math.min(endOffset, nodeLength(endContainer)))

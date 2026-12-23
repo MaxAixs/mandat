@@ -34,6 +34,16 @@ export function startHistory(editor: HTMLElement): EditorHistory {
   return { past: [{ html: editor.innerHTML, start, end: start }], future: [], lastType: '', lastTime: 0 }
 }
 
+/** refreshState takes over a change of the editor that is no edit, such as a new photo label. */
+export function refreshState(history: EditorHistory, editor: HTMLElement) {
+  history.past[history.past.length - 1].html = editor.innerHTML
+}
+
+/** mapHistory changes the HTML of every state, so that undo fits a change made around the text. */
+export function mapHistory(history: EditorHistory, change: (html: string) => string) {
+  for (const state of [...history.past, ...history.future]) state.html = change(state.html)
+}
+
 /** recordEdit stores the state after an edit; inputType is that of its input event, if any. */
 export function recordEdit(history: EditorHistory, editor: HTMLElement, html: string, inputType = '') {
   const current = history.past[history.past.length - 1]

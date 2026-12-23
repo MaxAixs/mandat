@@ -1,15 +1,19 @@
 import { after, afterEach, before, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { File } from 'node:buffer'
 
 import { act, useState } from 'react'
 import type { ComponentType } from 'react'
 
+import { LANG_LABELS } from '../src/i18n/langs'
 import type { AdminNews, NewsFormValues } from '../src/types'
 import {
   buttonByText,
   byId,
   caretAfter,
   caretAtEnd,
+  caretBefore,
+  caretIn,
   changeInput,
   click,
   pressKey,
@@ -31,6 +35,7 @@ interface EditorProps {
   onChange: (html: string) => void
   placeholder?: string
   invalid?: boolean
+  photos?: { preview: string; caption: string }[]
 }
 
 interface DialogProps {
@@ -635,6 +640,9 @@ function typeNatively(editor: HTMLElement, text: string): void {
     range.deleteContents()
     const node = document.createTextNode(text)
     range.insertNode(node)
+    // Chrome drops the placeholder <br> of an empty line once it gets text.
+    const line = node.parentElement!
+    if (line.childNodes.length === 2 && line.firstChild === node && line.lastChild!.nodeName === 'BR') line.lastChild!.remove()
     range.setStart(node, text.length)
     range.collapse(true)
     selection.removeAllRanges()
@@ -919,3 +927,942 @@ for (const [place, tail] of [['at the end of the paragraph', ''], ['before more 
     assert.deepEqual(quotes, ['«мир»'])
   })
 }
+
+// --- Photo markers ---
+
+const marker = (photo: number) => `<figure data-photo="${photo}"></figure>`
+
+const PHOTOS = [
+  { preview: 'https://cdn.example.com/images/one.webp', caption: 'Площа зранку' },
+  { preview: 'https://cdn.example.com/images/two.webp', caption: 'Міський голова' },
+]
+
+const photoPanel = () => document.querySelector<HTMLElement>('[role="group"][aria-label="Фото в тексті"]')
+
+function openPhotos(): HTMLElement {
+  if (!photoPanel()) press('Фото')
+  const panel = photoPanel()
+  assert.ok(panel, `expected the «Фото в тексті» panel in:\n${document.body.innerHTML}`)
+  return panel
+}
+
+function findPhotoButton(label: string): HTMLButtonElement | null {
+  return openPhotos().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+}
+
+function photoButton(label: string): HTMLButtonElement {
+  const button = findPhotoButton(label)
+  assert.ok(button, `expected the «${label}» button in:\n${photoPanel()?.outerHTML}`)
+  return button
+}
+
+const pressPhoto = (label: string) => click(photoButton(label))
+
+test('RichTextEditor without photos has no «Фото» button', async () => {
+  await mountEditor('<p>a</p>')
+  assert.equal(document.querySelector('[role="toolbar"] button[aria-label="Фото"]'), null)
+  await unmount()
+
+  await mountEditor('<p>a</p>', { photos: PHOTOS })
+  assert.equal(tool('Фото').type, 'button', '«Фото» must not submit the form')
+})
+
+test('«Фото» opens and closes the panel and tells so', async () => {
+  await mountEditor('<p>a</p>', { photos: PHOTOS })
+  assert.equal(tool('Фото').getAttribute('aria-expanded'), 'false')
+  assert.equal(photoPanel(), null)
+
+  press('Фото')
+  assert.equal(tool('Фото').getAttribute('aria-expanded'), 'true')
+  assert.ok(photoPanel(), 'the panel is open')
+
+  press('Фото')
+  assert.equal(tool('Фото').getAttribute('aria-expanded'), 'false')
+  assert.equal(photoPanel(), null)
+})
+
+test('the panel lists every photo with its number, caption and place', async () => {
+  await mountEditor(`<p>a</p>${marker(2)}<p>b</p>`, { photos: PHOTOS })
+  const items = Array.from(openPhotos().querySelectorAll('li'), (item) => item.textContent ?? '')
+
+  assert.equal(items.length, 2)
+  for (const [index, place] of ['автоматично', 'у тексті'].entries()) {
+    for (const part of [`Фото ${index + 1}`, PHOTOS[index].caption, place]) {
+      assert.ok(items[index].includes(part), `expected «${part}» in the item «${items[index]}»`)
+    }
+  }
+  photoButton('Поставити тут: фото 1')
+  photoButton('Поставити тут: фото 2')
+  for (const action of ['Вище', 'Нижче', 'Прибрати з тексту']) {
+    assert.equal(findPhotoButton(`${action}: фото 1`), null, `«${action}» is only for a photo in the text`)
+    photoButton(`${action}: фото 2`)
+  }
+})
+
+test('the panel without photos asks to add one first', async () => {
+  await mountEditor('<p>a</p>', { photos: [] })
+  const panel = openPhotos()
+
+  assert.match(panel.textContent ?? '', /Спочатку додайте фото/)
+  assert.equal(panel.querySelectorAll('li').length, 0)
+})
+
+test('a marker shows its photo and number and is not editable', async () => {
+  const { editor } = await mountEditor(`<p>a</p>${marker(2)}<p>b</p>`, { photos: PHOTOS })
+  const figure = editor.querySelector('figure[data-photo="2"]')
+
+  assert.ok(figure, `expected the marker in ${editor.innerHTML}`)
+  assert.equal(figure.getAttribute('contenteditable'), 'false')
+  assert.equal(figure.getAttribute('draggable'), 'true')
+  assert.equal(figure.querySelector('img')?.getAttribute('src'), PHOTOS[1].preview)
+  assert.match(figure.textContent ?? '', /Фото 2/)
+})
+
+test('typing in a text with markers adds no blocks to the emitted HTML', async () => {
+  const { editor, last } = await mountEditor(`${marker(1)}<p>a</p>${marker(2)}`, { photos: PHOTOS })
+  caretAfter(editor, 'a')
+  type('b')
+
+  assert.equal(last(), `${marker(1)}<p>ab</p>${marker(2)}`)
+})
+
+const A_B = '<p>one two</p><p>three</p>'
+
+for (const [name, initial, caret, expected] of [
+  ['after the paragraph with the caret', A_B, (e: HTMLElement) => caretAfter(e, 'one'), `<p>one two</p>${marker(1)}<p>three</p>`],
+  ['after the last paragraph', A_B, (e: HTMLElement) => caretAfter(e, 'three'), `${A_B}${marker(1)}`],
+  ['before the paragraph when the caret is at its start', A_B, (e: HTMLElement) => caretBefore(e, 'one'), `${marker(1)}${A_B}`],
+  [
+    'before a paragraph that starts with bold text',
+    '<p>a</p><p><strong>bold</strong> x</p>',
+    (e: HTMLElement) => caretBefore(e, 'bold'),
+    `<p>a</p>${marker(1)}<p><strong>bold</strong> x</p>`,
+  ],
+  ['after the clicked line', '<p>a<br>b<br>c</p>', (e: HTMLElement) => caretAfter(e, 'b'), `<p>a<br>b</p>${marker(1)}<p>c</p>`],
+  [
+    'before the line when the caret is at its start',
+    '<p>a<br>b<br>c</p>',
+    (e: HTMLElement) => caretBefore(e, 'b'),
+    `<p>a</p>${marker(1)}<p>b<br>c</p>`,
+  ],
+] as const) {
+  test(`«Поставити тут» puts the marker ${name}, as one undo step`, async () => {
+    const { editor, last } = await mountEditor(initial, { photos: PHOTOS })
+    caret(editor)
+    pressPhoto('Поставити тут: фото 1')
+
+    assert.equal(last(), expected)
+    assert.ok(editor.querySelector('figure[data-photo="1"] img'), `expected the marker in ${editor.innerHTML}`)
+
+    undo(editor)
+    assert.equal(last(), initial)
+  })
+}
+
+test('«Поставити тут» uses the last caret after the focus left the editor', async () => {
+  const { editor, last } = await mountEditor(A_B, { photos: PHOTOS })
+  caretAfter(editor, 'one')
+  openPhotos()
+  act(() => {
+    window.getSelection()!.removeAllRanges()
+    document.dispatchEvent(new window.Event('selectionchange'))
+  })
+  pressPhoto('Поставити тут: фото 2')
+
+  assert.equal(last(), `<p>one two</p>${marker(2)}<p>three</p>`)
+})
+
+test('«Поставити тут» moves the marker of a photo already in the text', async () => {
+  const initial = `${marker(1)}<p>a</p><p>b</p>`
+  const { editor, last } = await mountEditor(initial, { photos: PHOTOS })
+  caretAfter(editor, 'b')
+  pressPhoto('Поставити тут: фото 1')
+
+  assert.equal(last(), `<p>a</p><p>b</p>${marker(1)}`)
+  assert.equal(editor.querySelectorAll('figure[data-photo="1"]').length, 1)
+
+  undo(editor)
+  assert.equal(last(), initial)
+})
+
+test('«Поставити тут» replaces an empty paragraph', async () => {
+  const { editor, last } = await mountEditor('<p>a</p>', { photos: PHOTOS })
+  setEditorHtml(editor, '<p>a</p><p><br></p><p>b</p>')
+  caretIn(editor.children[1])
+  pressPhoto('Поставити тут: фото 1')
+
+  assert.equal(last(), `<p>a</p>${marker(1)}<p>b</p>`)
+  assert.deepEqual(
+    Array.from(editor.children, (child) => child.tagName),
+    ['P', 'FIGURE', 'P'],
+  )
+})
+
+for (const [action, expected] of [
+  ['Вище', `${marker(1)}<p>a</p><p>b</p>`],
+  ['Нижче', `<p>a</p><p>b</p>${marker(1)}`],
+  ['Прибрати з тексту', '<p>a</p><p>b</p>'],
+] as const) {
+  test(`«${action}» changes the place of the marker as one undo step`, async () => {
+    const initial = `<p>a</p>${marker(1)}<p>b</p>`
+    const { editor, last } = await mountEditor(initial, { photos: PHOTOS })
+    pressPhoto(`${action}: фото 1`)
+    assert.equal(last(), expected)
+
+    undo(editor)
+    assert.equal(last(), initial)
+  })
+}
+
+test('«Вище» and «Нижче» are disabled at the edges of the text', async () => {
+  await mountEditor(`${marker(1)}<p>a</p>${marker(2)}`, { photos: PHOTOS })
+
+  assert.equal(photoButton('Вище: фото 1').disabled, true)
+  assert.equal(photoButton('Нижче: фото 1').disabled, false)
+  assert.equal(photoButton('Вище: фото 2').disabled, false)
+  assert.equal(photoButton('Нижче: фото 2').disabled, true)
+})
+
+test('«Прибрати з тексту» leaves the photo to be placed automatically', async () => {
+  await mountEditor(`<p>a</p>${marker(1)}`, { photos: PHOTOS })
+  pressPhoto('Прибрати з тексту: фото 1')
+
+  assert.match(openPhotos().querySelector('li')?.textContent ?? '', /автоматично/)
+  assert.equal(findPhotoButton('Прибрати з тексту: фото 1'), null)
+})
+
+test('Escape inside the photo panel closes it without changes', async () => {
+  const { changes } = await mountEditor('<p>a</p>', { photos: PHOTOS })
+  pressKey(photoButton('Поставити тут: фото 1'), 'Escape')
+
+  assert.equal(photoPanel(), null)
+  assert.equal(tool('Фото').getAttribute('aria-expanded'), 'false')
+  assert.deepEqual(changes, [])
+})
+
+function selectAcross(editor: HTMLElement, from: Node, to: Node): void {
+  act(() => {
+    const range = document.createRange()
+    range.setStart(from, 0)
+    range.setEnd(to, to.textContent?.length ?? 0)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    document.dispatchEvent(new window.Event('selectionchange'))
+    editor.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }))
+  })
+}
+
+test('«Цитата» around a marker keeps it between the two quote parts and removes the whole quote', async () => {
+  const initial = `<p>a</p>${marker(1)}<p>b</p>`
+  const { editor, last } = await mountEditor(initial, { photos: PHOTOS })
+  const [first, second] = Array.from(editor.querySelectorAll('p'), (p) => p.firstChild!)
+  selectAcross(editor, first, second)
+  press('Цитата')
+
+  assert.equal(last(), `<p><q>«a</q></p>${marker(1)}<p><q>b»</q></p>`)
+
+  caretAfter(editor, '«a')
+  press('Цитата')
+
+  assert.equal(last(), initial)
+})
+
+test('a changed caption updates the marker label without onChange and keeps the undo history', async () => {
+  const Editor = await loadEditor()
+  const initial = `<p>a</p>${marker(1)}<p>b</p>`
+  const changes: string[] = []
+
+  function Harness({ photos }: { photos: typeof PHOTOS }) {
+    const [value, setValue] = useState(initial)
+    return (
+      <Editor
+        id="body"
+        labelledBy="body-label"
+        photos={photos}
+        value={value}
+        onChange={(html) => {
+          changes.push(html)
+          setValue(html)
+        }}
+      />
+    )
+  }
+
+  render(<Harness photos={PHOTOS} />)
+  const editor = byId('body')
+  const label = () => editor.querySelector('figure[data-photo="1"] figcaption')?.textContent
+  caretAtEnd(editor)
+  press('Тире')
+  const count = changes.length
+
+  render(<Harness photos={[{ ...PHOTOS[0], caption: 'Новий підпис' }, PHOTOS[1]]} />)
+
+  assert.equal(label(), 'Фото 1 · Новий підпис')
+  assert.equal(changes.length, count, 'a new label is not an edit of the text')
+
+  undo(editor)
+  assert.equal(changes.at(-1), initial)
+  assert.equal(label(), 'Фото 1 · Новий підпис')
+})
+
+/** dragEvent fires a drag event; jsdom has no DragEvent, so dataTransfer is a stub. */
+function dragEvent(target: Element, type: 'dragstart' | 'dragover' | 'drop', clientY = 0): Event {
+  const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, clientY })
+  Object.defineProperty(event, 'dataTransfer', {
+    value: { setData: () => {}, getData: () => '', effectAllowed: 'none', dropEffect: 'none', types: [] },
+  })
+  act(() => {
+    target.dispatchEvent(event)
+  })
+  return event
+}
+
+function stubRect(element: Element, top: number, height: number): void {
+  Object.defineProperty(element, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({ top, bottom: top + height, height, left: 0, right: 100, width: 100, x: 0, y: top }),
+  })
+}
+
+// The blocks take 0–100, 100–130 (the marker), 130–330 and 330–370.
+for (const [clientY, expected] of [
+  [10, `${marker(1)}<p>a</p><p>b</p><p>c</p>`],
+  [300, `<p>a</p><p>b</p>${marker(1)}<p>c</p>`],
+  [500, `<p>a</p><p>b</p><p>c</p>${marker(1)}`],
+] as const) {
+  test(`dragging a marker to the height ${clientY} drops it between the nearest blocks, as one undo step`, async () => {
+    const initial = `<p>a</p>${marker(1)}<p>b</p><p>c</p>`
+    const { editor, changes, last } = await mountEditor(initial, { photos: PHOTOS })
+    stubRect(editor, 0, 400)
+    let top = 0
+    for (const [index, height] of [100, 30, 200, 40].entries()) {
+      stubRect(editor.children[index], top, height)
+      top += height
+    }
+
+    dragEvent(editor.querySelector('figure[data-photo="1"]')!, 'dragstart')
+    const over = dragEvent(editor, 'dragover', clientY)
+    assert.equal(over.defaultPrevented, true, 'the editor must accept the drop')
+    assert.equal(changes.length, 0, 'nothing moves before the drop')
+    const drop = dragEvent(editor, 'drop', clientY)
+
+    assert.equal(drop.defaultPrevented, true)
+    assert.equal(last(), expected)
+    assert.equal(changes.length, 1)
+
+    undo(editor)
+    assert.equal(last(), initial)
+  })
+}
+
+test('a drop that did not start on a marker is left to the browser', async () => {
+  const { editor, changes } = await mountEditor(`<p>a</p>${marker(1)}<p>b</p>`, { photos: PHOTOS })
+
+  assert.equal(dragEvent(editor, 'dragover').defaultPrevented, false)
+  assert.equal(dragEvent(editor, 'drop').defaultPrevented, false)
+
+  dragEvent(editor.querySelector('p')!, 'dragstart')
+  assert.equal(dragEvent(editor, 'drop').defaultPrevented, false, 'a drag of text is not a marker drag')
+  assert.deepEqual(changes, [])
+})
+
+// --- Photo markers in NewsEditorDialog ---
+
+const URL_A = 'https://cdn.example.com/images/a-11111111.webp'
+const URL_B = 'https://cdn.example.com/images/b-22222222.webp'
+const URL_C = 'https://cdn.example.com/images/c-33333333.webp'
+
+async function mountPhotoDialog(article: AdminNews): Promise<NewsFormValues[]> {
+  const Dialog = await loadDialog()
+  const saved: NewsFormValues[] = []
+  render(<Dialog article={article} onClose={() => {}} onSave={(values) => saved.push(values)} />)
+  await settle()
+  return saved
+}
+
+function ariaButtons(label: string): HTMLButtonElement[] {
+  return Array.from(document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${label}"]`))
+}
+
+const savedUrls = (values: NewsFormValues) => values.images?.map((photo) => photo.url)
+
+test('moving a photo down in NewsEditorDialog swaps the markers in the text', async () => {
+  const saved = await mountPhotoDialog(
+    makeArticle({
+      text: `<p>a</p>${marker(1)}<p>b</p>${marker(2)}<p>c</p>`,
+      images: [{ url: URL_A, caption: '', author: '' }, { url: URL_B, caption: '', author: '' }],
+    }),
+  )
+  click(ariaButtons('Перемістити вниз')[0])
+  submitForm()
+
+  assert.deepEqual(savedUrls(saved[0]), [URL_B, URL_A])
+  assert.equal(saved[0].text, `<p>a</p>${marker(2)}<p>b</p>${marker(1)}<p>c</p>`)
+})
+
+test('removing a photo in NewsEditorDialog drops its marker and lowers the later ones', async () => {
+  const saved = await mountPhotoDialog(
+    makeArticle({
+      text: `<p>a</p>${marker(1)}<p>b</p>${marker(2)}<p>c</p>${marker(3)}`,
+      images: [{ url: URL_A, caption: '', author: '' }, { url: URL_B, caption: '', author: '' }, { url: URL_C, caption: '', author: '' }],
+    }),
+  )
+  click(ariaButtons('Видалити фото')[0])
+  submitForm()
+
+  assert.deepEqual(savedUrls(saved[0]), [URL_B, URL_C])
+  assert.equal(saved[0].text, `<p>a</p><p>b</p>${marker(1)}<p>c</p>${marker(2)}`)
+})
+
+test('NewsEditorDialog saves no marker for a photo whose upload failed', async () => {
+  const saved = await mountPhotoDialog(makeArticle({ images: [{ url: URL_A, caption: '', author: '' }] }))
+  globalThis.fetch = async () => new Response('{"error":"boom"}', { status: 500 })
+
+  const picker = byId<HTMLInputElement>('news-images-file')
+  Object.defineProperty(picker, 'files', {
+    configurable: true,
+    value: [new File(['x'], 'broken.jpg', { type: 'image/jpeg' })],
+  })
+  act(() => {
+    picker.dispatchEvent(new window.Event('change', { bubbles: true }))
+  })
+  await settle()
+  assert.ok(document.querySelector('li [role="alert"]'), 'the upload must have failed')
+  changeInput(byId<HTMLInputElement>('news-image-url'), URL_C)
+  click(buttonByText('Додати'))
+
+  setEditorHtml(byId('news-text'), `<p>a</p>${marker(2)}<p>b</p>${marker(3)}<p>c</p>${marker(1)}`)
+  submitForm()
+
+  assert.deepEqual(savedUrls(saved[0]), [URL_A, URL_C])
+  assert.equal(saved[0].text, `<p>a</p><p>b</p>${marker(2)}<p>c</p>${marker(1)}`)
+})
+
+test('NewsEditorDialog offers «Фото» for the article text only, not for a translation', async () => {
+  await mountPhotoDialog(makeArticle({ images: [{ url: URL_A, caption: 'Площа зранку', author: '' }] }))
+  assert.match(openPhotos().textContent ?? '', /Площа зранку/)
+
+  const tab = Array.from(document.querySelectorAll('[role="tab"]')).find((t) => t.textContent?.trim() === LANG_LABELS.ru)
+  assert.ok(tab, `expected the ${LANG_LABELS.ru} tab in:\n${document.body.innerHTML}`)
+  click(tab)
+  await settle()
+
+  byId('translation-ru-text')
+  assert.equal(document.querySelector('[role="toolbar"] button[aria-label="Фото"]'), null)
+})
+
+test('Escape in the photo panel keeps NewsEditorDialog open', async () => {
+  const Dialog = await loadDialog()
+  let closed = 0
+  render(
+    <Dialog article={makeArticle({ images: [{ url: URL_A, caption: '', author: '' }] })} onClose={() => (closed += 1)} onSave={() => {}} />,
+  )
+  await settle()
+
+  pressKey(photoButton('Поставити тут: фото 1'), 'Escape')
+
+  assert.equal(photoPanel(), null, 'Escape closes the photo panel')
+  assert.equal(closed, 0, 'Escape in the panel must not close the dialog')
+})
+
+// --- Undo after the photo list changed ---
+
+const AB_PHOTOS = [
+  { url: URL_A, caption: '', author: '' },
+  { url: URL_B, caption: '', author: '' },
+]
+
+/** mountAbDialog renders NewsEditorDialog with photos A and B and returns its text editor. */
+async function mountAbDialog(text: string): Promise<{ editor: HTMLElement; save: () => NewsFormValues }> {
+  const saved = await mountPhotoDialog(makeArticle({ text, images: AB_PHOTOS }))
+
+  return {
+    editor: byId('news-text'),
+    save: () => {
+      submitForm()
+      return saved.at(-1) ?? assert.fail('the dialog did not save')
+    },
+  }
+}
+
+const moveFirstPhotoDown = () => click(ariaButtons('Перемістити вниз')[0])
+const removeFirstPhoto = () => click(ariaButtons('Видалити фото')[0])
+
+test('undo after a reorder brings back the marker of the same photo under its new number', async () => {
+  const { editor, save } = await mountAbDialog('<p>a</p><p>b</p>')
+  caretAfter(editor, 'a')
+  pressPhoto('Поставити тут: фото 1')
+  pressPhoto('Прибрати з тексту: фото 1')
+  moveFirstPhotoDown()
+
+  undo(editor)
+
+  assert.equal(editor.querySelector('figure[data-photo="2"] img')?.getAttribute('src'), URL_A, editor.innerHTML)
+  assert.equal(editor.querySelector('figure[data-photo="1"]'), null)
+  const values = save()
+  assert.deepEqual(savedUrls(values), [URL_B, URL_A])
+  assert.equal(values.text, `<p>a</p>${marker(2)}<p>b</p>`)
+})
+
+test('undo after removing a photo never brings back a marker for another one', async () => {
+  const { editor, save } = await mountAbDialog('<p>a</p><p>b</p>')
+  caretAfter(editor, 'a')
+  pressPhoto('Поставити тут: фото 1')
+  pressPhoto('Прибрати з тексту: фото 1')
+  removeFirstPhoto()
+
+  for (let step = 0; step < 3; step += 1) {
+    undo(editor)
+    assert.equal(editor.querySelector('figure[data-photo]'), null, editor.innerHTML)
+  }
+  assert.equal(save().text, '<p>a</p><p>b</p>')
+})
+
+test('typing before a reorder can be undone and redone after it, with the markers renumbered', async () => {
+  const { editor, save } = await mountAbDialog(`<p>a</p>${marker(1)}<p>b</p>`)
+  caretAfter(editor, 'b')
+  typeNatively(editor, 'X')
+  moveFirstPhotoDown()
+
+  undo(editor)
+  assert.equal(save().text, `<p>a</p>${marker(2)}<p>b</p>`)
+
+  redo(editor)
+  assert.equal(save().text, `<p>a</p>${marker(2)}<p>bX</p>`)
+})
+
+test('typing undone before a reorder can be redone after it, with the markers renumbered', async () => {
+  const { editor, save } = await mountAbDialog(`<p>a</p>${marker(1)}<p>b</p>`)
+  caretAfter(editor, 'b')
+  typeNatively(editor, 'X')
+  undo(editor)
+  moveFirstPhotoDown()
+
+  redo(editor)
+
+  assert.equal(save().text, `<p>a</p>${marker(2)}<p>bX</p>`)
+})
+
+test('a reorder keeps the caret where it was', async () => {
+  const { editor, save } = await mountAbDialog(`<p>a</p>${marker(1)}<p>bc</p>`)
+  caretAfter(editor, 'b')
+  moveFirstPhotoDown()
+
+  press('Тире')
+
+  assert.equal(save().text, `<p>a</p>${marker(2)}<p>b—c</p>`)
+})
+
+// --- Backspace and Delete next to a marker ---
+
+const blockTags = (editor: HTMLElement) => Array.from(editor.children, (child) => child.tagName)
+
+for (const [key, html] of [
+  ['Backspace', `<p>a</p>${marker(1)}<p><br></p><p>b</p>`],
+  ['Delete', `<p>a</p><p><br></p>${marker(1)}<p>b</p>`],
+] as const) {
+  test(`${key} in an empty paragraph next to a marker removes the paragraph, not the marker`, async () => {
+    const { editor, changes } = await mountEditor(`<p>a</p>${marker(1)}<p>b</p>`, { photos: PHOTOS })
+    setEditorHtml(editor, html)
+    caretIn(Array.from(editor.querySelectorAll('p')).find((p) => !p.textContent) ?? assert.fail(editor.innerHTML))
+
+    const event = pressKey(editor, key)
+
+    assert.equal(event.defaultPrevented, true, 'the browser would take the marker with the line')
+    assert.deepEqual(blockTags(editor), ['P', 'FIGURE', 'P'], editor.innerHTML)
+    assert.deepEqual(Array.from(editor.querySelectorAll('p'), (p) => p.textContent), ['a', 'b'])
+    assert.deepEqual(changes, [], 'the saved text is the same')
+  })
+}
+
+test('Backspace after an empty line inside a paragraph is left to the browser', async () => {
+  const { editor } = await mountEditor(`<p>a</p>${marker(1)}<p>text</p>`, { photos: PHOTOS })
+  setEditorHtml(editor, `<p>a</p>${marker(1)}<p><br>text</p>`)
+  caretBefore(editor, 'text')
+
+  const event = pressKey(editor, 'Backspace')
+
+  assert.equal(event.defaultPrevented, false)
+  assert.ok(editor.querySelector('figure[data-photo="1"]'), editor.innerHTML)
+})
+
+test('Backspace at the start of a paragraph after a marker removes only the marker, as one undo step', async () => {
+  const initial = `<p>a</p>${marker(1)}<p>b</p>`
+  const { editor, changes, last } = await mountEditor(initial, { photos: PHOTOS })
+  caretBefore(editor, 'b')
+
+  const event = pressKey(editor, 'Backspace')
+
+  assert.equal(event.defaultPrevented, true)
+  assert.equal(last(), '<p>a</p><p>b</p>')
+  assert.equal(changes.length, 1)
+  undo(editor)
+  assert.equal(last(), initial)
+})
+
+test('Backspace in the empty paragraph after a final marker removes the marker', async () => {
+  const { editor, last } = await mountEditor(`<p>a</p>${marker(1)}`, { photos: PHOTOS })
+  caretIn(editor.lastElementChild!)
+
+  const event = pressKey(editor, 'Backspace')
+
+  assert.equal(event.defaultPrevented, true)
+  assert.equal(last(), '<p>a</p>')
+})
+
+// --- A paragraph split for a photo ---
+
+const THREE_LINES = '<p>one<br>two<br>three</p>'
+const SPLIT_AFTER_ONE = `<p>one</p>${marker(1)}<p>two<br>three</p>`
+const SPLIT_AFTER_TWO = `<p>one<br>two</p>${marker(1)}<p>three</p>`
+
+/** mountPlaced mounts the text and places each photo after the given word. */
+async function mountPlaced(initial: string, ...places: [photo: number, word: string][]): Promise<Mounted> {
+  const mounted = await mountEditor(initial, { photos: PHOTOS })
+  for (const [photo, word] of places) {
+    caretAfter(mounted.editor, word)
+    pressPhoto(`Поставити тут: фото ${photo}`)
+  }
+  return mounted
+}
+
+/** assertHistory undoes through the earlier states, newest last in the list, and redoes them all. */
+function assertHistory({ editor, last }: Mounted, states: string[]): void {
+  for (let index = states.length - 2; index >= 0; index -= 1) {
+    undo(editor)
+    assert.equal(last(), states[index], `undo to state ${index}`)
+  }
+  for (let index = 1; index < states.length; index += 1) {
+    redo(editor)
+    assert.equal(last(), states[index], `redo to state ${index}`)
+  }
+}
+
+test('placing the photo again rejoins the paragraph split at its former place', async () => {
+  const mounted = await mountPlaced(THREE_LINES, [1, 'one'])
+  assert.equal(mounted.last(), SPLIT_AFTER_ONE)
+
+  caretAfter(mounted.editor, 'two')
+  pressPhoto('Поставити тут: фото 1')
+
+  assert.equal(mounted.last(), SPLIT_AFTER_TWO)
+  assertHistory(mounted, [THREE_LINES, SPLIT_AFTER_ONE, SPLIT_AFTER_TWO])
+})
+
+test('«Прибрати з тексту» rejoins the paragraph split for the photo', async () => {
+  const mounted = await mountPlaced(THREE_LINES, [1, 'one'])
+
+  pressPhoto('Прибрати з тексту: фото 1')
+
+  assert.equal(mounted.last(), THREE_LINES)
+  assertHistory(mounted, [THREE_LINES, SPLIT_AFTER_ONE, THREE_LINES])
+})
+
+test('removing a photo placed twice leaves the original paragraph', async () => {
+  const mounted = await mountPlaced(THREE_LINES, [1, 'one'], [1, 'two'])
+
+  pressPhoto('Прибрати з тексту: фото 1')
+
+  assert.equal(mounted.last(), THREE_LINES)
+  assertHistory(mounted, [THREE_LINES, SPLIT_AFTER_ONE, SPLIT_AFTER_TWO, THREE_LINES])
+})
+
+test('Backspace at the start of the second part removes the marker and rejoins the paragraph', async () => {
+  const mounted = await mountPlaced(THREE_LINES, [1, 'one'])
+  caretBefore(mounted.editor, 'two')
+
+  const event = pressKey(mounted.editor, 'Backspace')
+
+  assert.equal(event.defaultPrevented, true)
+  assert.equal(mounted.last(), THREE_LINES)
+  assertHistory(mounted, [THREE_LINES, SPLIT_AFTER_ONE, THREE_LINES])
+})
+
+test('dragging the photo away rejoins the paragraph split for it', async () => {
+  const mounted = await mountPlaced(THREE_LINES, [1, 'one'])
+  const { editor, last } = mounted
+  stubRect(editor, 0, 400)
+  let top = 0
+  for (const [index, height] of [100, 30, 200].entries()) {
+    stubRect(editor.children[index], top, height)
+    top += height
+  }
+
+  dragEvent(editor.querySelector('figure[data-photo="1"]')!, 'dragstart')
+  dragEvent(editor, 'drop', 500)
+
+  assert.equal(last(), `${THREE_LINES}${marker(1)}`)
+  assertHistory(mounted, [THREE_LINES, SPLIT_AFTER_ONE, `${THREE_LINES}${marker(1)}`])
+})
+
+test('a paragraph split at a double line break gets both breaks back', async () => {
+  const initial = '<p>one<br><br>two</p>'
+  const mounted = await mountPlaced(initial, [1, 'one'])
+  assert.equal(mounted.last(), `<p>one</p>${marker(1)}<p>two</p>`)
+
+  pressPhoto('Прибрати з тексту: фото 1')
+
+  assert.equal(mounted.last(), initial)
+  assertHistory(mounted, [initial, `<p>one</p>${marker(1)}<p>two</p>`, initial])
+})
+
+test('a paragraph with two photos at its split rejoins only when the second one leaves', async () => {
+  const initial = '<p>one<br>two</p>'
+  const single = `<p>one</p>${marker(1)}<p>two</p>`
+  const both = `<p>one</p>${marker(2)}${marker(1)}<p>two</p>`
+  const second = `<p>one</p>${marker(2)}<p>two</p>`
+  const mounted = await mountPlaced(initial, [1, 'one'], [2, 'one'])
+  assert.equal(mounted.last(), both)
+
+  pressPhoto('Прибрати з тексту: фото 1')
+  assert.equal(mounted.last(), second)
+  pressPhoto('Прибрати з тексту: фото 2')
+  assert.equal(mounted.last(), initial)
+
+  assertHistory(mounted, [initial, single, both, second, initial])
+})
+
+test('paragraphs that were separate from the start are never joined', async () => {
+  const separate = '<p>one</p><p>two</p>'
+  const between = `<p>one</p>${marker(1)}<p>two</p>`
+  const loaded = await mountEditor(between, { photos: PHOTOS })
+  pressPhoto('Прибрати з тексту: фото 1')
+  assert.equal(loaded.last(), separate)
+  await unmount()
+
+  const placed = await mountPlaced(separate, [1, 'one'])
+  assert.equal(placed.last(), between)
+  pressPhoto('Прибрати з тексту: фото 1')
+  assert.equal(placed.last(), separate)
+})
+
+// --- Enter and paste around a split paragraph ---
+
+// pressEnter splits the paragraph at the caret the way Chrome does: the new one is a shallow clone,
+// so it gets every attribute the old one has once beforeinput was handled.
+function pressEnter(editor: HTMLElement): void {
+  if (inputEvent(editor, 'beforeinput', 'insertParagraph').defaultPrevented) return
+  act(() => {
+    const selection = window.getSelection()!
+    const range = selection.getRangeAt(0)
+    let block = range.startContainer as Element
+    while (block.parentElement !== editor) block = block.parentNode as Element
+    const tail = document.createRange()
+    tail.selectNodeContents(block)
+    tail.setStart(range.startContainer, range.startOffset)
+    const next = block.cloneNode(false) as Element
+    next.append(tail.extractContents())
+    block.after(next)
+    for (const part of [block, next]) {
+      if (!part.textContent && !part.querySelector('br')) part.replaceChildren(document.createElement('br'))
+    }
+    range.setStart(next, 0)
+    range.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(range)
+  })
+  inputEvent(editor, 'input', 'insertParagraph')
+}
+
+const TWO_LINES = '<p>one<br>two</p>'
+
+test('a paragraph the author started below a split one stays apart when the photo moves and leaves', async () => {
+  const { editor, last } = await mountPlaced(TWO_LINES, [1, 'one'])
+  caretAfter(editor, 'two')
+  pressEnter(editor)
+  typeNatively(editor, 'new')
+  assert.equal(last(), `<p>one</p>${marker(1)}<p>two</p><p>new</p>`)
+
+  caretBefore(editor, 'new')
+  pressPhoto('Поставити тут: фото 1')
+  assert.equal(last(), `<p>one</p><p>two</p>${marker(1)}<p>new</p>`)
+  pressPhoto('Прибрати з тексту: фото 1')
+
+  assert.equal(last(), '<p>one</p><p>two</p><p>new</p>')
+})
+
+test('a paragraph the author started above the photo stays apart when the photo leaves', async () => {
+  const { editor, last } = await mountPlaced(TWO_LINES, [1, 'one'])
+  caretAfter(editor, 'one')
+  pressEnter(editor)
+  typeNatively(editor, 'new')
+  assert.equal(last(), `<p>one</p><p>new</p>${marker(1)}<p>two</p>`)
+
+  pressPhoto('Прибрати з тексту: фото 1')
+
+  assert.equal(last(), '<p>one</p><p>new</p><p>two</p>')
+})
+
+test('lines pasted into a split paragraph are not joined when the photo leaves', async () => {
+  const { editor, last } = await mountPlaced(TWO_LINES, [1, 'one'])
+  caretAfter(editor, 'two')
+  paste(editor, 'A\nB', '')
+  assert.equal(last(), `<p>one</p>${marker(1)}<p>two</p><p>A</p><p>B</p>`)
+
+  pressPhoto('Прибрати з тексту: фото 1')
+
+  assert.equal(last(), '<p>one</p><p>two</p><p>A</p><p>B</p>')
+})
+
+test('after Enter is undone the photo leaves the original paragraph', async () => {
+  const { editor, last } = await mountPlaced(TWO_LINES, [1, 'one'])
+  caretAfter(editor, 'two')
+  pressEnter(editor)
+  undo(editor)
+  assert.equal(last(), `<p>one</p>${marker(1)}<p>two</p>`)
+
+  pressPhoto('Прибрати з тексту: фото 1')
+
+  assert.equal(last(), TWO_LINES)
+})
+
+// --- Headings and a triple click ---
+
+/** selectRange selects between two boundary points, the way the mouse does. */
+function selectRange(editor: HTMLElement, start: Node, startOffset: number, end: Node, endOffset: number): void {
+  act(() => {
+    const range = document.createRange()
+    range.setStart(start, startOffset)
+    range.setEnd(end, endOffset)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    document.dispatchEvent(new window.Event('selectionchange'))
+    editor.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }))
+  })
+}
+
+for (const [name, initial, expected] of [
+  ['makes a heading of', '<p>one</p><p>two</p>', '<h2>one</h2><p>two</p>'],
+  ['takes the heading off', '<h2>one</h2><p>two</p>', '<p>one</p><p>two</p>'],
+] as const) {
+  test(`H2 after a triple click ${name} the first paragraph only`, async () => {
+    const { editor, last } = await mountEditor(initial)
+    selectRange(editor, editor.children[0].firstChild!, 0, editor.children[1], 0)
+
+    press('Заголовок 2')
+
+    assert.equal(last(), expected)
+  })
+}
+
+test('H2 on a selection over the text of two paragraphs changes both, separately', async () => {
+  const { editor, last } = await mountEditor('<p>one</p><p>two</p>')
+  selectRange(editor, editor.children[0].firstChild!, 1, editor.children[1].firstChild!, 1)
+
+  press('Заголовок 2')
+
+  assert.equal(last(), '<h2>one</h2><h2>two</h2>')
+})
+
+// --- Where the caret is left next to a marker ---
+
+test('a second Backspace in the line under a photo removes only the marker', async () => {
+  const { editor, last } = await mountEditor(`<p>one</p>${marker(1)}<p>two</p>`, { photos: PHOTOS })
+  setEditorHtml(editor, `<p>one</p>${marker(1)}<p><br></p><p>two</p>`)
+  caretIn(editor.querySelectorAll('p')[1])
+
+  const first = pressKey(editor, 'Backspace')
+
+  assert.equal(first.defaultPrevented, true)
+  assert.deepEqual(blockTags(editor), ['P', 'FIGURE', 'P'], editor.innerHTML)
+
+  const second = pressKey(editor, 'Backspace')
+
+  assert.equal(second.defaultPrevented, true, 'the browser would take the photo and join the words')
+  assert.equal(last(), '<p>one</p><p>two</p>')
+})
+
+test('after a clicked photo is deleted the caret is in the text of the next paragraph', async () => {
+  const { editor, last } = await mountEditor(`<p>one</p>${marker(1)}<p>two</p>`, { photos: PHOTOS })
+  click(editor.querySelector('figure[data-photo="1"]')!)
+
+  pressKey(editor, 'Delete')
+
+  assert.equal(last(), '<p>one</p><p>two</p>')
+  const range = window.getSelection()!.getRangeAt(0)
+  const next = editor.children[1]
+  assert.equal(range.collapsed, true)
+  assert.ok(next.contains(range.startContainer), `the caret is not in «two»: ${range.startContainer.nodeName}`)
+  const before = document.createRange()
+  before.setStart(next, 0)
+  before.setEnd(range.startContainer, range.startOffset)
+  assert.equal(before.toString(), '')
+})
+
+for (const [key, offset] of [
+  ['Backspace', 2],
+  ['Delete', 1],
+] as const) {
+  test(`${key} with the caret on the editor itself next to a marker removes only the marker`, async () => {
+    const { editor, last } = await mountEditor(`<p>one</p>${marker(1)}<p>two</p>`, { photos: PHOTOS })
+    selectRange(editor, editor, offset, editor, offset)
+
+    const event = pressKey(editor, key)
+
+    assert.equal(event.defaultPrevented, true)
+    assert.equal(last(), '<p>one</p><p>two</p>')
+  })
+}
+
+test('Delete at the end of a paragraph with a placeholder <br> removes the marker after it', async () => {
+  const { editor, last } = await mountEditor(`<p>a</p>${marker(1)}<p>b</p>`, { photos: PHOTOS })
+  setEditorHtml(editor, `<p>a<br></p>${marker(1)}<p>b</p>`)
+  caretAfter(editor, 'a')
+
+  const event = pressKey(editor, 'Delete')
+
+  assert.equal(event.defaultPrevented, true)
+  assert.equal(last(), '<p>a</p><p>b</p>')
+})
+
+for (const [name, between, photos] of [
+  ['', '', undefined],
+  [', keeping the photo between them', marker(1), PHOTOS],
+] as const) {
+  test(`«Цитата» after a triple click quotes the first paragraph only${name}`, async () => {
+    const { editor, last } = await mountEditor(`<p>one</p>${between}<p>two</p>`, { photos: photos && [...photos] })
+    selectRange(editor, editor.firstElementChild!.firstChild!, 0, editor.lastElementChild!, 0)
+
+    press('Цитата')
+
+    assert.equal(last(), `<p><q>«one»</q></p>${between}<p>two</p>`)
+  })
+}
+
+function clickWithDetail(element: Element, detail: number): void {
+  act(() => {
+    element.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail }))
+  })
+}
+
+for (const [name, detail, selected] of [
+  ['a triple click with a collapsed selection selects the whole paragraph', 3, 'one two'],
+  ['a single click leaves the collapsed selection alone', 1, ''],
+] as const) {
+  test(name, async () => {
+    const { editor, changes } = await mountEditor(`<p>one two</p>${marker(1)}<p>three</p>`, { photos: PHOTOS })
+    caretAfter(editor, 'one')
+    const paragraph = editor.querySelector('p')!
+
+    clickWithDetail(paragraph, detail)
+
+    const selection = window.getSelection()!
+    assert.equal(selection.toString(), selected)
+    assert.equal(selection.isCollapsed, selected === '')
+    const range = selection.getRangeAt(0)
+    assert.ok(paragraph.contains(range.startContainer) && paragraph.contains(range.endContainer))
+    if (!selected) assert.equal(range.startOffset, 'one'.length, 'the caret must not move')
+    assert.deepEqual(changes, [])
+  })
+}
+
+test('a triple click keeps a selection that is not collapsed', async () => {
+  const { editor } = await mountEditor('<p>one two</p>')
+  selectText(editor, 'two')
+
+  clickWithDetail(editor.querySelector('p')!, 3)
+
+  assert.equal(window.getSelection()!.toString(), 'two')
+})

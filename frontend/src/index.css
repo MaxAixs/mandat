@@ -366,6 +366,24 @@
     font-style: italic;
   }
 
+  /* The place of a photo in the editor; the public page shows the photo itself instead. */
+  .article-body figure[data-photo] {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border: 1px dashed var(--mandat-red-bright);
+    padding: 0.5rem;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--mandat-muted);
+    cursor: grab;
+  }
+
+  .article-body figure[data-photo] img {
+    max-width: 8rem;
+    max-height: 5rem;
+  }
+
   /* The text itself holds the «…», so the browser must not add its own quotes. */
   q::before,
   q::after {

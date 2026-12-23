@@ -8,6 +8,7 @@ interface RichText {
   hasVisibleText: (html: string) => boolean
   normalizeLinkUrl: (raw: string) => string | null
   sanitizeEditorHtml: (html: string) => string
+  renumberPhotos: (html: string, next: (photo: number) => number | null) => string
 }
 
 // src/lib/rich-text.ts does not exist yet; the variable path keeps RED a runtime failure.
@@ -15,6 +16,52 @@ async function load(): Promise<RichText> {
   const modulePath: string = '../src/lib/rich-text'
   return (await import(modulePath)) as RichText
 }
+
+const marker = (photo: number | string) => `<figure data-photo="${photo}"></figure>`
+
+test('hasVisibleText is false for photo markers alone', async () => {
+  const { hasVisibleText } = await load()
+
+  assert.equal(hasVisibleText(marker(1)), false)
+  assert.equal(hasVisibleText(`${marker(1)}<p><br></p>${marker(2)}`), false)
+})
+
+test('renumberPhotos rewrites the number of a marker and keeps the text around it', async () => {
+  const { renumberPhotos } = await load()
+
+  assert.equal(
+    renumberPhotos(`<p>a</p>${marker(2)}<p>b</p>`, (photo) => photo + 3),
+    `<p>a</p>${marker(5)}<p>b</p>`,
+  )
+})
+
+test('renumberPhotos swaps two markers without mixing them up', async () => {
+  const { renumberPhotos } = await load()
+  const swap = (photo: number) => (photo === 1 ? 2 : photo === 2 ? 1 : photo)
+
+  assert.equal(
+    renumberPhotos(`${marker(1)}<p>a</p>${marker(2)}<p>b</p>${marker(3)}`, swap),
+    `${marker(2)}<p>a</p>${marker(1)}<p>b</p>${marker(3)}`,
+  )
+})
+
+test('renumberPhotos drops a marker mapped to null', async () => {
+  const { renumberPhotos } = await load()
+  const removeFirst = (photo: number) => (photo === 1 ? null : photo - 1)
+
+  assert.equal(
+    renumberPhotos(`<p>a</p>${marker(1)}<p>b</p>${marker(2)}${marker(3)}`, removeFirst),
+    `<p>a</p><p>b</p>${marker(1)}${marker(2)}`,
+  )
+})
+
+test('renumberPhotos returns text without markers unchanged', async () => {
+  const { renumberPhotos } = await load()
+  const html = '<h2>T</h2><p>a<br>b <a href="/x">data-photo="1"</a> &amp;</p>'
+
+  assert.equal(renumberPhotos(html, () => null), html)
+  assert.equal(renumberPhotos('', () => null), '')
+})
 
 // The first three helpers must work without a DOM: these tests run before jsdom exists.
 test('htmlToText strips tags and keeps words of different blocks apart', async () => {
@@ -122,6 +169,36 @@ describe('sanitizeEditorHtml', () => {
       name: 'unwraps bad links',
       input: '<p><a href="javascript:alert(1)">a</a> <a href="//evil.example">b</a> <a href="data:x">c</a> <a>d</a></p>',
       expected: '<p>a b c d</p>',
+    },
+    {
+      name: 'keeps a photo marker without the attributes of the editor',
+      input: '<figure data-photo="2" contenteditable="false" draggable="true"></figure>',
+      expected: marker(2),
+    },
+    {
+      name: 'keeps a marker as a block of its own and drops what the editor shows in it',
+      input: '<p>a</p><figure data-photo="2" contenteditable="false"><img src="/a.jpg" alt=""><span>Фото 2</span></figure><p>b</p>',
+      expected: `<p>a</p>${marker(2)}<p>b</p>`,
+    },
+    {
+      name: 'splits a paragraph around a nested marker',
+      input: '<p>a<figure data-photo="2"></figure>b</p>',
+      expected: `<p>a</p>${marker(2)}<p>b</p>`,
+    },
+    {
+      name: 'keeps the markers 1 and 99 and drops numbers outside them',
+      input: `${marker(0)}${marker(1)}<p>a</p>${marker(100)}${marker('x')}${marker(99)}`,
+      expected: `${marker(1)}<p>a</p>${marker(99)}`,
+    },
+    {
+      name: 'keeps the text of a figure that is no marker',
+      input: `<figure data-photo="x">a</figure><figure>b</figure>${marker(3)}`,
+      expected: `<p>a</p><p>b</p>${marker(3)}`,
+    },
+    {
+      name: 'keeps only the first marker of a photo',
+      input: `${marker(2)}<p>a</p>${marker(2)}<p>b</p>${marker(1)}${marker(2)}`,
+      expected: `${marker(2)}<p>a</p><p>b</p>${marker(1)}`,
     },
   ]
 

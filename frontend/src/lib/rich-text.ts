@@ -1,5 +1,6 @@
 // The article body is HTML with a small allowlist: p, h2, h3 blocks holding strong, em, q, a
-// and br. The backend (internal/richtext) sanitizes every save and stays authoritative.
+// and br. A <figure data-photo="N"></figure> block marks the place of the article's photo N,
+// counted from 1. The backend (internal/richtext) sanitizes every save and stays authoritative.
 
 /** Attributes of a link that leaves the site; they mirror the backend. */
 const EXTERNAL_ATTRIBUTES = ' target="_blank" rel="noopener noreferrer"'
@@ -17,6 +18,26 @@ export function htmlToText(html: string): string {
       return code <= 0x10ffff ? String.fromCodePoint(code) : entity
     })
     .trim()
+}
+
+/** photoMarker is the block that marks the place of an article photo. */
+export function photoMarker(photo: number): string {
+  return `<figure data-photo="${photo}"></figure>`
+}
+
+/**
+ * renumberPhotos gives every photo marker its next number; null drops the marker. It also takes
+ * the markers as the editor shows them, with a thumbnail and a label.
+ */
+export function renumberPhotos(html: string, next: (photo: number) => number | null): string {
+  return html.replace(
+    /<figure data-photo="(\d+)"([^>]*)>([\s\S]*?)<\/figure>/g,
+    (_, photo: string, attributes: string, content: string) => {
+      const number = next(Number(photo))
+
+      return number === null ? '' : `<figure data-photo="${number}"${attributes}>${content}</figure>`
+    },
+  )
 }
 
 /** hasVisibleText reports whether the HTML shows any text; spaces do not count. */
@@ -47,6 +68,7 @@ const INLINE_TAGS: Record<string, string> = { STRONG: 'strong', B: 'strong', EM:
 const HEADING_TAGS: Record<string, string> = { H1: 'h2', H2: 'h2', H3: 'h3', H4: 'h3', H5: 'h3', H6: 'h3' }
 const BLOCK_SELECTOR =
   'p,div,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,pre,section,article,header,footer,table,tbody,thead,tr,td,th,figure'
+const PHOTO_NUMBER = /^[1-9]\d?$/
 const DROPPED_SELECTOR = 'script,style,iframe,object,embed,svg,math,noscript,template'
 
 /** sanitizeEditorHtml turns what the browser left in the editable element into allowlisted HTML. */
@@ -56,6 +78,7 @@ export function sanitizeEditorHtml(html: string): string {
 
   let result = ''
   let inline = ''
+  const photos = new Set<string>()
   const flush = (tag: string) => {
     // A browser keeps a trailing <br> as the caret placeholder of a block.
     const content = inline.replace(/(?:\s*<br>)+\s*$/, '')
@@ -66,6 +89,11 @@ export function sanitizeEditorHtml(html: string): string {
     for (const node of Array.from(parent.childNodes)) {
       if (!isElement(node) || (!node.matches(BLOCK_SELECTOR) && !node.querySelector(BLOCK_SELECTOR))) {
         inline += renderInline(node)
+      } else if (node.tagName === 'FIGURE' && PHOTO_NUMBER.test(node.getAttribute('data-photo') ?? '')) {
+        const photo = node.getAttribute('data-photo') as string
+        flush(tag)
+        if (!photos.has(photo)) result += photoMarker(Number(photo))
+        photos.add(photo)
       } else if (node.matches(BLOCK_SELECTOR)) {
         flush(tag)
         const blockTag = HEADING_TAGS[node.tagName] ?? 'p'
