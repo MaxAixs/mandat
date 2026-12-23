@@ -166,7 +166,7 @@ func (r *TranslationRepo) ClaimTranslations(
 		err := row.Scan(&job.NewsID, &job.From, &job.To, &job.Source.Title, &job.Source.TabTitle, &job.Source.Description,
 			&job.Source.Text, &job.Source.MetaDescription, &job.Source.Tags, &job.Source.CoverCaption,
 			&job.Source.ImageCaptions, &format, &job.Source.VideoCaption, &job.SourceHash, &job.Attempts, &item.due)
-		job.Source.Text = richtext.StripPhotos(richtext.Normalize(job.Source.Text, format))
+		job.Source.Text = richtext.StripMarkers(richtext.Normalize(job.Source.Text, format))
 		item.job = job
 
 		return item, err

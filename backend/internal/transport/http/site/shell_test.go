@@ -131,6 +131,19 @@ func TestShell_ContentSecurityPolicyAllowsInlineScriptsByHash(t *testing.T) {
 	assert.NotContains(t, csp, "'unsafe-eval'")
 }
 
+func TestShell_ContentSecurityPolicyFrameSources(t *testing.T) {
+	shell, err := LoadShell(writeIndex(t, testIndex))
+	require.NoError(t, err)
+
+	_, rest, found := strings.Cut(shell.ContentSecurityPolicy(), "frame-src ")
+	require.True(t, found)
+	sources, _, _ := strings.Cut(rest, ";")
+
+	assert.ElementsMatch(t,
+		[]string{"https://www.youtube-nocookie.com", "https://player.vimeo.com", "https://t.me"},
+		strings.Fields(sources))
+}
+
 func TestShell_ContentSecurityPolicyAllowsUploadOrigins(t *testing.T) {
 	shell, err := LoadShell(writeIndex(t, testIndex),
 		"https://acc.r2.cloudflarestorage.com/bucket", "", "not a url", "https://acc.r2.cloudflarestorage.com")

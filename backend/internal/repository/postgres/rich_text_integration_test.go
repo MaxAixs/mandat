@@ -286,13 +286,15 @@ func TestNewsRepo_VideoCaptionCheckConstraint(t *testing.T) {
 const (
 	photoMarker1 = `<figure data-photo="1"></figure>`
 	photoMarker2 = `<figure data-photo="2"></figure>`
+
+	telegramMarker = `<figure data-telegram="mandat_ua/1969"></figure>`
 )
 
 func TestTranslationRepo_ClaimedSourceHasNoPhotoMarkers(t *testing.T) {
 	repo, translations, _ := setupTranslationRepo(t)
 	ctx := context.Background()
 	news := draftNews("photo-claim")
-	news.Text = photoMarker1 + "<p>Перший</p>" + photoMarker2 + "<p>Другий</p>"
+	news.Text = photoMarker1 + "<p>Перший</p>" + photoMarker2 + telegramMarker + "<p>Другий</p>"
 	news.TextFormat = models.TextFormatHTML
 	require.NoError(t, repo.Create(ctx, news))
 
@@ -317,6 +319,9 @@ func TestNewsRepo_PhotoMarkersDoNotRequeueTranslations(t *testing.T) {
 		{"added", "photo-add", plain, "<p>Перший</p>" + photoMarker1 + "<p>Другий</p>", models.TranslationDone},
 		{"moved", "photo-move", photoMarker1 + plain, plain + photoMarker1, models.TranslationDone},
 		{"removed", "photo-remove", plain + photoMarker1, plain, models.TranslationDone},
+		{"telegram added", "tg-add", plain, "<p>Перший</p>" + telegramMarker + "<p>Другий</p>", models.TranslationDone},
+		{"telegram moved", "tg-move", telegramMarker + plain, plain + telegramMarker, models.TranslationDone},
+		{"telegram removed", "tg-remove", plain + telegramMarker, plain, models.TranslationDone},
 		{"text changed", "photo-text", photoMarker1 + plain, photoMarker1 + "<p>Новий</p>", models.TranslationPending},
 	}
 
@@ -349,13 +354,13 @@ func TestNewsRepo_TranslatedReadsGetTheOriginalPhotoMarkers(t *testing.T) {
 	ctx := context.Background()
 	news := publishedNews("photo-localized", time.Now().UTC().Add(-time.Hour))
 	news.Hero = true
-	news.Text = "<p>Перший</p>" + photoMarker1 + "<p>Другий</p>"
+	news.Text = "<p>Перший</p>" + photoMarker1 + telegramMarker + "<p>Другий</p>"
 	news.TextFormat = models.TextFormatHTML
 	require.NoError(t, repo.Create(ctx, news))
 	require.NoError(t, translations.SaveTranslation(ctx, news.ID, models.LangRU, models.TranslationText{
 		Title: "Заголовок", Text: "<p>Первый</p><p>Второй</p>",
 	}))
-	want := "<p>Первый</p>" + photoMarker1 + "<p>Второй</p>"
+	want := "<p>Первый</p>" + photoMarker1 + telegramMarker + "<p>Второй</p>"
 
 	detail, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
 	require.NoError(t, err)
@@ -389,6 +394,8 @@ func TestNewsRepo_PlacingPhotosBetweenLinesDoesNotRequeueTranslations(t *testing
 		translated  = "<p>Первый<br>Второй<br>Третий</p>"
 		read1       = "<p>Первый</p>" + photoMarker1 + "<p>Второй<br>Третий</p>"
 		read2       = "<p>Первый<br>Второй</p>" + photoMarker1 + "<p>Третий</p>"
+		withPost    = "<p>Перший</p>" + telegramMarker + "<p>Другий<br>Третій</p>"
+		readPost    = "<p>Первый</p>" + telegramMarker + "<p>Второй<br>Третий</p>"
 	)
 	const (
 		done    = models.TranslationDone
@@ -412,6 +419,9 @@ func TestNewsRepo_PlacingPhotosBetweenLinesDoesNotRequeueTranslations(t *testing
 		{"html line breaks", "split-html", lines, models.TextFormatHTML, afterSecond, "", done, false, done, read2},
 		{"moved", "split-move", afterFirst, models.TextFormatHTML, afterSecond, "", done, false, done, read2},
 		{"removed", "split-remove", afterSecond, models.TextFormatHTML, removed, "", done, false, done, ""},
+		{"telegram post", "split-tg", lines, models.TextFormatHTML, withPost, "", done, false, done, readPost},
+		{"telegram post removed", "split-tg-remove", withPost, models.TextFormatHTML,
+			"<p>Перший</p><p>Другий<br>Третій</p>", "", done, false, done, ""},
 		{"with a new title", "split-title", lines, models.TextFormatHTML, afterFirst, "Новий", done, false, pending, ""},
 		{"with a new word", "split-word", lines, models.TextFormatHTML, reworded, "", done, false, pending, ""},
 		{"already stale", "split-stale", lines, models.TextFormatHTML, afterFirst, "", done, true, pending, ""},

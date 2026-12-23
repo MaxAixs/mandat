@@ -62,7 +62,7 @@ Every minute the kept photos are offered to R2 and the deletions it missed (`med
 `SITE_BASE_URL` this is off and R2 is used alone. Videos always need R2.
 
 If the site sets a Content-Security-Policy, allow `frame-src https://www.youtube-nocookie.com
-https://player.vimeo.com` and `media-src` for the R2 public base URL.
+https://player.vimeo.com https://t.me` and `media-src` for the R2 public base URL.
 
 ## Authentication
 

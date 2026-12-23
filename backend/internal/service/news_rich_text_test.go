@@ -71,6 +71,7 @@ func TestCreate_EmptyMarkupIsNotText(t *testing.T) {
 		"nbsp entity":       "&nbsp;",
 		"nbsp paragraph":    "<p>&nbsp;</p>",
 		"only script":       "<script>alert(1)</script>",
+		"only telegram":     telegramMarked,
 	}
 
 	for name, text := range empty {
@@ -109,6 +110,18 @@ func TestCreate_EmptyMarkupIsNotText(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestCreate_PublishesTextWithATelegramPost(t *testing.T) {
+	svc, repo := newTestService()
+	input := validInput()
+	input.Status = models.StatusPublished
+	input.Text = "<p>Перший</p>" + telegramMarked + "<p>Другий</p>"
+
+	created, err := svc.Create(context.Background(), input)
+
+	require.NoError(t, err)
+	assert.Equal(t, input.Text, repo.Items[created.ID].Text)
 }
 
 // --- Video caption lifecycle ---
@@ -291,8 +304,11 @@ func TestSaveTranslation_StoresSanitizedTextAndVideoCaption(t *testing.T) {
 	}
 }
 
+const telegramMarked = `<figure data-telegram="mandat_ua/1969"></figure>`
+
+// markedText has both kinds of markers; a translation keeps neither.
 const markedText = `<figure data-photo="1"></figure><p>Перший</p>` +
-	`<figure data-photo="2"></figure><p>Другий</p>`
+	`<figure data-photo="2"></figure>` + telegramMarked + `<p>Другий</p>`
 
 const unmarkedText = `<p>Перший</p><p>Другий</p>`
 

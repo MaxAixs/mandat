@@ -477,7 +477,7 @@ func TestVisibleText_PhotoMarkersHaveNoText(t *testing.T) {
 	assert.Empty(t, VisibleText(marker("1")+marker("2")))
 }
 
-func TestStripPhotos(t *testing.T) {
+func TestStripMarkers(t *testing.T) {
 	tests := []struct {
 		name string
 		html string
@@ -492,12 +492,12 @@ func TestStripPhotos(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, StripPhotos(tt.html))
+			assert.Equal(t, tt.want, StripMarkers(tt.html))
 		})
 	}
 }
 
-func TestPlacePhotos(t *testing.T) {
+func TestPlaceMarkers(t *testing.T) {
 	m1, m2 := marker("1"), marker("2")
 
 	tests := []struct {
@@ -626,12 +626,12 @@ func TestPlacePhotos(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, PlacePhotos(tt.text, tt.original))
+			assert.Equal(t, tt.want, PlaceMarkers(tt.text, tt.original))
 		})
 	}
 }
 
-func TestSameWithoutPhotos(t *testing.T) {
+func TestSameWithoutMarkers(t *testing.T) {
 	m1, m2 := marker("1"), marker("2")
 
 	tests := []struct {
@@ -680,13 +680,13 @@ func TestSameWithoutPhotos(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, SameWithoutPhotos(tt.a, tt.b))
-			assert.Equal(t, tt.want, SameWithoutPhotos(tt.b, tt.a), "the order of the texts must not matter")
+			assert.Equal(t, tt.want, SameWithoutMarkers(tt.a, tt.b))
+			assert.Equal(t, tt.want, SameWithoutMarkers(tt.b, tt.a), "the order of the texts must not matter")
 		})
 	}
 }
 
-func TestPlacePhotos_BreakBeforeNothingVisibleIsNoLineEnd(t *testing.T) {
+func TestPlaceMarkers_BreakBeforeNothingVisibleIsNoLineEnd(t *testing.T) {
 	m1 := marker("1")
 
 	// A one-line text keeps its only paragraph whole: the marker goes after it.
@@ -713,10 +713,161 @@ func TestPlacePhotos_BreakBeforeNothingVisibleIsNoLineEnd(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			require.Equal(t, tt.text, SanitizeHTML(tt.text), "the input must be sanitized")
 
-			got := PlacePhotos(tt.text, tt.original)
+			got := PlaceMarkers(tt.text, tt.original)
 
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, got, SanitizeHTML(got))
+		})
+	}
+}
+
+// telegram is the stored form of the place of a Telegram post.
+func telegram(post string) string {
+	return `<figure data-telegram="` + post + `"></figure>`
+}
+
+func TestSanitizeHTML_TelegramMarkers(t *testing.T) {
+	t1, t2 := telegram("mandat_ua/1969"), telegram("other_channel/7")
+	longest := telegram("a" + strings.Repeat("b", 31) + "/9999999999")
+
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"alone", t1, t1},
+		{"between blocks", "<p>a</p>" + t1 + "<h2>b</h2>" + t2, "<p>a</p>" + t1 + "<h2>b</h2>" + t2},
+		{"shortest channel and id", telegram("abcd/1"), telegram("abcd/1")},
+		{"longest channel and id", longest, longest},
+		{"inside a paragraph", "<p>a" + t1 + "b</p>", "<p>a</p>" + t1 + "<p>b</p>"},
+		{
+			"extra attributes and content are dropped",
+			`<figure class="x" data-telegram="mandat_ua/1969" onclick="x()"><figcaption>Telegram</figcaption>` +
+				`<iframe src="https://t.me/mandat_ua/1969"></iframe></figure>`,
+			t1,
+		},
+		{"the first of a post stays", t1 + "<p>a</p>" + t1 + "<p>b</p>" + t2 + t1, t1 + "<p>a</p><p>b</p>" + t2},
+		{"channel names ignore case", telegram("Mandat_UA/1969") + "<p>a</p>" + t1, t1 + "<p>a</p>"},
+		{"with photo markers", marker("1") + t1 + "<p>a</p>" + t2 + marker("2"),
+			marker("1") + t1 + "<p>a</p>" + t2 + marker("2")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := SanitizeHTML(tt.raw)
+
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, got, SanitizeHTML(got), "sanitizing must be idempotent")
+		})
+	}
+}
+
+func TestSanitizeHTML_InvalidTelegramPostIsNotAMarker(t *testing.T) {
+	tests := []struct {
+		name string
+		post string
+	}{
+		{"empty", ""},
+		{"no id", "mandat_ua"},
+		{"empty id", "mandat_ua/"},
+		{"id zero", "mandat_ua/0"},
+		{"leading zero", "mandat_ua/01"},
+		{"id of 11 digits", "mandat_ua/12345678901"},
+		{"channel of 3", "abc/1"},
+		{"channel of 33", "a" + strings.Repeat("b", 32) + "/1"},
+		{"channel starting with a digit", "1mandat/1"},
+		{"extra path", "mandat_ua/1/2"},
+		{"escaped quote and markup", "mandat_ua/1&quot;&gt;&lt;script&gt;"},
+		{"trailing line feed", "mandat_ua/1&#10;"},
+		{"javascript", "javascript:alert(1)"},
+		{"full URL", "https://t.me/mandat_ua/1969"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, "<p>a</p>", SanitizeHTML("<p>a</p>"+telegram(tt.post)))
+		})
+	}
+}
+
+func TestVisibleText_TelegramMarkerHasNoText(t *testing.T) {
+	assert.Empty(t, VisibleText(telegram("mandat_ua/1969")))
+}
+
+func TestStripMarkers_TelegramMarkers(t *testing.T) {
+	text := telegram("mandat_ua/1969") + "<p>a</p>" + marker("1") + telegram("other_channel/7") + "<p>b</p>"
+
+	assert.Equal(t, "<p>a</p><p>b</p>", StripMarkers(text))
+}
+
+func TestPlaceMarkers_TelegramMarkers(t *testing.T) {
+	m1, t1, t2 := marker("1"), telegram("mandat_ua/1969"), telegram("other_channel/7")
+
+	tests := []struct {
+		name     string
+		text     string
+		original string
+		want     string
+	}{
+		{
+			name:     "equal line counts",
+			text:     "<p>a</p><p>b</p>",
+			original: "<p>x</p>" + t1 + "<p>y</p>",
+			want:     "<p>a</p>" + t1 + "<p>b</p>",
+		},
+		{
+			name:     "with photo markers, in the order of the original",
+			text:     "<p>a</p><p>b</p>",
+			original: m1 + "<p>x</p>" + t2 + m1 + t1 + "<p>y</p>",
+			want:     m1 + "<p>a</p>" + t2 + m1 + t1 + "<p>b</p>",
+		},
+		{
+			name:     "different line counts",
+			text:     "<p>1</p><p>2</p><p>3</p><p>4</p>",
+			original: "<p>x</p>" + t1 + "<p>y</p>",
+			want:     "<p>1</p><p>2</p>" + t1 + "<p>3</p><p>4</p>",
+		},
+		{
+			name:     "a line break is split",
+			text:     "<p>раз<br>два</p>",
+			original: "<p>one</p>" + t1 + "<p>two</p>",
+			want:     "<p>раз</p>" + t1 + "<p>два</p>",
+		},
+		{
+			name:     "markers of the translation are replaced",
+			text:     t2 + "<p>a</p><p>b</p>",
+			original: "<p>x</p>" + t1 + "<p>y</p>",
+			want:     "<p>a</p>" + t1 + "<p>b</p>",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, PlaceMarkers(tt.text, tt.original))
+		})
+	}
+}
+
+func TestSameWithoutMarkers_TelegramMarkers(t *testing.T) {
+	m1, t1 := marker("1"), telegram("mandat_ua/1969")
+
+	tests := []struct {
+		name string
+		a    string
+		b    string
+		want bool
+	}{
+		{"only a marker and nothing", t1, "", true},
+		{"added at a paragraph break", "<p>a</p><p>b</p>", "<p>a</p>" + t1 + "<p>b</p>", true},
+		{"splits a line break", "<p>a<br>b</p>", "<p>a</p>" + t1 + "<p>b</p>", true},
+		{"beside a photo marker", "<p>a<br>b</p>", "<p>a</p>" + m1 + t1 + "<p>b</p>", true},
+		{"different words beside a marker", "<p>a<br>b</p>", "<p>a</p>" + t1 + "<p>c</p>", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, SameWithoutMarkers(tt.a, tt.b))
+			assert.Equal(t, tt.want, SameWithoutMarkers(tt.b, tt.a), "the order of the texts must not matter")
 		})
 	}
 }

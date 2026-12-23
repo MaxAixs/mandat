@@ -16,14 +16,18 @@ import (
 // paragraphTag is the block of text without a heading.
 const paragraphTag = "p"
 
+// mediaMarkerPattern matches the markers SanitizeHTML writes; the SQL source hash repeats it.
+const mediaMarkerPattern = `<figure data-(?:photo="\d+"|telegram="[A-Za-z0-9_]+/\d+")></figure>`
+
 var (
-	// photoMarker is the place of an article photo in a sanitized text; the number is the
-	// photo's 1-based position in the article's list.
-	photoMarker = regexp.MustCompile(`<figure data-photo="(\d+)"></figure>`)
-	photoNumber = regexp.MustCompile(`^[1-9]\d?$`)
-	textBlock   = regexp.MustCompile(`(?s)<p>.*?</p>|<h2>.*?</h2>|<h3>.*?</h3>`)
-	lineBreak   = regexp.MustCompile(`(?:\s*<br>)+\s*`)
-	anyBreak    = regexp.MustCompile(`\s*</p>(?:<figure data-photo="\d+"></figure>)*<p>\s*|(?:\s*<br>)+\s*`)
+	// mediaMarker is the place of an article photo or a Telegram post in a sanitized text: the
+	// photo's 1-based position in the article's list, or the post as channel/id.
+	mediaMarker  = regexp.MustCompile(mediaMarkerPattern)
+	photoNumber  = regexp.MustCompile(`^[1-9]\d?$`)
+	telegramPost = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{3,31}/[1-9][0-9]{0,9}$`)
+	textBlock    = regexp.MustCompile(`(?s)<p>.*?</p>|<h2>.*?</h2>|<h3>.*?</h3>`)
+	lineBreak    = regexp.MustCompile(`(?:\s*<br>)+\s*`)
+	anyBreak     = regexp.MustCompile(`\s*</p>(?:` + mediaMarkerPattern + `)*<p>\s*|(?:\s*<br>)+\s*`)
 )
 
 // PlainToHTML converts legacy plain text into escaped paragraphs and line breaks.
@@ -93,22 +97,22 @@ func Normalize(raw string, format models.TextFormat) string {
 	return PlainToHTML(raw)
 }
 
-// StripPhotos removes the photo markers of a sanitized text.
-func StripPhotos(sanitized string) string {
-	return photoMarker.ReplaceAllString(sanitized, "")
+// StripMarkers removes the photo and Telegram markers of a sanitized text.
+func StripMarkers(sanitized string) string {
+	return mediaMarker.ReplaceAllString(sanitized, "")
 }
 
-// PlacePhotos gives a sanitized text the photo markers of another one, the original it was
+// PlaceMarkers gives a sanitized text the media markers of another one, the original it was
 // translated from: each after the same line, or at the same share of the lines, but not between
-// a heading and its text, when the numbers of lines differ. A <p> is split to let a photo in.
-func PlacePhotos(text, original string) string {
-	text = StripPhotos(text)
+// a heading and its text, when the numbers of lines differ. A <p> is split to let a marker in.
+func PlaceMarkers(text, original string) string {
+	text = StripMarkers(text)
 	from, to := linePlaces(original), linePlaces(text)
 	last, lastTo := len(from)-1, len(to)-1
 
 	var out strings.Builder
 	written, current := 0, -1
-	for _, marker := range photoMarker.FindAllStringIndex(original, -1) {
+	for _, marker := range mediaMarker.FindAllStringIndex(original, -1) {
 		place := 0
 		for place < last && from[place+1].end <= marker[0] {
 			place++
@@ -140,15 +144,15 @@ func PlacePhotos(text, original string) string {
 	return out.String()
 }
 
-// SameWithoutPhotos reports whether two sanitized texts differ only by photo markers, or by a
-// line break that is a paragraph break in the other text at a marker: a photo between two lines
+// SameWithoutMarkers reports whether two sanitized texts differ only by media markers, or by a
+// line break that is a paragraph break in the other text at a marker: media between two lines
 // splits their paragraph.
-func SameWithoutPhotos(a, b string) bool {
+func SameWithoutMarkers(a, b string) bool {
 	linesA, breaksA := splitLines(a)
 	linesB, breaksB := splitLines(b)
 
 	return slices.Equal(linesA, linesB) && slices.EqualFunc(breaksA, breaksB, func(x, y string) bool {
-		return x == y || photoMarker.MatchString(x) || photoMarker.MatchString(y)
+		return x == y || mediaMarker.MatchString(x) || mediaMarker.MatchString(y)
 	})
 }
 
@@ -196,7 +200,7 @@ type linePlace struct {
 	afterHeading bool
 }
 
-// linePlaces returns the places for photos: the start of the text and the end of every line. A
+// linePlaces returns the places for media: the start of the text and the end of every line. A
 // <br> inside an inline tag, before any text of its line or after the last one ends no line.
 func linePlaces(text string) []linePlace {
 	places := []linePlace{{}}
@@ -223,24 +227,24 @@ func linePlaces(text string) []linePlace {
 }
 
 // splitLines cuts a sanitized text at its line and paragraph breaks and returns the lines
-// without photo markers and the breaks between them.
+// without media markers and the breaks between them.
 func splitLines(text string) ([]string, []string) {
 	var lines, breaks []string
 	start := 0
 	for _, found := range anyBreak.FindAllStringIndex(text, -1) {
-		lines = append(lines, StripPhotos(text[start:found[0]]))
+		lines = append(lines, StripMarkers(text[start:found[0]]))
 		breaks = append(breaks, strings.Join(strings.Fields(text[found[0]:found[1]]), " "))
 		start = found[1]
 	}
 
-	return append(lines, StripPhotos(text[start:])), breaks
+	return append(lines, StripMarkers(text[start:])), breaks
 }
 
 // blockWriter collects inline markup and writes it out block by block.
 type blockWriter struct {
-	out    strings.Builder
-	inline strings.Builder
-	photos []string
+	out     strings.Builder
+	inline  strings.Builder
+	markers []string
 }
 
 // visit renders nodes as content of a tag block; a nested block element ends the current
@@ -249,9 +253,9 @@ func (w *blockWriter) visit(nodes []*html.Node, tag string) {
 	for _, node := range nodes {
 		switch {
 		case node.Type == html.ElementNode && droppedElement(node.Data):
-		case photoOf(node) != "":
+		case markerOf(node) != "":
 			w.flush(tag)
-			w.writePhoto(photoOf(node))
+			w.writeMarker(markerOf(node))
 		case node.Type == html.ElementNode && blockTag(node.Data) != "":
 			nested := blockTag(node.Data)
 			w.flush(tag)
@@ -265,13 +269,13 @@ func (w *blockWriter) visit(nodes []*html.Node, tag string) {
 	}
 }
 
-// writePhoto writes a photo marker; a photo has one place, the first.
-func (w *blockWriter) writePhoto(number string) {
-	if slices.Contains(w.photos, number) {
+// writeMarker writes a media marker; a photo or a post has one place, the first.
+func (w *blockWriter) writeMarker(marker string) {
+	if slices.Contains(w.markers, marker) {
 		return
 	}
-	w.photos = append(w.photos, number)
-	w.out.WriteString(`<figure data-photo="` + number + `"></figure>`)
+	w.markers = append(w.markers, marker)
+	w.out.WriteString(marker)
 }
 
 // flush writes the collected inline markup as a tag block unless it shows no text; line breaks
@@ -287,17 +291,20 @@ func (w *blockWriter) flush(tag string) {
 	}
 }
 
-// photoOf returns the photo number of a marker element, or "" for any other node.
-func photoOf(node *html.Node) string {
+// markerOf returns the clean marker of a photo or Telegram element, or "" for any other node.
+func markerOf(node *html.Node) string {
 	if node.Type != html.ElementNode || node.Data != "figure" {
 		return ""
 	}
-	number, _ := attributeValue(node, "data-photo")
-	if !photoNumber.MatchString(number) {
-		return ""
+	if number, _ := attributeValue(node, "data-photo"); photoNumber.MatchString(number) {
+		return `<figure data-photo="` + number + `"></figure>`
+	}
+	if post, _ := attributeValue(node, "data-telegram"); telegramPost.MatchString(post) {
+		// Telegram ignores the case of channel names.
+		return `<figure data-telegram="` + strings.ToLower(post) + `"></figure>`
 	}
 
-	return number
+	return ""
 }
 
 func childNodes(parent *html.Node) []*html.Node {

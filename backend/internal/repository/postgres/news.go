@@ -39,7 +39,7 @@ const localizedColumns = `n.id, n.slug, n.category, COALESCE(t.title, n.title),
 	CASE WHEN cardinality(t.image_captions) = cardinality(n.image_captions)
 		THEN t.image_captions ELSE n.image_captions END,
 	n.image_authors, COALESCE(t.text_format, n.text_format), COALESCE(t.video_caption, n.video_caption),
-	CASE WHEN t.text IS NOT NULL AND n.text_format = 'html' AND n.text LIKE '%<figure data-photo=%' THEN n.text ELSE '' END`
+	CASE WHEN t.text IS NOT NULL AND n.text_format = 'html' AND n.text LIKE '%<figure data-%' THEN n.text ELSE '' END`
 
 // localizedFrom joins the done translation in the language bound to the given placeholder.
 const localizedFrom = ` FROM news n LEFT JOIN news_translations t
@@ -47,10 +47,10 @@ const localizedFrom = ` FROM news n LEFT JOIN news_translations t
 
 // sourceHashSQL identifies the original an automatic translation is made from: every
 // translated field, array elements joined by chr(30). The text is hashed as stored but without
-// its photo markers, which are not translated, and an empty video caption adds nothing, so rows
+// its media markers, which are not translated, and an empty video caption adds nothing, so rows
 // hashed before those existed keep their hash.
 const sourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.tab_title || chr(31) || n.description ||
-	chr(31) || regexp_replace(n.text, '<figure data-photo="[0-9]+"></figure>', '', 'g') ||
+	chr(31) || regexp_replace(n.text, '<figure data-(photo="[0-9]+"|telegram="[A-Za-z0-9_]+/[0-9]+")></figure>', '', 'g') ||
 	chr(31) || n.meta_description || chr(31) || array_to_string(n.tags, chr(30)) ||
 	chr(31) || n.cover_caption || chr(31) || array_to_string(n.image_captions, chr(30)) ||
 	CASE WHEN n.video_caption <> '' THEN chr(31) || n.video_caption ELSE '' END)`
@@ -476,7 +476,7 @@ func (r *NewsRepo) Update(ctx context.Context, news *models.News) error {
 		if format == models.TextFormatPlain && news.Text == richtext.SanitizeHTML(richtext.PlainToHTML(text)) {
 			stored.Text, stored.TextFormat = text, format
 		}
-		if stored.Text != text && richtext.SameWithoutPhotos(news.Text, richtext.Normalize(text, format)) {
+		if stored.Text != text && richtext.SameWithoutMarkers(news.Text, richtext.Normalize(text, format)) {
 			if err := moveTranslations(ctx, tx, &stored); err != nil {
 				return err
 			}
@@ -745,7 +745,7 @@ func scanNews(row scanner) (*models.News, error) {
 	}
 	news.Text = richtext.Normalize(news.Text, news.TextFormat)
 	if original != "" {
-		news.Text = richtext.PlacePhotos(news.Text, richtext.SanitizeHTML(original))
+		news.Text = richtext.PlaceMarkers(news.Text, richtext.SanitizeHTML(original))
 	}
 	news.TextFormat = models.TextFormatHTML
 

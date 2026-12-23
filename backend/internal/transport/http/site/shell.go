@@ -33,7 +33,7 @@ const (
 	connectSrc = "connect-src 'self'"
 	cspRest    = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; " +
 		"media-src 'self' blob: https:; font-src 'self' data:; " +
-		"frame-src https://www.youtube-nocookie.com https://player.vimeo.com; " +
+		"frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://t.me; " +
 		"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 )
 

@@ -137,7 +137,7 @@ func publishing(input NewsInput) bool {
 func validateTranslation(text *models.TranslationText, imageCount int, hasVideo bool) error {
 	text.Title = strings.TrimSpace(text.Title)
 	text.Description = strings.TrimSpace(text.Description)
-	text.Text = richtext.StripPhotos(richtext.SanitizeHTML(text.Text))
+	text.Text = richtext.StripMarkers(richtext.SanitizeHTML(text.Text))
 	if text.Title == "" {
 		return errs.NewValidationError("title", "title is required")
 	}

@@ -117,16 +117,26 @@ func TestTranslationService_ProcessBatch_StoresNoPhotoMarkers(t *testing.T) {
 	assert.Equal(t, unmarkedText, queue.completes[0].text.Text)
 }
 
-func TestTranslationService_ProcessBatch_RetriesATranslationOfOnlyPhotoMarkers(t *testing.T) {
-	queue := newTranslationQueueFake(translationJob(models.LangRU, 0))
-	translator := &translatorFake{result: models.TranslationText{
-		Title: "Перевод", Text: `<figure data-photo="1"></figure>`,
-	}}
-	svc := newTranslationTestService(queue, translator, defaultTranslationConfig())
+func TestTranslationService_ProcessBatch_RetriesATranslationOfOnlyMarkers(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+	}{
+		{"photo", `<figure data-photo="1"></figure>`},
+		{"telegram post", telegramMarked},
+	}
 
-	_, err := svc.ProcessBatch(context.Background())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			queue := newTranslationQueueFake(translationJob(models.LangRU, 0))
+			translator := &translatorFake{result: models.TranslationText{Title: "Перевод", Text: tt.text}}
+			svc := newTranslationTestService(queue, translator, defaultTranslationConfig())
 
-	require.NoError(t, err)
-	assert.Empty(t, queue.completes, "a body of markers only has no text")
-	assert.Len(t, queue.retries, 1)
+			_, err := svc.ProcessBatch(context.Background())
+
+			require.NoError(t, err)
+			assert.Empty(t, queue.completes, "a body of markers only has no text")
+			assert.Len(t, queue.retries, 1)
+		})
+	}
 }
