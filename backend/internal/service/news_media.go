@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -182,40 +181,18 @@ func (s *NewsService) PresignImageUpload(ctx context.Context, req UploadRequest)
 func (s *NewsService) UploadImage(ctx context.Context, upload CoverUpload) (*PendingImage, error) {
 	const fc = "newsService_UploadImage"
 
-	if s.media == nil {
-		return nil, fmt.Errorf("%s: %w: media storage is not configured", fc, errs.ErrServiceUnavailable)
-	}
-	if upload.Body == nil {
-		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("file", "file is empty"))
-	}
-	data, err := io.ReadAll(io.LimitReader(upload.Body, imageUploads.maxBytes+1))
+	photo, err := s.readUploadedPhoto(upload)
 	if err != nil {
-		return nil, fmt.Errorf("%s: read photo: %w", fc, err)
-	}
-	if int64(len(data)) > imageUploads.maxBytes {
-		return nil, fmt.Errorf("%s: %w: photo exceeds %d bytes", fc, errs.ErrPayloadTooLarge, imageUploads.maxBytes)
-	}
-	mime := http.DetectContentType(data)
-	ext, ok := imageExtForMIME(mime)
-	if !ok {
-		reason := imageUploads.noun + " must be " + imageUploads.typesHint
-
-		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("file", reason))
+		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 
-	key := newPendingKey(imageUploads.pendingPrefix, ext)
-	objectURL, err := s.media.Upload(ctx, key, bytes.NewReader(data), mime)
+	key := newPendingKey(imageUploads.pendingPrefix, photo.ext)
+	objectURL, err := s.uploadPhoto(ctx, key, photo)
 	if err != nil {
-		if !errors.Is(err, errs.ErrInvalidInput) && !errors.Is(err, errs.ErrPayloadTooLarge) {
-			err = fmt.Errorf("%w: %w", errs.ErrServiceUnavailable, err)
-		}
-		s.logFailure(ctx, "failed to store an uploaded photo", fc, err)
-
-		return nil, fmt.Errorf("%s: upload %s: %w", fc, key, err)
+		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
-	_, onServer := storageKey(objectURL, []string{s.serverBase})
 
-	return &PendingImage{Key: key, OnServer: onServer}, nil
+	return &PendingImage{Key: key, OnServer: s.isOnServer(objectURL)}, nil
 }
 
 // prepareVideo validates the requested video before any write. current is the
@@ -620,14 +597,16 @@ func (s *NewsService) isStorageURL(raw string) bool {
 	})
 }
 
-// archiveKey extracts the storage key of a stored cover or article photo, which any
-// article may copy; it needs media storage to read the object.
+// archiveKey extracts the storage key of a stored cover, article photo or archive upload, which
+// any article may copy; it needs media storage to read the object.
 func (s *NewsService) archiveKey(objectURL string) (string, bool) {
-	if key, ok := s.ownedMediaKey(objectURL, coverKeyPrefix); ok {
-		return key, true
+	for _, prefix := range []string{coverKeyPrefix, imageUploads.articlePrefix, archiveKeyPrefix} {
+		if key, ok := s.ownedMediaKey(objectURL, prefix); ok {
+			return key, true
+		}
 	}
 
-	return s.ownedMediaKey(objectURL, imageUploads.articlePrefix)
+	return "", false
 }
 
 // ownedMediaKey extracts the storage key of an object the article owns under prefix.

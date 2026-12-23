@@ -990,3 +990,28 @@ func TestSync_FinishedDeletionLeavesANewFileAlone(t *testing.T) {
 
 	assert.Empty(t, cloud.deleteKeys)
 }
+
+func TestOpen_ServesArchivePhotos(t *testing.T) {
+	const key = "archive/0123456789abcdef0123456789abcdef.webp"
+	ctx := context.Background()
+
+	t.Run("kept file", func(t *testing.T) {
+		files := newFakeFiles()
+		files.seed(key)
+
+		file, link, err := newStore(&fakeCloud{}, files).Open(ctx, key)
+
+		require.NoError(t, err)
+		require.NotNil(t, file)
+		assert.Equal(t, key, file.Key)
+		assert.Empty(t, link)
+	})
+
+	t.Run("moved file", func(t *testing.T) {
+		file, link, err := newStore(&fakeCloud{}, newFakeFiles()).Open(ctx, key)
+
+		require.NoError(t, err)
+		assert.Nil(t, file)
+		assert.Equal(t, cloudBase+"/"+key, link)
+	})
+}

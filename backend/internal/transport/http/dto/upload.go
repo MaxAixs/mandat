@@ -44,10 +44,13 @@ func UploadToResponse(upload *service.PresignedUpload) *UploadResponse {
 
 // PendingImageToResponse maps a photo stored through the server onto its response payload.
 func PendingImageToResponse(image *service.PendingImage) *PendingImageResponse {
-	storedOn := storedOnCloud
-	if image.OnServer {
-		storedOn = storedOnServer
+	return &PendingImageResponse{Key: image.Key, StoredOn: storedOn(image.OnServer)}
+}
+
+func storedOn(onServer bool) string {
+	if onServer {
+		return storedOnServer
 	}
 
-	return &PendingImageResponse{Key: image.Key, StoredOn: storedOn}
+	return storedOnCloud
 }

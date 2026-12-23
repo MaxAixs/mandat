@@ -1005,6 +1005,8 @@ func (r *searchFakeRepo) ListArchiveImages(
 	return nil, nil
 }
 
+func (r *searchFakeRepo) AddArchiveImage(context.Context, *models.ArchiveImage) error { return nil }
+
 func (r *searchFakeRepo) SlugTaken(context.Context, string, uuid.UUID) (bool, error) {
 	return false, nil
 }

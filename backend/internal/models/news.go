@@ -126,16 +126,19 @@ type News struct {
 	Translations map[Lang]*Translation
 }
 
-// ArchiveKind tells whether an archive photo is an article cover or one of its photos.
+// ArchiveKind tells where an archive photo comes from.
 type ArchiveKind string
 
 // Archive photo kinds.
 const (
 	ArchiveKindCover ArchiveKind = "cover"
 	ArchiveKindImage ArchiveKind = "image"
+	// ArchiveKindUpload is a photo added to the archive itself.
+	ArchiveKindUpload ArchiveKind = "upload"
 )
 
-// ArchiveImage is one photo kept in the storage, with the article that uses it.
+// ArchiveImage is one photo kept in the storage, with the article that uses it. A photo added to
+// the archive itself has no article, and NewsCreatedAt is the time it was added.
 type ArchiveImage struct {
 	URL           string
 	Kind          ArchiveKind

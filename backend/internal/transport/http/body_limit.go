@@ -9,7 +9,7 @@ import (
 )
 
 // defaultMaxBodyBytes is the maximum accepted request body size.
-// maxUploadBytes caps admin image uploads (news covers, ad format cards): 10 MB of image plus
+// maxUploadBytes caps admin image uploads (news covers, archive photos, ad format cards): 10 MB of image plus
 // multipart framing overhead. Everything else keeps the tight limit.
 const (
 	defaultMaxBodyBytes = 1 << 20
@@ -35,7 +35,7 @@ func limitBodySize(limit int64) gin.HandlerFunc {
 	}
 }
 
-// isCoverUpload reports multipart admin news and ad format writes, the only
+// isCoverUpload reports multipart admin news, image archive and ad format writes, the only
 // requests taking files. Plain JSON on the same routes keeps the tight limit.
 // Media types are case-insensitive, so the header is lowered first.
 func isCoverUpload(c *gin.Context) bool {
@@ -48,5 +48,6 @@ func isCoverUpload(c *gin.Context) bool {
 
 	path := c.FullPath()
 
-	return strings.HasPrefix(path, AdminNews) || strings.HasPrefix(path, AdminAdFormats)
+	return strings.HasPrefix(path, AdminNews) || strings.HasPrefix(path, AdminImages) ||
+		strings.HasPrefix(path, AdminAdFormats)
 }

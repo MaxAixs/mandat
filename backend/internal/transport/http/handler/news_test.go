@@ -169,6 +169,11 @@ type recordingNewsService struct {
 	uploadBodies [][]byte
 	pendingImage *service.PendingImage
 	uploadErr    error
+
+	// archiveUploads and archiveBodies record the photos added to the archive.
+	archiveUploads []service.ArchiveUpload
+	archiveBodies  [][]byte
+	addedArchive   *service.AddedArchiveImage
 }
 
 var _ handler.NewsService = (*recordingNewsService)(nil)
@@ -310,6 +315,21 @@ func (s *recordingNewsService) UploadImage(
 	}
 
 	return s.pendingImage, nil
+}
+
+// AddArchiveImage records the upload with its bytes and returns addedArchive.
+func (s *recordingNewsService) AddArchiveImage(
+	_ context.Context,
+	upload service.ArchiveUpload,
+) (*service.AddedArchiveImage, error) {
+	body, err := io.ReadAll(upload.File.Body)
+	if err != nil {
+		return nil, err
+	}
+	s.archiveUploads = append(s.archiveUploads, upload)
+	s.archiveBodies = append(s.archiveBodies, body)
+
+	return s.addedArchive, nil
 }
 
 // recordCover drains and stores the cover body, if any.

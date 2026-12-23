@@ -97,18 +97,37 @@ type ArchiveImagesResponse struct {
 func ArchiveImagesToResponse(result *service.ArchiveImagesResult) ArchiveImagesResponse {
 	items := make([]*ArchiveImageResponse, 0, len(result.Items))
 	for _, image := range result.Items {
-		items = append(items, &ArchiveImageResponse{
-			URL:           image.URL,
-			Kind:          string(image.Kind),
-			Caption:       image.Caption,
-			Author:        image.Author,
-			NewsSlug:      image.NewsSlug,
-			NewsTitle:     image.NewsTitle,
-			NewsCreatedAt: image.NewsCreatedAt,
-		})
+		items = append(items, archiveImageToResponse(image))
 	}
 
 	return ArchiveImagesResponse{Items: items, Page: result.Page, Limit: result.Limit, HasMore: result.HasMore}
+}
+
+// AddedArchiveImageResponse is a photo just added to the archive. StoredOn is "server" while the
+// cloud storage is unavailable, otherwise "cloud".
+type AddedArchiveImageResponse struct {
+	*ArchiveImageResponse
+	StoredOn string `json:"stored_on"`
+}
+
+// AddedArchiveImageToResponse maps a photo added to the archive onto its response.
+func AddedArchiveImageToResponse(added *service.AddedArchiveImage) AddedArchiveImageResponse {
+	return AddedArchiveImageResponse{
+		ArchiveImageResponse: archiveImageToResponse(added.Image),
+		StoredOn:             storedOn(added.OnServer),
+	}
+}
+
+func archiveImageToResponse(image *models.ArchiveImage) *ArchiveImageResponse {
+	return &ArchiveImageResponse{
+		URL:           image.URL,
+		Kind:          string(image.Kind),
+		Caption:       image.Caption,
+		Author:        image.Author,
+		NewsSlug:      image.NewsSlug,
+		NewsTitle:     image.NewsTitle,
+		NewsCreatedAt: image.NewsCreatedAt,
+	}
 }
 
 // PublicNewsResponse is a published article card returned by the public API.

@@ -124,7 +124,11 @@ storage public base, newest article first, the cover before the photos. Each ite
 `{ "url", "kind": "cover" | "image", "caption", "author", "news_slug", "news_title",
 "news_created_at" }`; the page is `{ "items", "page", "limit", "has_more" }` (`limit` defaults
 to 24, max 100). `q` (up to 100 characters) searches the article title, the caption and the
-photographer, case-insensitively. Without storage the list is empty. The archive is read-only.
+photographer, case-insensitively. Without storage the list is empty.
+`POST /api/admin/images` (multipart `file`, optional `caption` and `author`) adds a photo to the
+archive itself: converted like an article photo, stored as `archive/<32 hex>.webp`, listed in
+`archive_images` with `"kind": "upload"` and an empty article. The 201 answer is the item plus
+`"stored_on": "cloud" | "server"`. Such photos are not deleted with any article.
 A stored cover or photo URL of another article sent as `cover_url` or in `images` is copied:
 the object is read from the storage (max 10 MB), converted like an upload (an already stored
 WebP 1280×800 is kept byte for byte) and saved under the article's own key, so articles never

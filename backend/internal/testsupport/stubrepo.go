@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/maxaixs/mandat/backend/internal/errs"
@@ -38,6 +39,9 @@ type StubRepo struct {
 	LastHeroLang      models.Lang
 	LastSearchLang    models.Lang
 	LastLocalizedLang models.Lang
+	// ArchiveUploads are the photos added to the archive itself; AddArchiveErr fails adding one.
+	ArchiveUploads []*models.ArchiveImage
+	AddArchiveErr  error
 	// LastArchivePrefixes and LastArchiveQuery record the last ListArchiveImages call.
 	LastArchivePrefixes []string
 	LastArchiveQuery    string
@@ -419,10 +423,31 @@ func (s *StubRepo) ListArchiveImages(
 		}
 	}
 
+	for _, image := range s.ArchiveUploads {
+		stored := slices.ContainsFunc(urlPrefixes, func(prefix string) bool {
+			return strings.HasPrefix(image.URL, prefix)
+		})
+		if stored && archiveMatches(image, query) {
+			images = append(images, image)
+		}
+	}
+	sort.SliceStable(images, func(i, j int) bool { return images[i].NewsCreatedAt.After(images[j].NewsCreatedAt) })
+
 	start := min(offset, len(images))
 	end := min(start+limit, len(images))
 
 	return images[start:end], nil
+}
+
+// AddArchiveImage records a photo added to the archive; AddArchiveErr fails it.
+func (s *StubRepo) AddArchiveImage(_ context.Context, image *models.ArchiveImage) error {
+	if s.AddArchiveErr != nil {
+		return s.AddArchiveErr
+	}
+	image.NewsCreatedAt = time.Now().UTC()
+	s.ArchiveUploads = append(s.ArchiveUploads, image)
+
+	return nil
 }
 
 // Delete removes a stored article.

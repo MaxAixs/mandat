@@ -81,8 +81,8 @@ type NewsRepository interface {
 	FindSEODuplicates(ctx context.Context, excludeID uuid.UUID, title string, metaDescription string) (models.SEODuplicates, error)
 	// SlugTaken reports a slug that an article other than excludeID uses now or used before.
 	SlugTaken(ctx context.Context, slug string, excludeID uuid.UUID) (bool, error)
-	// ListArchiveImages lists stored covers and photos whose URL starts with one of urlPrefixes and whose
-	// article title, caption or author contains query: newest article first, cover first.
+	// ListArchiveImages lists stored covers, photos and archive uploads whose URL starts with one of
+	// urlPrefixes and whose article title, caption or author contains query: newest first.
 	ListArchiveImages(
 		ctx context.Context,
 		urlPrefixes []string,
@@ -90,6 +90,8 @@ type NewsRepository interface {
 		limit int,
 		offset int,
 	) ([]*models.ArchiveImage, error)
+	// AddArchiveImage saves a photo added to the archive itself and fills its NewsCreatedAt.
+	AddArchiveImage(ctx context.Context, image *models.ArchiveImage) error
 	Update(ctx context.Context, news *models.News) error
 	Delete(ctx context.Context, id uuid.UUID) error
 }
@@ -696,8 +698,8 @@ func (s *NewsService) Update(ctx context.Context, slug string, input NewsInput) 
 	return news, nil
 }
 
-// ListArchiveImages returns a page of the photos kept in the storage (article covers and
-// photos) whose article title, caption or author contains query. Without storage it is empty.
+// ListArchiveImages returns a page of the photos kept in the storage (article covers, article
+// photos and archive uploads) whose article title, caption or author contains query. Without storage it is empty.
 func (s *NewsService) ListArchiveImages(
 	ctx context.Context,
 	page int,

@@ -388,9 +388,9 @@ func (r *NewsRepo) FindSEODuplicates(
 	return duplicates, nil
 }
 
-// ListArchiveImages lists the stored covers and photos whose URL starts with one of urlPrefixes and
-// whose article title, caption or author contains query (case-insensitive; empty matches all):
-// newest article first, its cover before its photos in their order.
+// ListArchiveImages lists the stored covers, article photos and archive uploads whose URL starts with
+// one of urlPrefixes and whose article title, caption or author contains query (case-insensitive;
+// empty matches all): newest article or upload first, a cover before its article's photos.
 func (r *NewsRepo) ListArchiveImages(
 	ctx context.Context,
 	urlPrefixes []string,
@@ -409,6 +409,9 @@ func (r *NewsRepo) ListArchiveImages(
 			p.url, COALESCE(p.caption, ''), COALESCE(p.author, '')
 		FROM news n,
 			unnest(n.image_urls, n.image_captions, n.image_authors) WITH ORDINALITY AS p(url, caption, author, position)
+		UNION ALL
+		SELECT a.id, '', '', a.created_at, 0, 'upload', a.url, a.caption, a.author
+		FROM archive_images a
 	)
 	SELECT url, kind, caption, author, slug, title, created_at FROM photos
 	WHERE EXISTS (SELECT 1 FROM unnest($1::text[]) AS prefix WHERE starts_with(url, prefix)) AND ($2 = ''
@@ -435,6 +438,19 @@ func (r *NewsRepo) ListArchiveImages(
 	}
 
 	return images, nil
+}
+
+// AddArchiveImage saves a photo added to the archive itself and fills the time it was added.
+func (r *NewsRepo) AddArchiveImage(ctx context.Context, image *models.ArchiveImage) error {
+	const fc = "newsRepo_AddArchiveImage"
+
+	err := r.pool.QueryRow(ctx, `INSERT INTO archive_images (url, caption, author) VALUES ($1, $2, $3)
+		RETURNING created_at`, image.URL, image.Caption, image.Author).Scan(&image.NewsCreatedAt)
+	if err != nil {
+		return fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return nil
 }
 
 // SlugTaken reports a slug that an article other than excludeID uses now or used before.

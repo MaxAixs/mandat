@@ -32,6 +32,7 @@ type NewsService interface {
 	SaveTranslation(ctx context.Context, slug string, lang string, text models.TranslationText) (*models.News, error)
 	Retranslate(ctx context.Context, slug string, lang string) (*models.News, error)
 	ListArchiveImages(ctx context.Context, page int, limit int, query string) (*service.ArchiveImagesResult, error)
+	AddArchiveImage(ctx context.Context, upload service.ArchiveUpload) (*service.AddedArchiveImage, error)
 	CheckSEO(ctx context.Context, title string, metaDescription string, slug string, newSlug string) (models.SEODuplicates, error)
 }
 
@@ -73,6 +74,7 @@ func (h *NewsHandler) Register(r *gin.RouterGroup) {
 	images := r.Group(httptransport.AdminImages)
 	images.Use(h.middlewares...)
 	images.GET("", h.ListArchiveImages)
+	images.POST("", h.AddArchiveImage)
 }
 
 // Create handles POST /api/admin/news.
@@ -132,7 +134,7 @@ func (h *NewsHandler) List(c *gin.Context) {
 }
 
 // ListArchiveImages handles GET /api/admin/images?page=&limit=&q=: the photos kept in the
-// storage, with the article that uses each, for the editor's image archive.
+// storage, with the article that uses each if any, for the editor's image archive.
 func (h *NewsHandler) ListArchiveImages(c *gin.Context) {
 	page, err := queryInt(c, "page", 1)
 	if err != nil {
@@ -156,6 +158,31 @@ func (h *NewsHandler) ListArchiveImages(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, dto.ArchiveImagesToResponse(result))
+}
+
+// AddArchiveImage handles POST /api/admin/images: a photo in the form field "file" with its
+// "caption" and "author", added to the archive itself.
+func (h *NewsHandler) AddArchiveImage(c *gin.Context) {
+	form, upload, err := bindPhoto(c)
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+	defer closeCover(upload)
+
+	added, err := h.svc.AddArchiveImage(c.Request.Context(), service.ArchiveUpload{
+		File:    *upload,
+		Caption: formField(form, "caption"),
+		Author:  formField(form, "author"),
+	})
+	if err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	c.JSON(http.StatusCreated, dto.AddedArchiveImageToResponse(added))
 }
 
 // GetBySlug handles GET /api/admin/news/:slug.
@@ -284,21 +311,7 @@ func (h *NewsHandler) PresignImageUpload(c *gin.Context) {
 // UploadImage handles POST /api/admin/news/image-uploads/file: a photo in the form field
 // "file", for browsers that cannot reach the cloud storage.
 func (h *NewsHandler) UploadImage(c *gin.Context) {
-	// A writer without deadlines (a test recorder) has none to extend.
-	deadlines, now := http.NewResponseController(c.Writer), time.Now()
-	_ = deadlines.SetReadDeadline(now.Add(uploadReadTimeout))
-	_ = deadlines.SetWriteDeadline(now.Add(uploadWriteTimeout))
-
-	form, err := c.MultipartForm()
-	if err != nil {
-		httptransport.WriteError(c, bindError(err))
-
-		return
-	}
-	upload, err := openUpload(form, "file")
-	if err == nil && upload == nil {
-		err = errs.NewValidationError("file", "a photo is required")
-	}
+	_, upload, err := bindPhoto(c)
 	if err != nil {
 		httptransport.WriteError(c, err)
 
@@ -425,6 +438,28 @@ func parseBoolField(raw string) (bool, error) {
 	}
 
 	return value, nil
+}
+
+// bindPhoto reads a form with a required photo in "file"; the caller closes the photo.
+func bindPhoto(c *gin.Context) (*multipart.Form, *service.CoverUpload, error) {
+	// A writer without deadlines (a test recorder) has none to extend.
+	deadlines, now := http.NewResponseController(c.Writer), time.Now()
+	_ = deadlines.SetReadDeadline(now.Add(uploadReadTimeout))
+	_ = deadlines.SetWriteDeadline(now.Add(uploadWriteTimeout))
+
+	form, err := c.MultipartForm()
+	if err != nil {
+		return nil, nil, bindError(err)
+	}
+	upload, err := openUpload(form, "file")
+	if err != nil {
+		return nil, nil, err
+	}
+	if upload == nil {
+		return nil, nil, errs.NewValidationError("file", "a photo is required")
+	}
+
+	return form, upload, nil
 }
 
 // openUpload extracts the optional image file part named field. A missing part

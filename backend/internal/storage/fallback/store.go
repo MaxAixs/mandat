@@ -43,7 +43,7 @@ const (
 const pendingPrefix = "pending/"
 
 // publicPrefixes are the only keys Open serves.
-var publicPrefixes = []string{"covers/", "images/", "ad-formats/"}
+var publicPrefixes = []string{"covers/", "images/", "archive/", "ad-formats/"}
 
 // Files keeps files on the server. internal/repository/postgres implements it.
 type Files interface {
