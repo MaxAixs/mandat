@@ -20,13 +20,13 @@ The superpowers workflow is unchanged; only the model performing each role diffe
 | Role | Model | Agent |
 |------|-------|-------|
 | Brainstorming, plans, code, coordination, fixing review findings | Claude (Claude Code) | primary session |
-| Writing tests (RED step of TDD) | `opencode/hy4-flash-free` | `test-author` opencode agent |
-| Code review | `opencode/hy4-flash-free` | `reviewer` opencode agent |
+| Writing tests (RED step of TDD) | Claude Sonnet | `test-author` subagent (`.claude/agents/test-author.md`) |
+| Code review | Claude Sonnet | `reviewer` subagent (`.claude/agents/reviewer.md`) |
 
-- The primary session runs in Claude Code and dispatches the opencode agents from the repo root:
-  `opencode run --agent test-author "<task brief>"` and `opencode run --agent reviewer "<scope>"`.
-- Tests are written by `test-author`: dispatch it before implementing a task. Fallback: when `test-author`
-  cannot run (e.g. `Free usage limit reached`), the primary agent writes the tests itself, still before the code.
+- The primary session runs in Claude Code and dispatches both subagents with the Agent tool. This is a standing
+  permission from the user for these two roles; other subagents still need an explicit request.
+- Tests are written by `test-author`: dispatch it before implementing a task. Fallback: when it cannot run
+  (e.g. a usage limit), the primary agent writes the tests itself, still before the code.
 - `reviewer` writes its report to `.superpowers/reviews/*.txt` (git-ignored); the primary agent reads that file and fixes the findings.
 - Directory-specific routing rules live in the local `AGENTS.md` (see `backend/AGENTS.md`).
 
