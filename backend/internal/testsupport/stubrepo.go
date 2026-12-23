@@ -201,15 +201,20 @@ func (s *StubRepo) ListPublishedSitemap(_ context.Context) ([]models.SitemapArti
 	entries := []models.SitemapArticle{}
 	for _, item := range s.publishedNewestFirst() {
 		langs := []models.Lang{models.Lang(item.Language)}
+		titles := map[models.Lang]string{models.Lang(item.Language): item.Title}
 		for _, lang := range models.Langs {
 			if lang == models.Lang(item.Language) || string(lang) == item.Language {
 				continue
 			}
 			if translation := item.Translations[lang]; translation != nil && translation.Status == models.TranslationDone {
 				langs = append(langs, lang)
+				titles[lang] = translation.Title
 			}
 		}
-		entries = append(entries, models.SitemapArticle{Slug: item.Slug, Langs: langs})
+		entries = append(entries, models.SitemapArticle{
+			Slug: item.Slug, Langs: langs, Titles: titles,
+			PublishedAt: item.PublishedAt, UpdatedAt: item.UpdatedAt,
+		})
 	}
 
 	return entries, nil

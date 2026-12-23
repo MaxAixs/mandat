@@ -135,10 +135,15 @@ type SEODuplicates struct {
 	Slug bool
 }
 
-// SitemapArticle is a published article's slug and the languages it can be read in.
+// SitemapArticle is what the sitemaps need of a published article.
 type SitemapArticle struct {
 	Slug  string
 	Langs []Lang
+	// Titles holds the headline in each of Langs.
+	Titles      map[Lang]string
+	PublishedAt *time.Time
+	// UpdatedAt is the latest change of the article or of a done translation.
+	UpdatedAt time.Time
 }
 
 // ListFilter selects a window of news: up to Limit rows after skipping Offset.

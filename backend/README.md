@@ -297,6 +297,10 @@ Facebook, Viber) do not run the SPA, so article pages — `/news/<slug>`, `/ru/n
 `description`, Open Graph (`og:title`, `og:description`, `og:image`, …), `twitter:card`,
 `canonical` and `hreflang` (the last two need `site.base_url`).
 
+- The article page carries its title and text in the HTML, so crawlers can read it
+  without running JavaScript; React replaces it on load.
+- `/sitemap.xml` dates every article with `lastmod`; `/news-sitemap.xml` lists the articles
+  published in the last two days for Google News. `robots.txt` names both.
 - An old slug answers `301` to the current one; a missing article answers `404` with `noindex`.
 - `/assets/*` is cached for a year (Vite names them by content); pages are `no-cache`.
 - Pages carry their own CSP: inline scripts of `index.html` are allowed by SHA-256 hash
@@ -333,14 +337,13 @@ rate_limit:
   window: 1m         # at least 1s
 ```
 
-**Client IP behind Cloudflare.** The real IP is read from `http.client_ip_headers`
-(default `CF-Connecting-IP`; an empty list honours no header) only when the TCP
-peer is in `http.trusted_proxies`.
-The default empty list trusts nobody, so the peer address is used and spoofed
-`CF-Connecting-IP` / `X-Forwarded-For` headers are ignored. The shipped `config.yaml` lists the
-Cloudflare ranges (https://www.cloudflare.com/ips/); add the address of any reverse
-proxy between Cloudflare and the API, and refresh the list if Cloudflare changes it —
-otherwise traffic from unlisted edges shares the limit of the edge IP.
+**Client IP behind the reverse proxy.** The real IP is read from `http.client_ip_headers`
+only when the TCP peer is in `http.trusted_proxies`; the defaults trust nobody. The shipped
+`config.yaml` reads `X-Forwarded-For` and trusts Docker's private networks (Caddy) and the
+Cloudflare ranges (https://www.cloudflare.com/ips/). Without this every visitor shares
+Caddy's address and one limit. `deploy/Caddyfile` lists the same Cloudflare ranges, so
+Caddy keeps the visitor's address when Cloudflare is in front; refresh both lists together.
+The server's `/opt/mandat/Caddyfile` is a copy that the CI deploy does not update.
 The same client IP drives the per-IP login attempt limit.
 
 Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,

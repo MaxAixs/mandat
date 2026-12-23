@@ -149,7 +149,8 @@ func TestSite_ArticlePageCarriesPreviewTags(t *testing.T) {
 	assert.Contains(t, body, `<meta property="og:image" content="https://cdn.example.com/cover.webp">`)
 	assert.Contains(t, body, `<link rel="canonical" href="https://mandat.example/news/kyiv-news">`)
 	assert.Contains(t, body, `hreflang="en" href="https://mandat.example/en/news/kyiv-news"`)
-	assert.Contains(t, body, `<div id="root"></div>`)
+	assert.Contains(t, body, `<div id="root"><article`, "the article text is in the HTML")
+	assert.Contains(t, body, "<h1>Новина з Києва</h1>")
 }
 
 func TestSite_ArticlePageUsesCustomTabTitleInTitleTag(t *testing.T) {
@@ -420,4 +421,31 @@ func TestSite_HeadAnswersLikeGet(t *testing.T) {
 	rec := getSite(router, http.MethodHead, "/news/kyiv-news")
 
 	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestSite_NewsSitemapXML(t *testing.T) {
+	pages := sitePages()
+	published := time.Now().Add(-time.Hour)
+	pages.sitemapEntries = []models.SitemapArticle{{
+		Slug: "fresh", Langs: []models.Lang{models.LangUA},
+		Titles: map[models.Lang]string{models.LangUA: "Свіжа новина"}, PublishedAt: &published,
+	}}
+	router := setupSiteRouter(t, pages)
+
+	rec := getSite(router, http.MethodGet, "/news-sitemap.xml")
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Header().Get("Content-Type"), "application/xml")
+	assert.Contains(t, rec.Body.String(), "https://mandat.example/news/fresh")
+	assert.Contains(t, rec.Body.String(), "Свіжа новина")
+}
+
+func TestSite_NewsSitemapFailureReturns503(t *testing.T) {
+	pages := sitePages()
+	pages.sitemapErr = errors.New("db down")
+	router := setupSiteRouter(t, pages)
+
+	rec := getSite(router, http.MethodGet, "/news-sitemap.xml")
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 }

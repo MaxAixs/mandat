@@ -1,6 +1,7 @@
 package site
 
 import (
+	"html"
 	"net/url"
 	"strings"
 	"time"
@@ -53,6 +54,8 @@ type Meta struct {
 	NoIndex       bool
 	// JSONLD is a ready-to-inline JSON-LD object; empty writes no script tag.
 	JSONLD string
+	// Body is ready HTML placed inside the root element until React replaces it.
+	Body string
 }
 
 // Alternate is one hreflang link.
@@ -125,6 +128,7 @@ func ArticleMeta(baseURL string, news *models.News, langs []models.Lang) Meta {
 		meta.Alternates = alternates(baseURL, news.Slug, langs)
 	}
 	meta.JSONLD = newsArticleJSON(news, meta)
+	meta.Body = articleBody(news)
 
 	return meta
 }
@@ -151,6 +155,23 @@ func alternates(baseURL string, slug string, langs []models.Lang) []Alternate {
 	}
 
 	return append(result, Alternate{HrefLang: xDefault, URL: baseURL + ArticlePath(fallback, slug)})
+}
+
+// articleBody is the headline and paragraphs of an article as escaped HTML; the inline
+// style keeps it readable for the moment before the app takes over.
+func articleBody(news *models.News) string {
+	var b strings.Builder
+	b.WriteString(`<article style="max-width:810px;margin:0 auto;padding:24px;line-height:2">`)
+	b.WriteString("<h1>" + html.EscapeString(news.Title) + "</h1>")
+	// Paragraphs are the non-empty lines, as in the frontend's placeMedia.
+	for _, line := range strings.Split(news.Text, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			b.WriteString("<p>" + html.EscapeString(line) + "</p>")
+		}
+	}
+	b.WriteString("</article>")
+
+	return b.String()
 }
 
 // absoluteURL keeps an absolute URL and prefixes a site-relative one with baseURL;

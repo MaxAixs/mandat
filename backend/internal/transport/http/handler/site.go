@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/maxaixs/mandat/backend/internal/errs"
@@ -76,6 +77,10 @@ func (h *SiteHandler) Fallback(c *gin.Context) {
 		h.serveSitemap(c)
 		return
 	}
+	if requestPath == "/news-sitemap.xml" {
+		h.serveNewsSitemap(c)
+		return
+	}
 	if h.serveFile(c, requestPath) {
 		return
 	}
@@ -102,8 +107,20 @@ func (h *SiteHandler) serveRobots(c *gin.Context) {
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", site.Robots(h.publicBase(c)))
 }
 
-// serveSitemap writes sitemap.xml from the published articles; a lookup failure is a 503.
+// serveSitemap writes sitemap.xml from the published articles.
 func (h *SiteHandler) serveSitemap(c *gin.Context) {
+	h.writeSitemap(c, site.Sitemap)
+}
+
+// serveNewsSitemap writes the Google News sitemap of the latest articles.
+func (h *SiteHandler) serveNewsSitemap(c *gin.Context) {
+	h.writeSitemap(c, func(baseURL string, entries []models.SitemapArticle) []byte {
+		return site.NewsSitemap(baseURL, entries, time.Now())
+	})
+}
+
+// writeSitemap builds a sitemap from the published articles; a lookup failure is a 503.
+func (h *SiteHandler) writeSitemap(c *gin.Context, build func(string, []models.SitemapArticle) []byte) {
 	entries, err := h.svc.ListPublishedSitemap(c.Request.Context())
 	if err != nil {
 		h.writePage(c, http.StatusServiceUnavailable, h.shell.Render(site.NotFoundMeta(h.shell.DefaultTitle())))
@@ -111,7 +128,7 @@ func (h *SiteHandler) serveSitemap(c *gin.Context) {
 	}
 
 	c.Header("Cache-Control", fileCacheControl)
-	c.Data(http.StatusOK, "application/xml; charset=utf-8", site.Sitemap(h.publicBase(c), entries))
+	c.Data(http.StatusOK, "application/xml; charset=utf-8", build(h.publicBase(c), entries))
 }
 
 // publicBase returns the configured origin, else https:// plus the request host.

@@ -24,6 +24,7 @@ const (
 	titleClose     = "</title>"
 	scriptOpen     = "<script"
 	scriptClose    = "</script>"
+	rootOpen       = `<div id="root">`
 )
 
 // Fixed parts of the page CSP: the script hashes follow scriptSrc, the upload origins connectSrc.
@@ -106,7 +107,12 @@ func (s *Shell) Render(meta Meta) []byte {
 	}
 	b.WriteString(s.beforeTitle)
 	writeHeadTags(&b, meta)
-	b.WriteString(s.afterTitle)
+	// The first root element gets the body; an index.html without one is left as is.
+	head, tail, found := strings.Cut(s.afterTitle, rootOpen)
+	b.WriteString(head)
+	if found {
+		b.WriteString(rootOpen + meta.Body + tail)
+	}
 
 	return []byte(b.String())
 }

@@ -216,17 +216,19 @@ func (r *NewsRepo) ListPublished(ctx context.Context, filter models.ListFilter) 
 	return items, nil
 }
 
-// ListPublishedSitemap lists every published article's slug with its original and done
-// translation languages in site order.
+// ListPublishedSitemap lists every published article's slug, headlines and dates with its
+// original and done translation languages in site order.
 func (r *NewsRepo) ListPublishedSitemap(ctx context.Context) ([]models.SitemapArticle, error) {
 	const fc = "newsRepo_ListPublishedSitemap"
 
-	rows, err := r.pool.Query(ctx, `SELECT n.slug, n.language,
-		COALESCE(array_agg(t.lang ORDER BY t.lang) FILTER (WHERE t.status = 'done'), '{}')
+	rows, err := r.pool.Query(ctx, `SELECT n.slug, n.language, n.title, n.published_at,
+		GREATEST(n.updated_at, max(t.updated_at) FILTER (WHERE t.status = 'done')),
+		COALESCE(array_agg(t.lang ORDER BY t.lang) FILTER (WHERE t.status = 'done'), '{}'),
+		COALESCE(array_agg(t.title ORDER BY t.lang) FILTER (WHERE t.status = 'done'), '{}')
 		FROM news n
 		LEFT JOIN news_translations t ON t.news_id = n.id
 		WHERE n.status = $1
-		GROUP BY n.id, n.slug, n.language
+		GROUP BY n.id
 		ORDER BY n.published_at DESC NULLS LAST, n.id DESC`, models.StatusPublished)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, mapError(err, errs.ErrNewsNotFound))
@@ -236,24 +238,30 @@ func (r *NewsRepo) ListPublishedSitemap(ctx context.Context) ([]models.SitemapAr
 	entries := []models.SitemapArticle{}
 	for rows.Next() {
 		var (
-			slug       string
+			entry      models.SitemapArticle
 			original   string
+			title      string
 			translated []string
+			titles     []string
 		)
-		if err := rows.Scan(&slug, &original, &translated); err != nil {
+		if err := rows.Scan(
+			&entry.Slug, &original, &title, &entry.PublishedAt, &entry.UpdatedAt, &translated, &titles,
+		); err != nil {
 			return nil, fmt.Errorf("%s: scan: %w", fc, err)
 		}
-		done := make(map[string]bool, len(translated))
-		for _, lang := range translated {
-			done[lang] = true
+		done := make(map[string]string, len(translated))
+		for i, lang := range translated {
+			done[lang] = titles[i]
 		}
-		langs := make([]models.Lang, 0, len(models.Langs))
+		done[original] = title
+		entry.Titles = make(map[models.Lang]string, len(done))
 		for _, lang := range models.Langs {
-			if string(lang) == original || done[string(lang)] {
-				langs = append(langs, lang)
+			if text, ok := done[string(lang)]; ok {
+				entry.Langs = append(entry.Langs, lang)
+				entry.Titles[lang] = text
 			}
 		}
-		entries = append(entries, models.SitemapArticle{Slug: slug, Langs: langs})
+		entries = append(entries, entry)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%s: rows: %w", fc, err)
