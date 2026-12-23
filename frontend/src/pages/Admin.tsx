@@ -43,6 +43,7 @@ import { CATEGORIES } from '@/constants'
 import { ADVERTISING_ADMIN_SECTION } from '@/constants/advertising'
 import { CONTACTS_ADMIN_SECTION } from '@/constants/contacts'
 import useAuth from '@/hooks/use-auth'
+import { savedOnServer } from '@/lib/server-media'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -73,6 +74,9 @@ import {
 import type { AdminNews, Category, NewsFormValues, NewsStatus } from '@/types'
 
 const PAGE_SIZE = 20
+
+const SAVED_ON_SERVER_NOTICE =
+  'Новину збережено. Хмарне сховище недоступне, тому нові фото поки зберігаються на сервері сайту.'
 
 type AdminSection = 'news' | 'images' | 'ads' | 'contacts'
 
@@ -173,6 +177,7 @@ export default function Admin() {
   const [editingArticle, setEditingArticle] = useState<AdminNews | undefined>()
   const [saving, setSaving] = useState(false)
   const [mutationError, setMutationError] = useState<string | null>(null)
+  const [saveNotice, setSaveNotice] = useState<string | null>(null)
   const [deletingArticle, setDeletingArticle] = useState<AdminNews | null>(null)
   // A translation saved or polled in the editor refreshes its row in the list.
   const replaceArticle = useCallback((next: AdminNews) => {
@@ -241,14 +246,17 @@ export default function Admin() {
   const saveArticle = async (values: NewsFormValues) => {
     setSaving(true)
     setMutationError(null)
+    setSaveNotice(null)
 
     try {
       if (editingArticle) {
-        await updateNews(editingArticle.slug, values)
+        const saved = await updateNews(editingArticle.slug, values)
+        if (savedOnServer(editingArticle, saved)) setSaveNotice(SAVED_ON_SERVER_NOTICE)
         setEditorOpen(false)
         await loadNews()
       } else {
-        await createNews(values)
+        const saved = await createNews(values)
+        if (savedOnServer(null, saved)) setSaveNotice(SAVED_ON_SERVER_NOTICE)
         setEditorOpen(false)
         setQuery('')
         const alreadyOnFirstPage = page === 1 && status === 'all' && category === values.category
@@ -487,6 +495,12 @@ export default function Admin() {
                     </Button>
                   </div>
                 </div>
+
+                {saveNotice && (
+                  <p role="status" className="border-t border-mandat-line bg-mandat-bg px-5 py-3 text-sm text-mandat-muted">
+                    {saveNotice}
+                  </p>
+                )}
 
                 <div className="overflow-x-auto">
                   <Table className="min-w-[920px]">

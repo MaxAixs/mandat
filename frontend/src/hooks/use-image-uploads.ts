@@ -1,9 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { getNewsErrorMessage, MAX_IMAGES, requestImageUpload, uploadFile } from '@/api/news'
+import {
+  getNewsErrorMessage,
+  MAX_IMAGES,
+  requestImageUpload,
+  uploadFile,
+  uploadImageToServer,
+} from '@/api/news'
 import { fileNameFromUrl, normalizeFileName } from '@/lib/file-name'
 import { validateImageFile, validateImageLink } from '@/lib/news-validation'
 import type { NewsImage } from '@/types'
+
+// A direct upload without progress for this long goes through the server instead.
+const DIRECT_STALL_MS = 20_000
+
+// Shown beside a photo that reached the storage in a roundabout way.
+const FALLBACK_WARNINGS = {
+  server: 'Хмарне сховище недоступне. Фото збережено на сервері сайту, у хмару воно перейде автоматично.',
+  cloud: 'Напряму в хмару завантажити не вдалося, тому фото завантажено через сервер сайту.',
+}
 
 export interface ImageItem {
   id: string
@@ -15,6 +30,8 @@ export interface ImageItem {
   /** Uploaded share of the file, 0..1. */
   progress: number
   error: string | null
+  /** The photo is usable, but was not uploaded the usual way. */
+  warning: string | null
   /** Optional photo caption and author, sent with the image. */
   caption: string
   author: string
@@ -25,8 +42,8 @@ export interface ImageItem {
 }
 
 // useImageUploads keeps the editor's ordered image list: saved images, files uploading
-// straight to storage and pasted links, each with its caption and author. Unmounting aborts
-// running uploads.
+// straight to storage (or through the server when that fails) and pasted links, each with its
+// caption and author. Unmounting aborts running uploads.
 export default function useImageUploads(initial: NewsImage[]) {
   const [items, setItems] = useState<ImageItem[]>(() =>
     initial.map((image, index) => ({
@@ -36,6 +53,7 @@ export default function useImageUploads(initial: NewsImage[]) {
       status: 'ready',
       progress: 1,
       error: null,
+      warning: null,
       caption: image.caption ?? '',
       author: image.author ?? '',
       fileName: fileNameFromUrl(image.url),
@@ -64,11 +82,22 @@ export default function useImageUploads(initial: NewsImage[]) {
   const upload = async (id: string, file: File) => {
     const controller = new AbortController()
     controllers.current.set(id, controller)
+    const onProgress = (progress: number) => patch(id, { progress })
 
     try {
       const target = await requestImageUpload(file)
-      await uploadFile(target.upload_url, file, (progress) => patch(id, { progress }), controller.signal)
-      patch(id, { value: target.key, status: 'ready', progress: 1 })
+      let value = target.key
+      let warning: string | null = null
+      try {
+        await uploadFile(target.upload_url, file, onProgress, controller.signal, DIRECT_STALL_MS)
+      } catch (error) {
+        if (controller.signal.aborted) throw error
+        patch(id, { progress: 0 })
+        const stored = await uploadImageToServer(file, onProgress, controller.signal)
+        value = stored.key
+        warning = FALLBACK_WARNINGS[stored.stored_on]
+      }
+      patch(id, { value, warning, status: 'ready', progress: 1 })
     } catch (error) {
       if (!controller.signal.aborted) patch(id, { status: 'error', error: getNewsErrorMessage(error) })
     } finally {
@@ -94,6 +123,7 @@ export default function useImageUploads(initial: NewsImage[]) {
         status: invalid ? 'error' : 'uploading',
         progress: 0,
         error: invalid,
+        warning: null,
         caption: '',
         author: '',
         fileName: '',
@@ -123,6 +153,7 @@ export default function useImageUploads(initial: NewsImage[]) {
         status: 'ready',
         progress: 1,
         error: null,
+        warning: null,
         caption: credits.caption ?? '',
         author: credits.author ?? '',
         fileName: '',

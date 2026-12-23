@@ -30,6 +30,13 @@ export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 
 const UPLOAD_CANCELLED = 'Завантаження скасовано.'
+const UPLOAD_NETWORK_ERROR = 'Не вдалося завантажити файл: помилка мережі.'
+
+/** A photo sent through the server; stored_on is 'server' while the cloud storage is unavailable. */
+export interface ServerImageUpload {
+  key: string
+  stored_on: 'cloud' | 'server'
+}
 
 export interface NewsListResponse {
   items: AdminNews[]
@@ -223,47 +230,53 @@ export function requestImageUpload(file: { type: string; size: number }): Promis
   })
 }
 
-// uploadFile PUTs file to a presigned URL, reporting progress as a 0..1 fraction.
-// XHR is used because fetch cannot report upload progress.
-export function uploadFile(
+// uploadFile PUTs file to a presigned URL, reporting progress as a 0..1 fraction. With stallMs
+// an upload that makes no progress for that long is aborted as a network error.
+export async function uploadFile(
   uploadUrl: string,
   file: Blob,
   onProgress?: (fraction: number) => void,
   signal?: AbortSignal,
+  stallMs?: number,
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Error(UPLOAD_CANCELLED))
-      return
-    }
+  const xhr = await sendUpload(
+    'PUT',
+    uploadUrl,
+    file,
+    (request) => request.setRequestHeader('Content-Type', file.type),
+    { onProgress, signal, stallMs },
+  )
+  if (!isSuccess(xhr)) throw new Error(`Не вдалося завантажити файл (${xhr.status}).`)
+}
 
-    const xhr = new XMLHttpRequest()
-    const onAbort = () => xhr.abort()
+// uploadImageToServer sends a photo through the site's server, for when the browser cannot
+// reach the storage itself; stored_on tells where the server put it.
+export async function uploadImageToServer(
+  file: Blob,
+  onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<ServerImageUpload> {
+  const form = new FormData()
+  form.append('file', file)
+  const xhr = await sendUpload(
+    'POST',
+    `${NEWS_API_URL}/image-uploads/file`,
+    form,
+    (request) => {
+      request.withCredentials = true
+    },
+    { onProgress, signal },
+  )
+  if (isSuccess(xhr)) return JSON.parse(xhr.responseText) as ServerImageUpload
 
-    xhr.open('PUT', uploadUrl)
-    xhr.setRequestHeader('Content-Type', file.type)
-    xhr.upload.addEventListener('progress', (event) => {
-      if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total)
-    })
-    xhr.addEventListener('load', () => {
-      signal?.removeEventListener('abort', onAbort)
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve()
-      } else {
-        reject(new Error(`Не вдалося завантажити файл (${xhr.status}).`))
-      }
-    })
-    xhr.addEventListener('error', () => {
-      signal?.removeEventListener('abort', onAbort)
-      reject(new Error('Не вдалося завантажити файл: помилка мережі.'))
-    })
-    xhr.addEventListener('abort', () => {
-      signal?.removeEventListener('abort', onAbort)
-      reject(new Error(UPLOAD_CANCELLED))
-    })
-    signal?.addEventListener('abort', onAbort)
-    xhr.send(file)
-  })
+  if (xhr.status === 401) window.dispatchEvent(new Event('mandat:unauthorized'))
+  let message: string | undefined
+  try {
+    message = (JSON.parse(xhr.responseText) as ApiErrorPayload | null)?.error?.message
+  } catch {
+    // A proxy's error page is not JSON.
+  }
+  throw new Error(message ?? `Не вдалося завантажити файл (${xhr.status}).`)
 }
 
 // getAdminNews loads one article with its translations for the editor.
@@ -328,6 +341,71 @@ export function deleteNews(slug: string): Promise<void> {
 
 export function getNewsErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Сталася невідома помилка. Спробуйте ще раз.'
+}
+
+// sendUpload sends body and resolves with the finished request, whatever its status; a network
+// failure, a stall and a cancelled signal reject. XHR is used because fetch cannot report
+// upload progress.
+function sendUpload(
+  method: 'PUT' | 'POST',
+  url: string,
+  body: Blob | FormData,
+  prepare: (xhr: XMLHttpRequest) => void,
+  { onProgress, signal, stallMs }: {
+    onProgress?: (fraction: number) => void
+    signal?: AbortSignal
+    stallMs?: number
+  },
+): Promise<XMLHttpRequest> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error(UPLOAD_CANCELLED))
+      return
+    }
+
+    const xhr = new XMLHttpRequest()
+    let stalled = false
+    let stallTimer: ReturnType<typeof setTimeout> | undefined
+    const onAbort = () => xhr.abort()
+    const restartStallTimer = () => {
+      clearTimeout(stallTimer)
+      if (!stallMs) return
+      stallTimer = setTimeout(() => {
+        stalled = true
+        xhr.abort()
+      }, stallMs)
+    }
+    const finish = () => {
+      clearTimeout(stallTimer)
+      signal?.removeEventListener('abort', onAbort)
+    }
+
+    xhr.open(method, url)
+    prepare(xhr)
+    xhr.upload.addEventListener('progress', (event) => {
+      restartStallTimer()
+      if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total)
+    })
+    xhr.addEventListener('load', () => {
+      finish()
+      resolve(xhr)
+    })
+    xhr.addEventListener('error', () => {
+      finish()
+      reject(new Error(UPLOAD_NETWORK_ERROR))
+    })
+    xhr.addEventListener('abort', () => {
+      finish()
+      reject(new Error(stalled ? UPLOAD_NETWORK_ERROR : UPLOAD_CANCELLED))
+    })
+    signal?.addEventListener('abort', onAbort)
+    restartStallTimer()
+    xhr.send(body)
+  })
+}
+
+function isSuccess(xhr: XMLHttpRequest): boolean {
+  return xhr.status >= 200 && xhr.status < 300
 }
 
 // setLang adds lang= for ru and en; Ukrainian is the API default.

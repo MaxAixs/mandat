@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-upload-fallback-tests"
+  },
+  "include": ["../upload-fallback.test.tsx", "assets.d.ts", "../../src/lib/server-media.ts"]
+}

@@ -89,6 +89,11 @@ export default function NewsImagesField({
                       {item.error}
                     </p>
                   )}
+                  {item.warning && (
+                    <p role="status" className="text-xs text-mandat-muted">
+                      {item.warning}
+                    </p>
+                  )}
                   <div className="mt-auto flex justify-end gap-1">
                     <Button
                       type="button"
