@@ -70,7 +70,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { AdminNews, Category, NewsFormValues } from '@/types'
+import type { AdminNews, Category, NewsFormValues, NewsStatus } from '@/types'
 
 const PAGE_SIZE = 20
 
@@ -96,8 +96,9 @@ const viewsFormatter = new Intl.NumberFormat('uk-UA', {
   maximumFractionDigits: 1,
 })
 
-/** Admin list filter value that shows every category. */
+/** Admin list filters that show every category or every status. */
 const ALL_CATEGORIES = 'all'
+type StatusFilter = 'all' | NewsStatus
 
 /** Main-event badge icon per category, so editors tell category mains apart. */
 const mainEventIconByCategory: Record<Category, LucideIcon> = {
@@ -162,6 +163,7 @@ export default function Admin() {
   const navigate = useNavigate()
   const [articles, setArticles] = useState<AdminNews[]>([])
   const [query, setQuery] = useState('')
+  const [status, setStatus] = useState<StatusFilter>('all')
   const [section, setSection] = useState<AdminSection>('news')
   const [category, setCategory] = useState<Category | typeof ALL_CATEGORIES>(ALL_CATEGORIES)
   const [page, setPage] = useState(1)
@@ -191,7 +193,7 @@ export default function Admin() {
       const result = await listNews(
         page,
         PAGE_SIZE,
-        undefined,
+        status === 'all' ? undefined : status,
         category === ALL_CATEGORIES ? undefined : category,
       )
       if (currentRequest === requestId.current) setArticles(result.items)
@@ -203,7 +205,7 @@ export default function Admin() {
     } finally {
       if (currentRequest === requestId.current) setLoading(false)
     }
-  }, [page, category])
+  }, [page, category, status])
 
   // The news list is not fetched while another section is open; switching back reloads it.
   useEffect(() => {
@@ -221,6 +223,7 @@ export default function Admin() {
   }, [articles, query])
 
   const publishedCount = articles.filter((article) => article.status === 'published').length
+  const draftCount = articles.length - publishedCount
   const hasNextPage = articles.length === PAGE_SIZE
 
   const openCreateDialog = () => {
@@ -248,8 +251,9 @@ export default function Admin() {
         await createNews(values)
         setEditorOpen(false)
         setQuery('')
-        const alreadyOnFirstPage = page === 1 && category === values.category
+        const alreadyOnFirstPage = page === 1 && status === 'all' && category === values.category
         setPage(1)
+        setStatus('all')
         setCategory(values.category)
         if (alreadyOnFirstPage) await loadNews()
       }
@@ -293,6 +297,7 @@ export default function Admin() {
   const stats = [
     { label: 'Новин на сторінці', value: articles.length.toString(), icon: Newspaper },
     { label: 'Опубліковано на сторінці', value: publishedCount.toString(), icon: FileText },
+    { label: 'Чернетки на сторінці', value: draftCount.toString(), icon: FileEdit },
   ]
 
   return (
@@ -402,7 +407,7 @@ export default function Admin() {
                 </Button>
               </div>
 
-              <section aria-label="Статистика" className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <section aria-label="Статистика" className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {stats.map(({ label, value, icon: Icon }, index) => (
                   <div
                     key={label}
@@ -434,7 +439,23 @@ export default function Admin() {
                       className="h-10 rounded-none border-mandat-line bg-mandat-bg pl-10 text-mandat-text placeholder:text-mandat-muted focus-visible:ring-mandat-red-bright/30"
                     />
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Select
+                      value={status}
+                      onValueChange={(value) => {
+                        setStatus(value as StatusFilter)
+                        setPage(1)
+                      }}
+                    >
+                      <SelectTrigger aria-label="Фільтр за статусом" className="h-10 flex-1 rounded-none border-mandat-line bg-mandat-bg text-mandat-text sm:w-48 sm:flex-none">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-none border-mandat-line bg-mandat-surface text-mandat-text">
+                        <SelectItem value="all">Усі статуси</SelectItem>
+                        <SelectItem value="published">Опубліковано</SelectItem>
+                        <SelectItem value="draft">Чернетки</SelectItem>
+                      </SelectContent>
+                    </Select>
                     <Select
                       value={category}
                       onValueChange={(value) => {
@@ -442,7 +463,7 @@ export default function Admin() {
                         setPage(1)
                       }}
                     >
-                      <SelectTrigger aria-label="Фільтр за категорією" className="h-10 flex-1 rounded-none border-mandat-line bg-mandat-bg text-mandat-text md:w-56 md:flex-none">
+                      <SelectTrigger aria-label="Фільтр за категорією" className="h-10 flex-1 rounded-none border-mandat-line bg-mandat-bg text-mandat-text sm:w-56 sm:flex-none">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent className="rounded-none border-mandat-line bg-mandat-surface text-mandat-text">

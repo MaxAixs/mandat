@@ -143,6 +143,24 @@ function selectedOptionLabel(html: string): string | undefined {
   return undefined
 }
 
+/** Slice the admin markup to the category filter: the status Select renders before it. */
+function adminCategoryFilterMarkup(html: string): string {
+  const marker = 'aria-label="Фільтр за категорією"'
+  const start = html.indexOf(marker)
+
+  assert.ok(
+    start >= 0,
+    `expected the admin category filter marker «${marker}» in:\n${html}`,
+  )
+  const end = html.indexOf('<select', start)
+
+  assert.ok(
+    end > start,
+    `expected a native <select> after the admin category filter in:\n${html}`,
+  )
+  return html.slice(start, end)
+}
+
 const authValue = {
   user: { id: 'staff-1', login: 'editor', role: 'admin' as const },
   loading: false,
@@ -270,24 +288,25 @@ test('Rubric removal: new-article editor defaults to «Міжнародні но
 
 test('Rubric removal: admin category filter offers «Усі» and no «Новини»', async () => {
   const html = await renderAdmin()
-  const options = selectOptionLabels(html)
+  const categoryFilter = adminCategoryFilterMarkup(html)
+  const options = selectOptionLabels(categoryFilter)
 
   assert.ok(
     options.length > 0,
-    `expected the admin category filter to render its options in:\n${html}`,
+    `expected the admin category filter to render its options in:\n${categoryFilter}`,
   )
   assert.ok(
     options.includes('Усі'),
-    `expected the admin filter to offer «Усі», got [${options.join(', ')}] in:\n${html}`,
+    `expected the admin filter to offer «Усі», got [${options.join(', ')}] in:\n${categoryFilter}`,
   )
   assert.equal(
     options.includes('Новини'),
     false,
-    `expected the admin filter to stop offering «Новини», got [${options.join(', ')}] in:\n${html}`,
+    `expected the admin filter to stop offering «Новини», got [${options.join(', ')}] in:\n${categoryFilter}`,
   )
   assert.equal(
-    selectedOptionLabel(html),
+    selectedOptionLabel(categoryFilter),
     'Усі',
-    `expected the admin filter to default to «Усі» in:\n${html}`,
+    `expected the admin filter to default to «Усі» in:\n${categoryFilter}`,
   )
 })

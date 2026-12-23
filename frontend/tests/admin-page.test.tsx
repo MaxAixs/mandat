@@ -149,25 +149,35 @@ function visibleText(html: string): string {
     .trim()
 }
 
-test('Admin renders the stats without a «Чернетки на сторінці» card', async () => {
+function statCardValue(stats: string, label: string): string | undefined {
+  const card = stats.split('class="relative overflow-hidden').find((entry) => entry.includes(label))
+  if (!card) return undefined
+  const afterLabel = card.slice(card.indexOf(label) + label.length)
+
+  return /<div[^>]*>\s*(\d+)\s*<\/div>/.exec(afterLabel)?.[1]
+}
+
+test('Admin renders a «Чернетки на сторінці» card counting non-published articles', async () => {
   const html = await renderAdmin([
-    makeArticle({ id: 'published', slug: 'published', status: 'published' }),
-    makeArticle({ id: 'draft', slug: 'draft', status: 'draft' }),
+    makeArticle({ id: 'published', slug: 'published', title: 'Опублікована', status: 'published' }),
+    makeArticle({ id: 'draft', slug: 'draft', title: 'Чернетка', status: 'draft' }),
+    makeArticle({
+      id: 'scheduled',
+      slug: 'scheduled',
+      title: 'Запланована',
+      status: 'draft',
+      publish_at: '2099-06-15T09:00:00.000Z',
+    }),
   ])
   const stats = sectionByLabel(html, 'Статистика')
 
   assert.ok(stats, `expected the stats section in:\n${html}`)
-  assert.ok(
-    stats.includes('Новин на сторінці'),
-    `expected the «Новин на сторінці» stat to remain in:\n${stats}`,
-  )
-  assert.ok(
-    stats.includes('Опубліковано на сторінці'),
-    `expected the «Опубліковано на сторінці» stat to remain in:\n${stats}`,
-  )
-  assert.ok(
-    !stats.includes('Чернетки на сторінці'),
-    `expected no «Чернетки на сторінці» stat in:\n${stats}`,
+  assert.equal(statCardValue(stats, 'Новин на сторінці'), '3', `expected all 3 articles in:\n${stats}`)
+  assert.equal(statCardValue(stats, 'Опубліковано на сторінці'), '1', `expected 1 published article in:\n${stats}`)
+  assert.equal(
+    statCardValue(stats, 'Чернетки на сторінці'),
+    '2',
+    `expected 2 drafts (plain and scheduled) in:\n${stats}`,
   )
 })
 

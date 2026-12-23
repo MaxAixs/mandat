@@ -188,6 +188,28 @@ function selectOptionLabels(html: string): string[] {
   return Array.from(matches, (match) => visibleText(match[1]))
 }
 
+/**
+ * Slice the static markup to the category filter's Radix option list. The
+ * restored status Select renders before the category Select, so reading
+ * options across the whole page would also pick up status options.
+ */
+function categoryFilterMarkup(html: string): string {
+  const marker = 'aria-label="Фільтр за категорією"'
+  const start = html.indexOf(marker)
+
+  assert.ok(
+    start >= 0,
+    `Admin page: expected the category filter marker «${marker}» in:\n${html}`,
+  )
+  const end = html.indexOf('<select', start)
+
+  assert.ok(
+    end > start,
+    `Admin page: expected a native <select> after the category filter in:\n${html}`,
+  )
+  return html.slice(start, end)
+}
+
 function sectionNavs(html: string): string[] {
   const matches = html.matchAll(/<nav[^>]*aria-label="Розділи адмінпанелі"[^>]*>([\s\S]*?)<\/nav>/g)
 
@@ -210,7 +232,7 @@ function navButtons(navHtml: string): NavButton[] {
 
 test('Admin page category filter offers only news rubrics without «Реклама»', async () => {
   const html = await renderAdmin()
-  const options = selectOptionLabels(html)
+  const options = selectOptionLabels(categoryFilterMarkup(html))
   const expectedOptions = [
     'Усі'.toLocaleLowerCase('uk'),
     ...CATEGORIES.map((category) => category.toLocaleLowerCase('uk')),
@@ -243,7 +265,7 @@ test('Admin page category filter offers only news rubrics without «Реклам
 
 test('Admin page category filter still offers every news rubric', async () => {
   const html = await renderAdmin()
-  const options = selectOptionLabels(html)
+  const options = selectOptionLabels(categoryFilterMarkup(html))
 
   for (const category of CATEGORIES) {
     assert.ok(

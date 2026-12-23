@@ -53,6 +53,7 @@ moduleInternals._load = function loadWithInlineDialogPortal(request, ...rest) {
 interface DomWindow {
   document: Document
   navigator: Navigator
+  Element: typeof Element
   HTMLElement: typeof HTMLElement
   HTMLInputElement: typeof HTMLInputElement
   HTMLTextAreaElement: typeof HTMLTextAreaElement
@@ -83,6 +84,7 @@ const DOM_GLOBALS = [
   'MouseEvent',
   'KeyboardEvent',
   'MutationObserver',
+  'requestAnimationFrame',
   'getComputedStyle',
   'localStorage',
 ] as const
@@ -97,10 +99,15 @@ function installDom(win: DomWindow): void {
     name,
     Object.getOwnPropertyDescriptor(globalThis, name),
   ])
+  // Radix Select focuses the selected option after opening, which calls
+  // scrollIntoView; jsdom does not implement it.
+  win.Element.prototype.scrollIntoView = () => {}
+
   const values: Record<string, unknown> = {
     window: win,
     document: win.document,
     navigator: win.navigator,
+    Element: win.Element,
     HTMLElement: win.HTMLElement,
     HTMLInputElement: win.HTMLInputElement,
     HTMLTextAreaElement: win.HTMLTextAreaElement,
@@ -117,6 +124,8 @@ function installDom(win: DomWindow): void {
       unobserve() {}
       disconnect() {}
     },
+    requestAnimationFrame: (callback: FrameRequestCallback) =>
+      setTimeout(() => callback(Date.now()), 0) as unknown as number,
     getComputedStyle: win.getComputedStyle.bind(win),
     localStorage: win.localStorage,
   }
@@ -634,7 +643,10 @@ interface SeoCheckRequest {
 }
 
 // mockSeoCheck answers the editor's /seo-check requests and records their bodies.
-function mockSeoCheck(slugTaken: (newSlug: string) => boolean): SeoCheckRequest[] {
+function mockSeoCheck(
+  slugTaken: (newSlug: string) => boolean,
+  duplicates: { title?: boolean; meta?: boolean } = {},
+): SeoCheckRequest[] {
   const requests: SeoCheckRequest[] = []
   globalThis.fetch = async (input, init) => {
     assert.ok(String(input).endsWith('/seo-check'), `unexpected request ${String(input)}`)
@@ -642,8 +654,8 @@ function mockSeoCheck(slugTaken: (newSlug: string) => boolean): SeoCheckRequest[
     requests.push(body)
     return new Response(
       JSON.stringify({
-        title_taken: false,
-        meta_description_taken: false,
+        title_taken: Boolean(duplicates.title),
+        meta_description_taken: Boolean(duplicates.meta),
         slug_taken: slugTaken(body.new_slug ?? ''),
       }),
       { status: 200 },
@@ -672,6 +684,33 @@ function mountEditor(article: SeoArticle | undefined, saved: Record<string, unkn
   assert.ok(Editor, 'NewsEditorDialog must be loaded')
   const Dialog = Editor
   mount(<Dialog article={article} onClose={() => {}} onSave={(values) => saved.push(values)} />)
+}
+
+// Radix Select opens with the keyboard and closes when an option is clicked:
+// opening with the keyboard leaves pointerType unset, so click triggers handleSelect.
+function selectStatus(text: 'Чернетка' | 'Опубліковано'): void {
+  const trigger = document.getElementById('news-status')
+
+  assert.ok(trigger, 'expected the status select #news-status')
+  act(() => {
+    trigger.focus()
+    trigger.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    )
+  })
+  const option = Array.from(document.querySelectorAll('[role="option"]')).find(
+    (candidate) => (candidate.textContent ?? '').trim() === text,
+  )
+
+  assert.ok(option, `expected the «${text}» status option`)
+  click(option)
+}
+
+function seoChecklist(): string {
+  const section = document.querySelector('section[aria-label="SEO-перевірка"]')
+
+  assert.ok(section, 'expected the «SEO-перевірка» section')
+  return section.textContent ?? ''
 }
 
 test('NewsEditorDialog shows the slug derived from the title as the placeholder of an empty field', async () => {
@@ -836,4 +875,87 @@ test('NewsTranslationPanel shows and saves the translated tab title', async () =
 
   assert.ok(requestBody, 'saving a translation must send a PUT request')
   assert.equal(requestBody.tab_title, 'Нова вкладка RU')
+})
+
+// --- Draft and published SEO eligibility ---
+
+test('NewsEditorDialog saves a draft with duplicate SEO title and description', async () => {
+  mockSeoCheck(() => false, { title: true, meta: true })
+  const saved: Record<string, unknown>[] = []
+  mountEditor(undefined, saved)
+
+  changeInput(inputById('news-title'), 'Дублюючий заголовок')
+  changeInput(inputById('news-meta-description'), 'Дублюючий SEO опис')
+  await waitForSeoCheck()
+
+  const checklist = seoChecklist()
+  assert.match(checklist, /Такий заголовок уже є в іншій новині/, 'the duplicate title must still be reported')
+  assert.match(checklist, /Такий SEO-опис уже є в іншій новині/, 'the duplicate description must still be reported')
+  assert.doesNotMatch(checklist, /Публікацію заблоковано/, 'duplicates must not block a draft')
+
+  submitEditor()
+
+  assert.equal(saved.length, 1, `a draft with duplicate SEO must still be saved:\n${document.body.innerHTML}`)
+  assert.equal(saved[0].status, 'draft')
+  assert.equal(saved[0].meta_description, 'Дублюючий SEO опис')
+})
+
+test('NewsEditorDialog blocks a published article with duplicate SEO title and description', async () => {
+  mockSeoCheck(() => false, { title: true, meta: true })
+  const saved: Record<string, unknown>[] = []
+  mountEditor(makeArticle({ status: 'published' }), saved)
+
+  changeInput(inputById('news-title'), 'Дублюючий заголовок')
+  changeInput(inputById('news-meta-description'), 'Дублюючий SEO опис')
+  await waitForSeoCheck()
+
+  assert.match(
+    seoChecklist(),
+    /Публікацію заблоковано/,
+    'duplicate SEO must block a published article',
+  )
+  assert.equal(
+    (document.querySelector('button[type="submit"]') as HTMLButtonElement | null)?.disabled,
+    true,
+    'the submit button must be disabled while SEO duplicates block publishing',
+  )
+
+  submitEditor()
+  assert.equal(saved.length, 0, 'a published article with duplicate SEO must not be saved')
+})
+
+test('NewsEditorDialog toggles the SEO blocking message when switching between draft and published', async () => {
+  mockSeoCheck(() => false, { title: true })
+  const saved: Record<string, unknown>[] = []
+  mountEditor(undefined, saved)
+
+  changeInput(inputById('news-title'), 'Дублюючий заголовок')
+  await waitForSeoCheck()
+  assert.doesNotMatch(seoChecklist(), /Публікацію заблоковано/, 'a draft is not blocked by a taken title')
+
+  selectStatus('Опубліковано')
+  assert.match(seoChecklist(), /Публікацію заблоковано/, 'publishing must be blocked by a taken title')
+  submitEditor()
+  assert.equal(saved.length, 0, 'a taken title must block publishing')
+
+  selectStatus('Чернетка')
+  assert.doesNotMatch(seoChecklist(), /Публікацію заблоковано/, 'returning to draft clears the block')
+  submitEditor()
+  assert.equal(saved.length, 1, `a draft must still save:\n${document.body.innerHTML}`)
+  assert.equal(saved[0].status, 'draft')
+})
+
+test('NewsEditorDialog still blocks a taken slug for a draft', async () => {
+  const requests = mockSeoCheck((newSlug) => newSlug === 'zainiatyi')
+  const saved: Record<string, unknown>[] = []
+  mountEditor(undefined, saved)
+
+  changeInput(inputById('news-title'), 'Нова новина')
+  changeInput(inputById('news-slug'), 'zainiatyi')
+  await waitForSeoCheck()
+
+  assert.ok(requests.some((request) => request.new_slug === 'zainiatyi'), 'the slug must be checked')
+  assert.match(document.body.textContent ?? '', /Таке посилання вже є/)
+  submitEditor()
+  assert.equal(saved.length, 0, 'a taken link must block saving for a draft too')
 })

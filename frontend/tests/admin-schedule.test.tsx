@@ -81,6 +81,7 @@ interface DomWindow {
   close: () => void
   document: Document
   navigator: Navigator
+  Element: typeof Element
   HTMLElement: typeof HTMLElement
   HTMLInputElement: typeof HTMLInputElement
   HTMLTextAreaElement: typeof HTMLTextAreaElement
@@ -113,6 +114,7 @@ const DOM_GLOBALS = [
   'KeyboardEvent',
   'MutationObserver',
   'ResizeObserver',
+  'requestAnimationFrame',
   'getComputedStyle',
   'localStorage',
 ] as const
@@ -138,10 +140,15 @@ function installDom(win: DomWindow): void {
     name,
     Object.getOwnPropertyDescriptor(globalThis, name),
   ])
+  // Radix Select focuses the selected option after opening, which calls
+  // scrollIntoView; jsdom does not implement it.
+  win.Element.prototype.scrollIntoView = () => {}
+
   const values: Record<string, unknown> = {
     window: win,
     document: win.document,
     navigator: win.navigator,
+    Element: win.Element,
     HTMLElement: win.HTMLElement,
     HTMLInputElement: win.HTMLInputElement,
     HTMLTextAreaElement: win.HTMLTextAreaElement,
@@ -158,6 +165,8 @@ function installDom(win: DomWindow): void {
       unobserve() {}
       disconnect() {}
     },
+    requestAnimationFrame: (callback: FrameRequestCallback) =>
+      setTimeout(() => callback(Date.now()), 0) as unknown as number,
     getComputedStyle: win.getComputedStyle.bind(win),
     localStorage: win.localStorage,
   }
@@ -442,6 +451,45 @@ function submitLabel(html: string): string {
   assert.fail(`expected a submit button in:\n${html}`)
 }
 
+function submitButtonText(): string {
+  const button = document.querySelector('button[type="submit"]')
+
+  assert.ok(button, 'expected the editor submit button')
+  return visibleText(button.innerHTML)
+}
+
+function selectTrigger(id: string): HTMLElement {
+  const element = document.getElementById(id)
+
+  assert.ok(element, `expected the select trigger #${id}`)
+  return element as HTMLElement
+}
+
+// Radix Select opens with the keyboard and closes when an option is clicked:
+// opening with the keyboard leaves pointerType unset, so click triggers handleSelect.
+function openSelect(trigger: HTMLElement): void {
+  act(() => {
+    trigger.focus()
+    trigger.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    )
+  })
+}
+
+function optionByText(text: string): HTMLElement {
+  const option = Array.from(document.querySelectorAll('[role="option"]')).find(
+    (candidate) => (candidate.textContent ?? '').trim() === text,
+  )
+
+  assert.ok(option, `expected the «${text}» option`)
+  return option as HTMLElement
+}
+
+function selectStatus(text: 'Чернетка' | 'Опубліковано'): void {
+  openSelect(selectTrigger('news-status'))
+  click(optionByText(text))
+}
+
 // ---------------------------------------------------------------------------
 // NewsScheduleField
 // ---------------------------------------------------------------------------
@@ -641,7 +689,52 @@ test('saving a scheduled article calls onSave with status draft and its publish_
   assert.equal(payload.publish_at, planned, 'expected the planned time in the saved payload')
 })
 
-test('saving without a schedule calls onSave with status published and publish_at null', async () => {
+test('NewsEditorDialog renders a «СТАТУС» select with draft and published options', async () => {
+  const Editor = await loadEditor()
+  mount(<Editor onClose={() => {}} onSave={() => {}} />)
+
+  const label = document.querySelector('label[for="news-status"]')
+  assert.ok(label, `expected a label for #news-status in:\n${document.body.innerHTML}`)
+  assert.equal(label.textContent?.trim(), 'СТАТУС', 'expected the «СТАТУС» label')
+  assert.equal(selectTrigger('news-status').getAttribute('role'), 'combobox')
+
+  openSelect(selectTrigger('news-status'))
+  const draft = optionByText('Чернетка')
+  const published = optionByText('Опубліковано')
+
+  assert.equal(draft.getAttribute('data-state'), 'checked', 'a new article must default to draft')
+  assert.equal(published.getAttribute('data-state'), 'unchecked')
+  click(draft)
+})
+
+test('NewsEditorDialog prefills the status select from the edited article', async () => {
+  const Editor = await loadEditor()
+  const cases = [
+    { status: 'published' as const, checked: 'Опубліковано', unchecked: 'Чернетка' },
+    { status: 'draft' as const, checked: 'Чернетка', unchecked: 'Опубліковано' },
+  ]
+
+  for (const { status, checked, unchecked } of cases) {
+    cleanup()
+    mount(<Editor article={makeArticle({ status })} onClose={() => {}} onSave={() => {}} />)
+    openSelect(selectTrigger('news-status'))
+
+    assert.equal(
+      optionByText(checked).getAttribute('data-state'),
+      'checked',
+      `${status}: expected «${checked}» to be selected`,
+    )
+    assert.equal(
+      optionByText(unchecked).getAttribute('data-state'),
+      'unchecked',
+      `${status}: expected «${unchecked}» not to be selected`,
+    )
+    click(optionByText(checked))
+    await flushPendingTimers()
+  }
+})
+
+test('saving a default new article without a schedule calls onSave with status draft and publish_at null', async () => {
   const Editor = await loadEditor()
   const saved: NewsFormValues[] = []
 
@@ -654,8 +747,107 @@ test('saving without a schedule calls onSave with status published and publish_a
   assert.equal(saved.length, 1, `expected one onSave call, got ${saved.length}`)
   const payload = saved[0] as { status?: string; publish_at?: string | null }
 
-  assert.equal(payload.status, 'published', 'expected an unscheduled article to be published at once')
+  assert.equal(payload.status, 'draft', 'expected a new article to default to draft')
   assert.equal(payload.publish_at, null, 'expected an explicit null publish_at')
+})
+
+test('selecting «Опубліковано» saves a new article as published and requires text and SEO description', async () => {
+  const Editor = await loadEditor()
+  const saved: NewsFormValues[] = []
+
+  mount(<Editor onClose={() => {}} onSave={(values) => saved.push(values)} />)
+  selectStatus('Опубліковано')
+  submitEditor()
+
+  assert.equal(saved.length, 0, 'a published article needs text and an SEO description')
+  assert.match(document.body.textContent ?? '', /Додайте текст перед публікацією/)
+  assert.match(document.body.textContent ?? '', /Заповніть SEO-опис перед публікацією/)
+
+  changeInput(inputById('news-title'), 'Нова новина')
+  changeInput(inputById('news-text'), 'Текст новини')
+  changeInput(inputById('news-meta-description'), 'Нова новина: головне')
+  submitEditor()
+
+  assert.equal(saved.length, 1, `expected one onSave call, got ${saved.length}`)
+  assert.equal(saved[0].status, 'published', 'expected the selected published status in the payload')
+  assert.equal(saved[0].publish_at, null)
+})
+
+test('selecting «Опубліковано» clears the schedule and hides the schedule field', async () => {
+  const Editor = await loadEditor()
+  const saved: NewsFormValues[] = []
+
+  mount(
+    <Editor
+      article={makeArticle({ status: 'draft', publish_at: planned })}
+      onClose={() => {}}
+      onSave={(values) => saved.push(values)}
+    />,
+  )
+  assert.ok(document.querySelector('#news-scheduled'), 'expected the schedule field for a scheduled draft')
+  assert.match(submitButtonText(), /Запланувати/)
+
+  selectStatus('Опубліковано')
+
+  assert.equal(
+    document.querySelector('#news-scheduled'),
+    null,
+    'a published article must not show the schedule field',
+  )
+  assert.doesNotMatch(submitButtonText(), /Запланувати/)
+
+  submitEditor()
+
+  assert.equal(saved.length, 1, `expected one onSave call, got ${saved.length}`)
+  assert.equal(saved[0].status, 'published')
+  assert.equal(saved[0].publish_at, null, 'publishing must clear publish_at')
+})
+
+test('a draft with empty text and empty SEO description can be saved', async () => {
+  const Editor = await loadEditor()
+  const saved: NewsFormValues[] = []
+
+  mount(
+    <Editor
+      article={makeArticle({ status: 'draft' })}
+      onClose={() => {}}
+      onSave={(values) => saved.push(values)}
+    />,
+  )
+  assert.ok(document.querySelector('#news-scheduled'), 'a draft shows the schedule field')
+
+  changeInput(inputById('news-text'), '')
+  changeInput(inputById('news-meta-description'), '')
+  submitEditor()
+
+  assert.equal(saved.length, 1, `expected one onSave call, got ${saved.length}`)
+  assert.equal(saved[0].status, 'draft')
+  assert.equal(saved[0].publish_at, null)
+  assert.equal(saved[0].text, '', 'a draft may have empty text')
+  assert.equal(saved[0].meta_description, '', 'a draft may have an empty SEO description')
+})
+
+test('switching on the schedule keeps a new article a draft with the planned ISO time', async () => {
+  const Editor = await loadEditor()
+  const saved: NewsFormValues[] = []
+
+  mount(<Editor onClose={() => {}} onSave={(values) => saved.push(values)} />)
+  changeInput(inputById('news-title'), 'Запланована новина')
+  changeInput(inputById('news-text'), 'Текст новини')
+  changeInput(inputById('news-meta-description'), 'Запланована новина: головне')
+  click(scheduleSwitch())
+
+  assert.match(submitButtonText(), /Запланувати/, 'a scheduled article keeps the schedule label')
+
+  submitEditor()
+
+  assert.equal(saved.length, 1, `expected one onSave call, got ${saved.length}`)
+  assert.equal(saved[0].status, 'draft')
+  assert.equal(typeof saved[0].publish_at, 'string', 'expected an ISO time in publish_at')
+  assert.ok(
+    Date.parse(saved[0].publish_at ?? '') > Date.now(),
+    `expected a future publish_at, got ${saved[0].publish_at}`,
+  )
 })
 
 // ---------------------------------------------------------------------------
@@ -706,3 +898,4 @@ test('Admin list still marks a plain draft as «Чернетка»', async () =>
   assert.ok(row.includes('Чернетка'), `expected the «Чернетка» status in:\n${row}`)
   assert.ok(!row.includes('Заплановано'), `expected no «Заплановано» status in:\n${row}`)
 })
+

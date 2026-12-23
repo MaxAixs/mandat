@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-admin-status-filter-interaction-tests"
+  },
+  "include": ["../admin-status-filter-interaction.test.tsx"]
+}

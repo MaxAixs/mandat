@@ -152,6 +152,13 @@ function sectionByLabel(html: string, label: string): string | undefined {
   return html.match(pattern)?.[1]
 }
 
+function selectOptions(html: string): Array<{ text: string; checked: boolean }> {
+  return Array.from(html.matchAll(/<div\b([^>]*\brole="option"[^>]*)>([\s\S]*?)<\/div>/gi), (match) => ({
+    text: visibleText(match[2]),
+    checked: /data-state="checked"/i.test(match[1]),
+  }))
+}
+
 let adminPromise: Promise<ComponentType> | undefined
 
 async function renderAdmin(): Promise<string> {
@@ -172,35 +179,36 @@ async function renderAdmin(): Promise<string> {
 // Tests
 // ---------------------------------------------------------------------------
 
-test('Admin page no longer renders the status filter control', async () => {
+test('Admin page renders the status filter control alongside the category filter', async () => {
   const html = await renderAdmin()
   const statusFilter = /<[^>]*\baria-label="Фільтр за статусом"[^>]*>/i.exec(html)
-
-  assert.equal(
-    Boolean(statusFilter),
-    false,
-    `Admin page: the status filter must be removed, but found ${statusFilter?.[0]}`,
-  )
-})
-
-test('Admin page no longer offers the «Усі статуси» option', async () => {
-  const html = await renderAdmin()
-  const text = visibleText(html)
-
-  assert.equal(
-    text.includes('усі статуси'),
-    false,
-    `Admin page: the visible text must not offer «Усі статуси», got:\n${text}`,
-  )
-})
-
-test('Admin page keeps the category filter control', async () => {
-  const html = await renderAdmin()
-  const trigger = /<[^>]*\baria-label="Фільтр за категорією"[^>]*>/i.exec(html)
+  const categoryFilter = /<[^>]*\baria-label="Фільтр за категорією"[^>]*>/i.exec(html)
 
   assert.ok(
-    trigger,
+    statusFilter,
+    `Admin page: expected the status filter trigger with aria-label «Фільтр за статусом»:\n${html}`,
+  )
+  assert.ok(
+    categoryFilter,
     `Admin page: expected the category filter trigger with aria-label «Фільтр за категорією»:\n${html}`,
+  )
+})
+
+test('Admin page offers all, published and draft status options and defaults to all', async () => {
+  const html = await renderAdmin()
+  const options = selectOptions(html)
+
+  for (const label of ['усі статуси', 'опубліковано', 'чернетки']) {
+    assert.ok(
+      options.some((option) => option.text === label),
+      `Admin page: expected the status option «${label}», got ${JSON.stringify(options)}`,
+    )
+  }
+  const defaultOption = options.find((option) => option.text === 'усі статуси')
+  assert.equal(
+    defaultOption?.checked,
+    true,
+    `Admin page: «Усі статуси» must be selected by default, got ${JSON.stringify(options)}`,
   )
 })
 

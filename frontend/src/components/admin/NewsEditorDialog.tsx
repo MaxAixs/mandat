@@ -47,7 +47,7 @@ import { hasBlockingSeoProblem, seoChecks } from '@/lib/seo-checks'
 import { fileNameFromUrl, normalizeFileName, validateFileName } from '@/lib/file-name'
 import { defaultSlug, slugHasKeyword, validateSlug } from '@/lib/slug'
 import { cn } from '@/lib/utils'
-import type { AdminNews, ArchiveImage, Category, NewsFormValues } from '@/types'
+import type { AdminNews, ArchiveImage, Category, NewsFormValues, NewsStatus } from '@/types'
 
 const emptyNews: NewsFormValues = {
   slug: '',
@@ -59,7 +59,7 @@ const emptyNews: NewsFormValues = {
   meta_description: '',
   tags: [],
   language: 'ua',
-  status: 'published',
+  status: 'draft',
   main_event: false,
   hero: false,
   cover_url: '',
@@ -105,7 +105,7 @@ export default function NewsEditorDialog({
           meta_description: article.meta_description ?? '',
           tags: article.tags ?? [],
           language: article.language,
-          status: 'published',
+          status: article.status,
           main_event: article.main_event,
           hero: article.hero ?? false,
           cover_url: article.cover_url,
@@ -115,7 +115,7 @@ export default function NewsEditorDialog({
           source_url: article.source_url ?? '',
           video_key: '',
           video_url: article.video?.url ?? '',
-          publish_at: article.publish_at ?? null,
+          publish_at: article.status === 'draft' ? (article.publish_at ?? null) : null,
         }
       : emptyNews,
   )
@@ -129,6 +129,8 @@ export default function NewsEditorDialog({
     coverName !== '' && !(values.cover_url === (article?.cover_url ?? '') && coverName === storedCoverName)
 
   const publishAt = values.publish_at ?? null
+  const scheduled = values.status === 'draft' && publishAt !== null
+  const canSchedule = article?.status !== 'published' && values.status === 'draft'
   const metaLength = values.meta_description?.trim().length ?? 0
   const currentSlug = article?.slug ?? ''
   const typedSlug = values.slug?.trim() ?? ''
@@ -153,9 +155,9 @@ export default function NewsEditorDialog({
     metaDescriptionTaken: uniqueness.metaDescriptionTaken,
     failed: uniqueness.failed,
   })
-  // The editor always publishes or schedules, so a failed SEO check blocks every save.
-  const seoBlocked = hasBlockingSeoProblem(checks)
-  const scheduled = publishAt !== null
+  // Drafts may keep duplicate SEO texts; publishing or scheduling is what blocks.
+  const publishing = values.status === 'published' || scheduled
+  const seoBlocked = publishing && hasBlockingSeoProblem(checks)
   const [errors, setErrors] = useState<NewsValidationErrors>({})
   // Where a photo picked from the image archive goes; null keeps the archive closed.
   const [archiveTarget, setArchiveTarget] = useState<'cover' | 'images' | null>(null)
@@ -195,6 +197,19 @@ export default function NewsEditorDialog({
     })
   }
 
+  const changeStatus = (status: NewsStatus) => {
+    setValues((current) => ({
+      ...current,
+      status,
+      publish_at: status === 'published' ? null : (current.publish_at ?? null),
+    }))
+    setErrors((current) => {
+      const next = { ...current }
+      delete next.publish_at
+      return next
+    })
+  }
+
   // changeCover sets another cover; the old cover's file name is not carried over to it.
   const changeCover = (url: string) => {
     update('cover_url', url)
@@ -225,7 +240,12 @@ export default function NewsEditorDialog({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (uploading || seoBlocked || slugTaken) return
-    const payload: NewsFormValues = { ...values, slug: typedSlug, status: scheduled ? 'draft' : 'published' }
+    const payload: NewsFormValues = {
+      ...values,
+      slug: typedSlug,
+      status: values.status,
+      publish_at: scheduled ? publishAt : null,
+    }
     const nextErrors = validateNewsPayload(payload)
     if (slugChanged) {
       const slugError = validateSlug(typedSlug)
@@ -259,7 +279,11 @@ export default function NewsEditorDialog({
           </DialogTitle>
           <DialogDescription className="text-mandat-muted">
             Заповніть інформацію про матеріал.{' '}
-            {scheduled ? "Новина з'явиться на сайті у вказаний час." : 'Після збереження новина буде опублікована.'}
+            {scheduled
+              ? "Новина з'явиться на сайті у вказаний час."
+              : values.status === 'draft'
+                ? 'Новина збережеться як чернетка й не буде опублікована.'
+                : 'Після збереження новина буде опублікована.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -423,6 +447,21 @@ export default function NewsEditorDialog({
                   </SelectContent>
                 </Select>
                 {errors.category && <p className="text-xs text-mandat-red-bright">{errors.category}</p>}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="news-status" className="text-xs tracking-wide text-mandat-muted">
+                  СТАТУС
+                </Label>
+                <Select value={values.status} onValueChange={(value) => changeStatus(value as NewsStatus)}>
+                  <SelectTrigger id="news-status" className={`${inputClassName} w-full`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-none border-mandat-line bg-mandat-surface text-mandat-text">
+                    <SelectItem value="draft">Чернетка</SelectItem>
+                    <SelectItem value="published">Опубліковано</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               <div className="space-y-2 md:col-span-2">
@@ -663,7 +702,7 @@ export default function NewsEditorDialog({
                 />
               </div>
 
-              {article?.status !== 'published' && (
+              {canSchedule && (
                 <div className="md:col-span-2">
                   <NewsScheduleField
                     value={publishAt}
