@@ -11,7 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	httptransport "github.com/maxaixs/mandat/backend/internal/transport/http"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
 )
 
 // ipv6SubscriberBits is the prefix one IPv6 subscriber usually owns,
@@ -52,7 +51,7 @@ func isRateLimitExempt(c *gin.Context) bool {
 
 	path := c.Request.URL.Path
 
-	return path == routes.Health || strings.HasPrefix(path, routes.Health+"/")
+	return path == httptransport.Health || strings.HasPrefix(path, httptransport.Health+"/")
 }
 
 // clientKey identifies a client: IPv4 as is, IPv6 by its /64 prefix,

@@ -8,7 +8,6 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/models"
 	"github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/dto"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
 )
 
 // TelegramService is the channel stats behavior used by TelegramHandler.
@@ -28,7 +27,7 @@ func NewTelegramHandler(svc TelegramService) *TelegramHandler {
 
 // Register binds the public Telegram channel route.
 func (h *TelegramHandler) Register(r *gin.RouterGroup) {
-	r.GET(routes.PublicTelegramChannel, h.Channel)
+	r.GET(httptransport.PublicTelegramChannel, h.Channel)
 }
 
 // Channel handles GET /api/telegram/channel.

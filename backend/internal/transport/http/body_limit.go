@@ -6,7 +6,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/maxaixs/mandat/backend/internal/errs"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
 )
 
 // defaultMaxBodyBytes is the maximum accepted request body size.
@@ -49,5 +48,5 @@ func isCoverUpload(c *gin.Context) bool {
 
 	path := c.FullPath()
 
-	return strings.HasPrefix(path, routes.AdminNews) || strings.HasPrefix(path, routes.AdminAdFormats)
+	return strings.HasPrefix(path, AdminNews) || strings.HasPrefix(path, AdminAdFormats)
 }

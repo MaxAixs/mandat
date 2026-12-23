@@ -13,7 +13,6 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/dto"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/middleware"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
 )
 
 // AuthService is the authentication behavior used by AuthHandler.
@@ -49,7 +48,7 @@ func NewAuthHandler(
 
 // Register binds public login and authenticated session routes.
 func (h *AuthHandler) Register(r *gin.RouterGroup) {
-	auth := r.Group(routes.Auth)
+	auth := r.Group(httptransport.Auth)
 	auth.POST("/login", h.loginRateLimit, h.Login)
 
 	authenticated := auth.Group("")

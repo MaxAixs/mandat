@@ -8,7 +8,6 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/models"
 	"github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/dto"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
 )
 
 // PublicAdFormatService is the read-only card behavior used by PublicAdFormatHandler.
@@ -28,7 +27,7 @@ func NewPublicAdFormatHandler(svc PublicAdFormatService) *PublicAdFormatHandler 
 
 // Register binds the public ad format route.
 func (h *PublicAdFormatHandler) Register(r *gin.RouterGroup) {
-	r.GET(routes.PublicAdFormats, h.List)
+	r.GET(httptransport.PublicAdFormats, h.List)
 }
 
 // List handles GET /api/ad-formats.

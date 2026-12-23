@@ -11,7 +11,6 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/dto"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
 )
 
 // AdFormatService is the ad format card behavior used by the ad format handlers.
@@ -36,7 +35,7 @@ func NewAdFormatHandler(svc AdFormatService, middlewares ...gin.HandlerFunc) *Ad
 
 // Register binds the ad format routes under the admin group.
 func (h *AdFormatHandler) Register(r *gin.RouterGroup) {
-	formats := r.Group(routes.AdminAdFormats)
+	formats := r.Group(httptransport.AdminAdFormats)
 	formats.Use(h.middlewares...)
 	formats.GET("", h.List)
 	formats.POST("", h.Create)

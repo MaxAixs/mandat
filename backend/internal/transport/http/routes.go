@@ -1,6 +1,6 @@
 // Package routes holds the URL prefixes shared by handlers and middleware.
 // It has no dependencies, so any transport package can import it without cycles.
-package routes
+package httptransport
 
 const (
 	// API is the root of every JSON endpoint.

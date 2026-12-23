@@ -9,7 +9,6 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/dto"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
 )
 
 // PublicNewsService is the published-news behavior used by PublicNewsHandler.
@@ -37,7 +36,7 @@ func NewPublicNewsHandler(
 
 // Register binds the public news routes.
 func (h *PublicNewsHandler) Register(r *gin.RouterGroup) {
-	news := r.Group(routes.PublicNews)
+	news := r.Group(httptransport.PublicNews)
 	news.GET("", h.List)
 	news.GET("/search", h.Search)
 	news.GET("/home", h.HomeFeed)

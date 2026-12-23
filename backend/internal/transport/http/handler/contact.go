@@ -11,7 +11,6 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/dto"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
 )
 
 // ContactService is the contact behavior used by the contact handlers.
@@ -36,9 +35,9 @@ func NewContactHandler(svc ContactService, middlewares ...gin.HandlerFunc) *Cont
 
 // Register binds the public contacts route and the protected admin group.
 func (h *ContactHandler) Register(r *gin.RouterGroup) {
-	r.GET(routes.PublicContacts, h.contactPublicList)
+	r.GET(httptransport.PublicContacts, h.contactPublicList)
 
-	contacts := r.Group(routes.AdminContacts)
+	contacts := r.Group(httptransport.AdminContacts)
 	contacts.Use(h.middlewares...)
 	contacts.GET("", h.contactPublicList)
 	contacts.POST("", h.Create)

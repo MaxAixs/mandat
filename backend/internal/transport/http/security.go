@@ -8,7 +8,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/maxaixs/mandat/backend/internal/errs"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
 )
 
 // Baseline security header values for a JSON-only API.
@@ -20,7 +19,7 @@ const (
 
 // staffPrefixes are the private API roots: their responses are never cached
 // and their state-changing requests must come from a trusted origin.
-var staffPrefixes = []string{routes.AdminBase, routes.Auth}
+var staffPrefixes = []string{AdminBase, Auth}
 
 // securityHeaders sets the baseline security headers on every response.
 // HSTS is sent only when the deployment serves HTTPS (secure cookies on).

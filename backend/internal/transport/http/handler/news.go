@@ -17,7 +17,6 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/service"
 	"github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/dto"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
 )
 
 // NewsService is the news administration behavior used by NewsHandler.
@@ -32,13 +31,7 @@ type NewsService interface {
 	SaveTranslation(ctx context.Context, slug string, lang string, text models.TranslationText) (*models.News, error)
 	Retranslate(ctx context.Context, slug string, lang string) (*models.News, error)
 	ListArchiveImages(ctx context.Context, page int, limit int, query string) (*service.ArchiveImagesResult, error)
-	CheckSEO(
-		ctx context.Context,
-		title string,
-		metaDescription string,
-		slug string,
-		newSlug string,
-	) (models.SEODuplicates, error)
+	CheckSEO(ctx context.Context, title string, metaDescription string, slug string, newSlug string) (models.SEODuplicates, error)
 }
 
 // NewsHandler exposes news administration endpoints.
@@ -54,7 +47,7 @@ func NewNewsHandler(svc NewsService, middlewares ...gin.HandlerFunc) *NewsHandle
 
 // Register binds the news routes under the admin group.
 func (h *NewsHandler) Register(r *gin.RouterGroup) {
-	news := r.Group(routes.AdminNews)
+	news := r.Group(httptransport.AdminNews)
 	news.Use(h.middlewares...)
 	news.POST("", h.Create)
 	news.GET("", h.List)
@@ -67,7 +60,7 @@ func (h *NewsHandler) Register(r *gin.RouterGroup) {
 	news.PUT("/:slug/translations/:lang", h.SaveTranslation)
 	news.POST("/:slug/translations/:lang/retranslate", h.Retranslate)
 
-	images := r.Group(routes.AdminImages)
+	images := r.Group(httptransport.AdminImages)
 	images.Use(h.middlewares...)
 	images.GET("", h.ListArchiveImages)
 }

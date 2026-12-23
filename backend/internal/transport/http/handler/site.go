@@ -14,7 +14,7 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
 	"github.com/maxaixs/mandat/backend/internal/service"
-	"github.com/maxaixs/mandat/backend/internal/transport/http/routes"
+	"github.com/maxaixs/mandat/backend/internal/transport/http"
 	"github.com/maxaixs/mandat/backend/internal/transport/http/site"
 )
 
@@ -34,7 +34,7 @@ const assetsPrefix = "/assets/"
 const htmlContentType = "text/html; charset=utf-8"
 
 // reservedPrefixes keep their plain 404 instead of the site page.
-var reservedPrefixes = []string{routes.API, routes.Health}
+var reservedPrefixes = []string{httptransport.API, httptransport.Health}
 
 // SitePageService is the article lookup and sitemap source used by SiteHandler.
 type SitePageService interface {
