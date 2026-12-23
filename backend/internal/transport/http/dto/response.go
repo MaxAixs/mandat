@@ -275,7 +275,7 @@ func NewsToPublicResponse(news *models.News) *PublicNewsResponse {
 		Category:    string(news.Category),
 		Title:       news.Title,
 		Description: news.Description,
-		CoverURL:    news.CoverURL,
+		CoverURL:    news.Media.Cover.URL,
 		MainEvent:   news.MainEvent,
 		Hero:        news.Hero,
 		Views:       news.Views,
@@ -299,15 +299,15 @@ func NewsToPublicDetailResponse(news *models.News) *PublicNewsDetailResponse {
 		Text:            news.Text,
 		MetaDescription: news.MetaDescription,
 		Tags:            StringsToResponse(news.Tags),
-		CoverURL:        news.CoverURL,
-		CoverCaption:    news.CoverCaption,
-		CoverAuthor:     news.CoverAuthor,
+		CoverURL:        news.Media.Cover.URL,
+		CoverCaption:    news.Media.Cover.Caption,
+		CoverAuthor:     news.Media.Cover.Author,
 		MainEvent:       news.MainEvent,
 		Hero:            news.Hero,
 		Source:          news.Source,
 		SourceURL:       news.SourceURL,
-		Video:           VideoToResponse(news.Video, news.VideoCaption),
-		Images:          ImagesToResponse(news),
+		Video:           VideoToResponse(news.Media.Video),
+		Images:          ImagesToResponse(news.Media.Images),
 		Views:           news.Views,
 		PublishedAt:     news.PublishedAt,
 		Lang:            news.Language,
@@ -318,6 +318,11 @@ func NewsToPublicDetailResponse(news *models.News) *PublicNewsDetailResponse {
 func NewsToResponse(news *models.News) *NewsResponse {
 	if news == nil {
 		return nil
+	}
+
+	videoCaption := ""
+	if news.Media.Video != nil {
+		videoCaption = news.Media.Video.Caption
 	}
 
 	return &NewsResponse{
@@ -335,14 +340,14 @@ func NewsToResponse(news *models.News) *NewsResponse {
 		Views:           news.Views,
 		MainEvent:       news.MainEvent,
 		Hero:            news.Hero,
-		CoverURL:        news.CoverURL,
-		CoverCaption:    news.CoverCaption,
-		CoverAuthor:     news.CoverAuthor,
+		CoverURL:        news.Media.Cover.URL,
+		CoverCaption:    news.Media.Cover.Caption,
+		CoverAuthor:     news.Media.Cover.Author,
 		Source:          news.Source,
 		SourceURL:       news.SourceURL,
-		Video:           VideoToResponse(news.Video, news.VideoCaption),
-		VideoCaption:    news.VideoCaption,
-		Images:          ImagesToResponse(news),
+		Video:           VideoToResponse(news.Media.Video),
+		VideoCaption:    videoCaption,
+		Images:          ImagesToResponse(news.Media.Images),
 		PublishAt:       news.PublishAt,
 		PublishedAt:     news.PublishedAt,
 		CreatedAt:       news.CreatedAt,

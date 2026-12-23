@@ -21,7 +21,7 @@ func testArticle() *models.News {
 		Description:     "Короткий опис",
 		MetaDescription: "SEO-опис",
 		Language:        string(models.LangUA),
-		CoverURL:        "https://cdn.example.com/cover.webp",
+		Media:           models.Media{Cover: models.Photo{URL: "https://cdn.example.com/cover.webp"}},
 		PublishedAt:     &published,
 		UpdatedAt:       published.Add(time.Hour),
 	}
@@ -124,7 +124,7 @@ func TestArticleMeta_XDefaultIsTheOriginalWithoutUkrainian(t *testing.T) {
 
 func TestArticleMeta_WithoutBaseURLSkipsAbsoluteTags(t *testing.T) {
 	news := testArticle()
-	news.CoverURL = "/media/cover.webp"
+	news.Media.Cover.URL = "/media/cover.webp"
 
 	meta := ArticleMeta("", news, []models.Lang{models.LangUA, models.LangRU})
 
@@ -136,7 +136,7 @@ func TestArticleMeta_WithoutBaseURLSkipsAbsoluteTags(t *testing.T) {
 
 func TestArticleMeta_RelativeImageGetsTheBaseURL(t *testing.T) {
 	news := testArticle()
-	news.CoverURL = "/media/cover.webp"
+	news.Media.Cover.URL = "/media/cover.webp"
 
 	assert.Equal(t, testBaseURL+"/media/cover.webp", ArticleMeta(testBaseURL, news, nil).Image)
 }
@@ -203,7 +203,7 @@ func TestArticleMeta_JSONLDNewsArticle(t *testing.T) {
 	assert.Equal(t, "NewsArticle", data["@type"])
 	assert.Equal(t, news.Title, data["headline"])
 	assert.Equal(t, "SEO-опис", data["description"])
-	assert.Equal(t, news.CoverURL, data["image"])
+	assert.Equal(t, news.Media.Cover.URL, data["image"])
 	assert.Equal(t, "2026-12-10T09:30:00Z", data["datePublished"])
 	assert.Equal(t, "2026-12-10T10:30:00Z", data["dateModified"])
 	assert.Equal(t, map[string]any{"@type": "Organization", "name": SiteName}, data["author"])
@@ -213,7 +213,7 @@ func TestArticleMeta_JSONLDNewsArticle(t *testing.T) {
 
 func TestArticleMeta_JSONLDOmitsOptionalFields(t *testing.T) {
 	news := testArticle()
-	news.CoverURL = ""
+	news.Media.Cover.URL = ""
 	news.UpdatedAt = time.Time{}
 
 	data := parseJSONLD(t, ArticleMeta("", news, nil).JSONLD)

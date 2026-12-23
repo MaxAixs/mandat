@@ -189,8 +189,9 @@ func TestMediaFileRepo_FinishDeletion(t *testing.T) {
 	require.NoError(t, repo.FinishDeletion(ctx, "covers/nema.jpg"), "a missing key is not an error")
 }
 
-func TestNewsRepo_ListArchiveImages_SeveralPrefixes(t *testing.T) {
-	repo := setupRepo(t)
+func TestArchiveRepo_ListArchiveImages_SeveralPrefixes(t *testing.T) {
+	pool := setupPool(t)
+	repo, archive := newsrepo.NewNewsRepo(pool), newsrepo.NewArchiveRepo(pool)
 	ctx := context.Background()
 	require.NoError(t, repo.Create(ctx, archiveArticle("dva", time.Now().UTC(), serverArchiveBase+"covers/dva.jpg",
 		[3]string{archiveBase + "images/cloud.jpg", "", ""},
@@ -198,7 +199,7 @@ func TestNewsRepo_ListArchiveImages_SeveralPrefixes(t *testing.T) {
 		[3]string{serverArchiveBase + "images/server.jpg", "", ""},
 	)))
 
-	images, err := repo.ListArchiveImages(ctx, []string{archiveBase, serverArchiveBase}, "", 10, 0)
+	images, err := archive.ListArchiveImages(ctx, []string{archiveBase, serverArchiveBase}, "", 10, 0)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{

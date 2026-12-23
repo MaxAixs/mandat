@@ -407,11 +407,9 @@ func (s *StubRepo) ListArchiveImages(
 
 	var images []*models.ArchiveImage
 	for _, news := range articles {
-		candidates := []*models.ArchiveImage{archiveImage(news, models.ArchiveKindCover, news.CoverURL,
-			news.CoverCaption, news.CoverAuthor)}
-		for i, url := range news.ImageURLs {
-			candidates = append(candidates, archiveImage(news, models.ArchiveKindImage, url,
-				at(news.ImageCaptions, i), at(news.ImageAuthors, i)))
+		candidates := []*models.ArchiveImage{archiveImage(news, models.ArchiveKindCover, news.Media.Cover)}
+		for _, photo := range news.Media.Images {
+			candidates = append(candidates, archiveImage(news, models.ArchiveKindImage, photo))
 		}
 		for _, image := range candidates {
 			stored := slices.ContainsFunc(urlPrefixes, func(prefix string) bool {
@@ -536,26 +534,11 @@ func seoKey(text string) string {
 }
 
 // archiveImage describes one stored photo of news.
-func archiveImage(
-	news *models.News,
-	kind models.ArchiveKind,
-	url string,
-	caption string,
-	author string,
-) *models.ArchiveImage {
+func archiveImage(news *models.News, kind models.ArchiveKind, photo models.Photo) *models.ArchiveImage {
 	return &models.ArchiveImage{
-		URL: url, Kind: kind, Caption: caption, Author: author,
+		URL: photo.URL, Kind: kind, Caption: photo.Caption, Author: photo.Author,
 		NewsSlug: news.Slug, NewsTitle: news.Title, NewsCreatedAt: news.CreatedAt,
 	}
-}
-
-// at returns values[i], or "" past its end.
-func at(values []string, i int) string {
-	if i < len(values) {
-		return values[i]
-	}
-
-	return ""
 }
 
 // archiveMatches reports an empty query or one found in the title, caption or author.

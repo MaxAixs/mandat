@@ -58,27 +58,6 @@ func (c Category) Valid() bool {
 	return false
 }
 
-// VideoKind tells how an article video is delivered.
-type VideoKind string
-
-const (
-	// VideoKindFile is a file stored in our object storage.
-	VideoKindFile VideoKind = "file"
-	// VideoKindEmbed is a canonical YouTube or Vimeo player URL.
-	VideoKindEmbed VideoKind = "embed"
-)
-
-// Valid reports whether k is a known video kind.
-func (k VideoKind) Valid() bool {
-	return k == VideoKindFile || k == VideoKindEmbed
-}
-
-// Video is the single video attached to an article.
-type Video struct {
-	Kind VideoKind
-	URL  string
-}
-
 // News is a news article. Views and timestamps are system-owned:
 // clients never set them through the API.
 type News struct {
@@ -101,22 +80,10 @@ type News struct {
 	Views     int64
 	MainEvent bool
 	// Hero marks the site-wide «Головна подія» shown in the home-page hero.
-	Hero     bool
-	CoverURL string
-	// CoverCaption and CoverAuthor describe the cover; both are optional.
-	CoverCaption string
-	CoverAuthor  string
-	Source       string
-	SourceURL    string
-	// Video is nil when the article has no video.
-	Video *Video
-	// VideoCaption is the optional text under the video; empty without a video.
-	VideoCaption string
-	// ImageURLs are the extra images in display order; empty means none.
-	ImageURLs []string
-	// ImageCaptions and ImageAuthors are aligned with ImageURLs; entries may be empty.
-	ImageCaptions []string
-	ImageAuthors  []string
+	Hero      bool
+	Media     Media
+	Source    string
+	SourceURL string
 	// PublishAt is when a scheduled draft goes live; nil when it is not scheduled.
 	PublishAt   *time.Time
 	PublishedAt *time.Time
@@ -124,29 +91,6 @@ type News struct {
 	UpdatedAt   time.Time
 	// Translations holds the non-original languages; filled only for the admin panel.
 	Translations map[Lang]*Translation
-}
-
-// ArchiveKind tells where an archive photo comes from.
-type ArchiveKind string
-
-// Archive photo kinds.
-const (
-	ArchiveKindCover ArchiveKind = "cover"
-	ArchiveKindImage ArchiveKind = "image"
-	// ArchiveKindUpload is a photo added to the archive itself.
-	ArchiveKindUpload ArchiveKind = "upload"
-)
-
-// ArchiveImage is one photo kept in the storage, with the article that uses it. A photo added to
-// the archive itself has no article, and NewsCreatedAt is the time it was added.
-type ArchiveImage struct {
-	URL           string
-	Kind          ArchiveKind
-	Caption       string
-	Author        string
-	NewsSlug      string
-	NewsTitle     string
-	NewsCreatedAt time.Time
 }
 
 // SEODuplicates reports which SEO texts of an article another article already uses.

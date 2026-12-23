@@ -21,9 +21,6 @@ import (
 
 // NewsService is the news administration behavior used by NewsHandler.
 type NewsService interface {
-	PresignVideoUpload(ctx context.Context, req service.UploadRequest) (*service.PresignedUpload, error)
-	PresignImageUpload(ctx context.Context, req service.UploadRequest) (*service.PresignedUpload, error)
-	UploadImage(ctx context.Context, upload service.CoverUpload) (*service.PendingImage, error)
 	Create(ctx context.Context, input service.NewsInput) (*models.News, error)
 	GetBySlug(ctx context.Context, slug string) (*models.News, error)
 	List(ctx context.Context, page int, limit int, status string, category string) (*service.ListResult, error)
@@ -31,18 +28,8 @@ type NewsService interface {
 	Delete(ctx context.Context, slug string) error
 	SaveTranslation(ctx context.Context, slug string, lang string, text models.TranslationText) (*models.News, error)
 	Retranslate(ctx context.Context, slug string, lang string) (*models.News, error)
-	ListArchiveImages(ctx context.Context, page int, limit int, query string) (*service.ArchiveImagesResult, error)
-	AddArchiveImage(ctx context.Context, upload service.ArchiveUpload) (*service.AddedArchiveImage, error)
 	CheckSEO(ctx context.Context, title string, metaDescription string, slug string, newSlug string) (models.SEODuplicates, error)
 }
-
-// A photo sent through the server may take longer than the server's usual timeouts, more so
-// when ten of them share a slow link: uploadReadTimeout to receive it, uploadWriteTimeout to
-// answer as well.
-const (
-	uploadReadTimeout  = 10 * time.Minute
-	uploadWriteTimeout = uploadReadTimeout + 30*time.Second
-)
 
 // NewsHandler exposes news administration endpoints.
 type NewsHandler struct {
@@ -64,17 +51,9 @@ func (h *NewsHandler) Register(r *gin.RouterGroup) {
 	news.GET("/:slug", h.GetBySlug)
 	news.PUT("/:slug", h.Update)
 	news.DELETE("/:slug", h.Delete)
-	news.POST("/video-uploads", h.PresignVideoUpload)
-	news.POST("/image-uploads", h.PresignImageUpload)
-	news.POST("/image-uploads/file", h.UploadImage)
 	news.POST("/seo-check", h.CheckSEO)
 	news.PUT("/:slug/translations/:lang", h.SaveTranslation)
 	news.POST("/:slug/translations/:lang/retranslate", h.Retranslate)
-
-	images := r.Group(httptransport.AdminImages)
-	images.Use(h.middlewares...)
-	images.GET("", h.ListArchiveImages)
-	images.POST("", h.AddArchiveImage)
 }
 
 // Create handles POST /api/admin/news.
@@ -131,58 +110,6 @@ func (h *NewsHandler) List(c *gin.Context) {
 		Limit:   result.Limit,
 		HasMore: result.HasMore,
 	})
-}
-
-// ListArchiveImages handles GET /api/admin/images?page=&limit=&q=: the photos kept in the
-// storage, with the article that uses each if any, for the editor's image archive.
-func (h *NewsHandler) ListArchiveImages(c *gin.Context) {
-	page, err := queryInt(c, "page", 1)
-	if err != nil {
-		httptransport.WriteError(c, err)
-
-		return
-	}
-
-	limit, err := queryInt(c, "limit", service.DefaultArchiveLimit)
-	if err != nil {
-		httptransport.WriteError(c, err)
-
-		return
-	}
-
-	result, err := h.svc.ListArchiveImages(c.Request.Context(), page, limit, c.Query("q"))
-	if err != nil {
-		httptransport.WriteError(c, err)
-
-		return
-	}
-
-	c.JSON(http.StatusOK, dto.ArchiveImagesToResponse(result))
-}
-
-// AddArchiveImage handles POST /api/admin/images: a photo in the form field "file" with its
-// "caption" and "author", added to the archive itself.
-func (h *NewsHandler) AddArchiveImage(c *gin.Context) {
-	form, upload, err := bindPhoto(c)
-	if err != nil {
-		httptransport.WriteError(c, err)
-
-		return
-	}
-	defer closeCover(upload)
-
-	added, err := h.svc.AddArchiveImage(c.Request.Context(), service.ArchiveUpload{
-		File:    *upload,
-		Caption: formField(form, "caption"),
-		Author:  formField(form, "author"),
-	})
-	if err != nil {
-		httptransport.WriteError(c, err)
-
-		return
-	}
-
-	c.JSON(http.StatusCreated, dto.AddedArchiveImageToResponse(added))
 }
 
 // GetBySlug handles GET /api/admin/news/:slug.
@@ -298,37 +225,6 @@ func (h *NewsHandler) bindInput(c *gin.Context) (service.NewsInput, error) {
 	return input, nil
 }
 
-// PresignVideoUpload handles POST /api/admin/news/video-uploads.
-func (h *NewsHandler) PresignVideoUpload(c *gin.Context) {
-	writePresign(c, h.svc.PresignVideoUpload)
-}
-
-// PresignImageUpload handles POST /api/admin/news/image-uploads.
-func (h *NewsHandler) PresignImageUpload(c *gin.Context) {
-	writePresign(c, h.svc.PresignImageUpload)
-}
-
-// UploadImage handles POST /api/admin/news/image-uploads/file: a photo in the form field
-// "file", for browsers that cannot reach the cloud storage.
-func (h *NewsHandler) UploadImage(c *gin.Context) {
-	_, upload, err := bindPhoto(c)
-	if err != nil {
-		httptransport.WriteError(c, err)
-
-		return
-	}
-	defer closeCover(upload)
-
-	image, err := h.svc.UploadImage(c.Request.Context(), *upload)
-	if err != nil {
-		httptransport.WriteError(c, err)
-
-		return
-	}
-
-	c.JSON(http.StatusCreated, dto.PendingImageToResponse(image))
-}
-
 // SaveTranslation handles PUT /api/admin/news/:slug/translations/:lang: a hand-edited
 // translation; responds with the article and its translations.
 func (h *NewsHandler) SaveTranslation(c *gin.Context) {
@@ -440,28 +336,6 @@ func parseBoolField(raw string) (bool, error) {
 	return value, nil
 }
 
-// bindPhoto reads a form with a required photo in "file"; the caller closes the photo.
-func bindPhoto(c *gin.Context) (*multipart.Form, *service.CoverUpload, error) {
-	// A writer without deadlines (a test recorder) has none to extend.
-	deadlines, now := http.NewResponseController(c.Writer), time.Now()
-	_ = deadlines.SetReadDeadline(now.Add(uploadReadTimeout))
-	_ = deadlines.SetWriteDeadline(now.Add(uploadWriteTimeout))
-
-	form, err := c.MultipartForm()
-	if err != nil {
-		return nil, nil, bindError(err)
-	}
-	upload, err := openUpload(form, "file")
-	if err != nil {
-		return nil, nil, err
-	}
-	if upload == nil {
-		return nil, nil, errs.NewValidationError("file", "a photo is required")
-	}
-
-	return form, upload, nil
-}
-
 // openUpload extracts the optional image file part named field. A missing part
 // is not an error; the caller closes the returned body after the service call.
 // Oversized files fail here, before the service reads them.
@@ -521,23 +395,4 @@ func queryInt(c *gin.Context, name string, fallback int) (int, error) {
 	}
 
 	return value, nil
-}
-
-// writePresign binds an upload announcement, presigns it and writes the response.
-func writePresign(c *gin.Context, presign func(ctx context.Context, req service.UploadRequest) (*service.PresignedUpload, error)) {
-	var req dto.UploadRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httptransport.WriteError(c, bindError(err))
-
-		return
-	}
-
-	upload, err := presign(c.Request.Context(), req.ToInput())
-	if err != nil {
-		httptransport.WriteError(c, err)
-
-		return
-	}
-
-	c.JSON(http.StatusOK, dto.UploadToResponse(upload))
 }

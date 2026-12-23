@@ -114,7 +114,7 @@ func ArticleMeta(baseURL string, news *models.News, langs []models.Lang) Meta {
 		Title:         title,
 		Headline:      news.Title,
 		Description:   description,
-		Image:         absoluteURL(baseURL, news.CoverURL),
+		Image:         absoluteURL(baseURL, news.Media.Cover.URL),
 		Type:          TypeArticle,
 		Lang:          htmlLangs[textLang],
 		Locale:        ogLocales[textLang],

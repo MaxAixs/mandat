@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/maxaixs/mandat/backend/internal/errs"
-	"github.com/maxaixs/mandat/backend/internal/image/imgconverter"
 	"github.com/maxaixs/mandat/backend/internal/models"
 	"github.com/maxaixs/mandat/backend/internal/testsupport"
 	"github.com/stretchr/testify/assert"
@@ -72,7 +70,7 @@ func newTestService() (*NewsService, *testsupport.StubRepo) {
 	repo := testsupport.NewStubRepo()
 	handler := &captureHandler{}
 	logger := slog.New(handler)
-	return NewNewsService(repo, logger, nil, nil, "", nil, nil, nil, nil), repo
+	return newsServiceOver(repo, logger, nil, nil, "", nil, nil, nil, nil), repo
 }
 
 func validInput() NewsInput {
@@ -118,7 +116,7 @@ func newCoverLoggingService(
 	storage ImageStorage,
 	handler *captureHandler,
 ) *NewsService {
-	return NewNewsService(repo, slog.New(handler), storage, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
+	return newsServiceOver(repo, slog.New(handler), storage, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
 }
 
 // seedCoverArticle stores a draft with the given slug and image URL directly.
@@ -132,7 +130,7 @@ func seedCoverArticle(repo *testsupport.StubRepo, slug, imageURL string) *models
 		Title:     slug,
 		Text:      "Повний текст",
 		Language:  string(models.LangUA),
-		CoverURL:  imageURL,
+		Media:     models.Media{Cover: models.Photo{URL: imageURL}},
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -183,7 +181,7 @@ func countErrorRecords(h *captureHandler) int {
 
 // loggingService builds a NewsService wired to handler for log assertions.
 func loggingService(repo *testsupport.StubRepo, handler *captureHandler) *NewsService {
-	return NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil)
+	return newsServiceOver(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil)
 }
 
 // imageTestGIF is a minimal GIF89a header sniffed as image/gif.
@@ -196,7 +194,7 @@ func newImageTestService(
 	storage ImageStorage,
 	fetcher ImageFetcher,
 ) *NewsService {
-	return NewNewsService(repo, slog.New(&captureHandler{}), storage, media, coverTestPublicBaseURL, fetcher, nil, nil, nil)
+	return newsServiceOver(repo, slog.New(&captureHandler{}), storage, media, coverTestPublicBaseURL, fetcher, nil, nil, nil)
 }
 
 // imageTestPendingKey builds a valid pending image key with 32 lowercase hex digits.
@@ -243,7 +241,7 @@ func seedImageArticle(repo *testsupport.StubRepo, slug string, images []string) 
 		Title:     slug,
 		Text:      "Повний текст",
 		Language:  string(models.LangUA),
-		ImageURLs: images,
+		Media:     models.Media{Images: testsupport.Photos(images, nil, nil)},
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -359,7 +357,7 @@ func newCoverTestServiceWithFetcher(
 ) *NewsService {
 	handler := &captureHandler{}
 
-	return NewNewsService(repo, slog.New(handler), storage, nil, coverTestPublicBaseURL, fetcher, nil, nil, nil)
+	return newsServiceOver(repo, slog.New(handler), storage, nil, coverTestPublicBaseURL, fetcher, nil, nil, nil)
 }
 
 // fetched image signatures used by the fetcher-backed service tests.
@@ -398,7 +396,7 @@ func webPTestService(
 	fetcher ImageFetcher,
 	processor ImageProcessor,
 ) *NewsService {
-	return NewNewsService(repo, slog.New(&captureHandler{}), storage, media, coverTestPublicBaseURL, fetcher, nil, nil, processor)
+	return newsServiceOver(repo, slog.New(&captureHandler{}), storage, media, coverTestPublicBaseURL, fetcher, nil, nil, processor)
 }
 
 // fakeImageProcessor records every input, in total and per method, and returns a fixed
@@ -595,7 +593,7 @@ func (f *fakeMediaStorage) Delete(_ context.Context, key string) error {
 
 // newVideoTestService builds a NewsService with media storage enabled.
 func newVideoTestService(repo NewsRepository, media MediaStorage) *NewsService {
-	return NewNewsService(repo, slog.New(&captureHandler{}), nil, media, coverTestPublicBaseURL, nil, nil, nil, nil)
+	return newsServiceOver(repo, slog.New(&captureHandler{}), nil, media, coverTestPublicBaseURL, nil, nil, nil, nil)
 }
 
 // videoTestMP4Head is a minimal ftyp header: size + "ftyp" at offset 4.
@@ -642,7 +640,7 @@ func seedVideoArticle(repo *testsupport.StubRepo, slug string, video *models.Vid
 		Title:     slug,
 		Text:      "Повний текст",
 		Language:  string(models.LangUA),
-		Video:     video,
+		Media:     models.Media{Video: video},
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -668,7 +666,7 @@ func newScheduleTestService() (*NewsService, *testsupport.StubRepo) {
 	repo := testsupport.NewStubRepo()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	return NewNewsService(repo, logger, nil, nil, "", nil, nil, nil, nil), repo
+	return newsServiceOver(repo, logger, nil, nil, "", nil, nil, nil, nil), repo
 }
 
 // scheduledInput is a valid article with the given planned publication time.
@@ -829,7 +827,7 @@ func newsTranslationService(
 	store NewsTranslationStore,
 	notifier TranslationNotifier,
 ) *NewsService {
-	return NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, "", nil, store, notifier, nil)
+	return newsServiceOver(repo, slog.New(&captureHandler{}), nil, nil, "", nil, store, notifier, nil)
 }
 
 // seedTranslatedArticle stores an article directly with the given original language.
@@ -913,7 +911,7 @@ func newPublicTestService() (*NewsService, *testsupport.StubRepo, *captureHandle
 	repo := testsupport.NewStubRepo()
 	handler := &captureHandler{}
 
-	return NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil), repo, handler
+	return newsServiceOver(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil), repo, handler
 }
 
 // createPublished stores a published article and returns it.
@@ -1040,7 +1038,7 @@ func (r *searchFakeRepo) SearchPublished(
 func newSearchTestService(repo *searchFakeRepo) *NewsService {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	return NewNewsService(repo, logger, nil, nil, "", nil, nil, nil, nil)
+	return newsServiceOver(repo, logger, nil, nil, "", nil, nil, nil, nil)
 }
 
 // --- Create/Get/List/Update/Delete: core article rules and validation ---
@@ -1597,7 +1595,7 @@ func TestUpdate_AppliesEditableFields(t *testing.T) {
 	assert.Equal(t, "Оновлений заголовок", updated.Title)
 	assert.Equal(t, models.CategoryAnalytics, updated.Category)
 	assert.Equal(t, "Новий опис", updated.Description)
-	assert.Equal(t, "https://example.com/cover.jpg", updated.CoverURL)
+	assert.Equal(t, "https://example.com/cover.jpg", updated.Media.Cover.URL)
 }
 
 func TestDelete_NotFound(t *testing.T) {
@@ -1612,7 +1610,7 @@ func TestCreate_LogsFailureWithFunctionContext(t *testing.T) {
 	repo := testsupport.NewStubRepo()
 	repo.CreateErr = errors.New("db is down")
 	handler := &captureHandler{}
-	svc := NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil)
+	svc := newsServiceOver(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil)
 
 	_, err := svc.Create(context.Background(), validInput())
 	require.Error(t, err)
@@ -2174,7 +2172,7 @@ func TestUpdate_TakenSlugIsFieldError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &updateCountingRepo{StubRepo: testsupport.NewStubRepo()}
-			svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
+			svc := newsServiceOver(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
 			existing := seedSlugArticle(repo.StubRepo, "biudzhet", "Бюджет")
 			tt.stage(repo.StubRepo)
 			input := validInput()
@@ -2451,3261 +2449,6 @@ func TestCreate_SlugConflictEmitsNoErrorLog(t *testing.T) {
 		"a taken slug is an expected outcome and must not be logged as an error")
 }
 
-// --- Covers: uploaded files, pasted links, R2 keys and cleanup ---
-// Covers uploads, pasted URLs, R2 keys and orphan cleanup on failure.
-
-func TestService_Create_CoverKeyUniquePerUpload(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/first.jpg"}
-	repo := testsupport.NewStubRepo()
-	svc := newCoverTestService(repo, storage)
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestJPEG)),
-		Filename:    "cover.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], created.Slug, "jpg",
-		"every upload must use a fresh unique key, never covers/<slug>.<ext>")
-}
-
-func TestService_CoverKeys_DifferAcrossUploads(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/rotated.jpg"}
-	repo := testsupport.NewStubRepo()
-	svc := newCoverTestService(repo, storage)
-	ctx := context.Background()
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestJPEG)),
-		Filename:    "first.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-	created, err := svc.Create(ctx, input)
-	require.NoError(t, err)
-	require.Len(t, storage.uploadKeys, 1)
-
-	update := validInput()
-	update.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestJPEG)),
-		Filename:    "second.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-	updated, err := svc.Update(ctx, created.Slug, update)
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	require.Len(t, storage.uploadKeys, 2)
-
-	assertCoverKey(t, storage.uploadKeys[0], created.Slug, "jpg")
-	assertCoverKey(t, storage.uploadKeys[1], updated.Slug, "jpg")
-	assert.NotEqual(t, storage.uploadKeys[0], storage.uploadKeys[1],
-		"two uploads for the same article must produce different keys")
-}
-
-func TestService_Create_FetchedCoverKeyUniquePerUpload(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/fetched.jpg"}
-	repo := testsupport.NewStubRepo()
-	fetcher := &fakeFetcher{data: fetchTestPNG, mime: "image/png"}
-	svc := newCoverTestServiceWithFetcher(repo, storage, fetcher)
-
-	input := validInput()
-	input.CoverURL = "https://pics.example/pasted-cover"
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], created.Slug, "png",
-		"a fetched pasted URL must be stored under a unique key")
-	assert.Equal(t, fetchTestPNG, storage.uploadBody)
-}
-
-func TestService_Update_FailedRepoDeletesOnlyNewKey(t *testing.T) {
-	const oldKey = "covers/cleanup-article-aaaaaaaa.jpg"
-	storage := &fakeImageStorage{echoBase: coverTestPublicBaseURL}
-	repo := testsupport.NewStubRepo()
-	existing := seedCoverArticle(repo, "cleanup-article", coverTestPublicBaseURL+"/"+oldKey)
-	svc := newCoverTestService(repo, storage)
-
-	repo.UpdateErr = assert.AnError
-
-	input := validInput()
-	input.Title = "cleanup-article"
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestJPEG)),
-		Filename:    "replacement.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-
-	updated, err := svc.Update(context.Background(), existing.Slug, input)
-
-	require.Error(t, err, "a failed repository update must fail the cover rotation")
-	assert.Nil(t, updated)
-	require.Len(t, storage.uploadKeys, 1, "the replacement cover must be uploaded before the update")
-	newKey := storage.uploadKeys[0]
-	assertCoverKey(t, newKey, existing.Slug, "jpg")
-	require.Len(t, storage.deleteKeys, 1,
-		"only the newly uploaded object may be cleaned up after a failed update")
-	assert.Equal(t, newKey, storage.deleteKeys[0])
-	assert.NotContains(t, storage.deleteKeys, oldKey,
-		"the existing cover must never be deleted when the update fails")
-	assert.Equal(t, coverTestPublicBaseURL+"/"+oldKey, repo.Items[existing.ID].CoverURL,
-		"the stored article must keep its previous cover after a failed update")
-}
-
-func TestService_Update_SuccessDeletesOldOwnedKey(t *testing.T) {
-	const oldKey = "covers/legacy-article-aaaaaaaa.jpg"
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/legacy-article-new.jpg"}
-	repo := testsupport.NewStubRepo()
-	existing := seedCoverArticle(repo, "legacy-article", coverTestPublicBaseURL+"/"+oldKey)
-	svc := newCoverTestService(repo, storage)
-
-	input := validInput()
-	input.Title = "legacy-article"
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestJPEG)),
-		Filename:    "replacement.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-
-	updated, err := svc.Update(context.Background(), existing.Slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], existing.Slug, "jpg")
-	assert.Equal(t, []string{oldKey}, storage.deleteKeys,
-		"after a successful update the old owned cover must be deleted")
-	assert.Equal(t, storage.uploadURL, updated.CoverURL)
-}
-
-func TestService_Create_CoverBytesMismatchFailsBeforeWrite(t *testing.T) {
-	tests := []struct {
-		name     string
-		filename string
-		body     []byte
-	}{
-		{"png bytes named jpg", "x.jpg", fetchTestPNG},
-		{"jpeg bytes named png", "x.png", fetchTestJPEG},
-		{"plain text named png", "x.png", []byte("hello")},
-		{"plain text named jpg", "x.jpg", []byte("hello")},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/mismatch.jpg"}
-			repo := testsupport.NewStubRepo()
-			handler := &captureHandler{}
-			svc := coverValidationService(repo, storage, handler)
-
-			input := validInput()
-			input.Cover = &CoverUpload{
-				Body:        bytes.NewReader(tt.body),
-				Filename:    tt.filename,
-				ContentType: "image/jpeg",
-				Size:        int64(len(tt.body)),
-			}
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			var validationErr *errs.ValidationError
-			require.True(t, errors.As(err, &validationErr),
-				"a cover whose bytes do not match its extension must be a ValidationError, got %v", err)
-			assert.Equal(t, "cover", validationErr.Field)
-			assert.Zero(t, repo.CreateCalls, "a mismatched cover must be rejected before any repository write")
-			assert.Empty(t, storage.uploadKeys, "a mismatched cover must never be uploaded")
-			assert.Empty(t, repo.Items)
-			assert.Zero(t, countErrorRecords(handler),
-				"a cover validation failure must not emit an error-level log record")
-		})
-	}
-}
-
-func TestService_Update_CoverBytesMismatchFailsBeforeWrite(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/mismatch.jpg"}
-	repo := &updateCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	handler := &captureHandler{}
-	svc := coverValidationService(repo.StubRepo, storage, handler)
-	ctx := context.Background()
-
-	existing, err := svc.Create(ctx, validInput())
-	require.NoError(t, err)
-	require.Zero(t, repo.updateCalls)
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestPNG)),
-		Filename:    "x.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestPNG)),
-	}
-
-	updated, err := svc.Update(ctx, existing.Slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	var validationErr *errs.ValidationError
-	require.True(t, errors.As(err, &validationErr),
-		"a cover whose bytes do not match its extension must be a ValidationError, got %v", err)
-	assert.Equal(t, "cover", validationErr.Field)
-	assert.Zero(t, repo.updateCalls, "a mismatched cover must be rejected before any repository write")
-	assert.Empty(t, storage.uploadKeys, "a mismatched cover must never be uploaded")
-	assert.Zero(t, countErrorRecords(handler),
-		"a cover validation failure must not emit an error-level log record")
-}
-
-func TestService_Create_OversizedCoverFailsBeforeWrite(t *testing.T) {
-	const oversized = (10 << 20) + 1
-
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/huge.jpg"}
-	repo := testsupport.NewStubRepo()
-	handler := &captureHandler{}
-	svc := coverValidationService(repo, storage, handler)
-
-	body := make([]byte, oversized)
-	copy(body, fetchTestJPEG)
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        bytes.NewReader(body),
-		Filename:    "huge.jpg",
-		ContentType: "image/jpeg",
-		Size:        oversized,
-	}
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrPayloadTooLarge),
-		"a cover larger than 10 MB must surface ErrPayloadTooLarge, got %v", err)
-	assert.Zero(t, repo.CreateCalls, "an oversized cover must be rejected before any repository write")
-	assert.Empty(t, storage.uploadKeys, "an oversized cover must never be uploaded")
-	assert.Empty(t, repo.Items)
-	assert.Zero(t, countErrorRecords(handler),
-		"an oversized cover must not emit an error-level log record")
-}
-
-func TestService_Update_OversizedCoverFailsBeforeWrite(t *testing.T) {
-	const oversized = (10 << 20) + 1
-
-	storage := &fakeImageStorage{}
-	repo := &updateCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	handler := &captureHandler{}
-	svc := coverValidationService(repo.StubRepo, storage, handler)
-	ctx := context.Background()
-
-	existing, err := svc.Create(ctx, validInput())
-	require.NoError(t, err)
-	require.Zero(t, repo.updateCalls)
-
-	body := make([]byte, oversized)
-	copy(body, fetchTestPNG)
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        bytes.NewReader(body),
-		Filename:    "huge.png",
-		ContentType: "image/png",
-		Size:        oversized,
-	}
-
-	updated, err := svc.Update(ctx, existing.Slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrPayloadTooLarge),
-		"a cover larger than 10 MB must surface ErrPayloadTooLarge, got %v", err)
-	assert.Zero(t, repo.updateCalls, "an oversized cover must be rejected before any repository write")
-	assert.Empty(t, storage.uploadKeys, "an oversized cover must never be uploaded")
-	assert.Zero(t, countErrorRecords(handler),
-		"an oversized cover must not emit an error-level log record")
-}
-
-func TestService_Create_UploadFailureRemovesRowAndFails(t *testing.T) {
-	storage := &fakeImageStorage{uploadErr: errors.New("r2 down")}
-	repo := testsupport.NewStubRepo()
-	handler := &captureHandler{}
-	svc := coverValidationService(repo, storage, handler)
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        bytes.NewReader(fetchTestJPEG),
-		Filename:    "cover.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err, "an upload failure after the row was inserted must fail the create")
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"an upload failure must surface ErrServiceUnavailable, got %v", err)
-	assert.Empty(t, repo.Items, "the created row must be removed when the upload fails")
-}
-
-func TestService_Create_CoverURLSaveFailureRemovesRowAndObject(t *testing.T) {
-	storage := &fakeImageStorage{echoBase: coverTestPublicBaseURL}
-	inner := testsupport.NewStubRepo()
-	handler := &captureHandler{}
-	svc := coverValidationService(inner, storage, handler)
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        bytes.NewReader(fetchTestJPEG),
-		Filename:    "cover.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-	inner.UpdateErr = errors.New("database is down")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err, "a failed cover URL save must fail the create")
-	assert.Nil(t, created)
-	require.Len(t, storage.uploadKeys, 1, "the cover upload must be attempted once")
-	assert.Equal(t, storage.uploadKeys, storage.deleteKeys,
-		"the uploaded object must be deleted when saving its URL fails")
-	assert.Empty(t, inner.Items, "the created row must be removed when saving its URL fails")
-}
-
-func TestService_Create_UploadsCoverByRequestedSlug(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: "https://cdn.example.com/covers/uploaded.jpg"}
-	repo := testsupport.NewStubRepo()
-	svc := newCoverTestService(repo, storage)
-
-	input := validInput()
-	input.Slug = "kit-na-oblozhtsi"
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestJPEG)),
-		Filename:    "Cat.JPG",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	assert.Equal(t, "kit-na-oblozhtsi", created.Slug)
-	assert.Equal(t, 1, repo.CreateCalls)
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], "kit-na-oblozhtsi", "jpg",
-		"the cover key must use the requested slug, a unique suffix and a lowercased extension")
-	assert.Equal(t, "image/jpeg", storage.uploadTypes[0])
-	assert.Equal(t, fetchTestJPEG, storage.uploadBody, "the upload must receive the cover body")
-	assert.Equal(t, storage.uploadURL, created.CoverURL)
-	assert.Equal(t, storage.uploadURL, repo.Items[created.ID].CoverURL,
-		"the uploaded cover URL must be persisted on the article")
-}
-
-func TestService_Create_InvalidCoverExtFails(t *testing.T) {
-	storage := &fakeImageStorage{}
-	repo := testsupport.NewStubRepo()
-	svc := newCoverTestService(repo, storage)
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader("payload"),
-		Filename:    "evil.exe",
-		ContentType: "image/jpeg",
-		Size:        int64(len("payload")),
-	}
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-	assert.Zero(t, repo.CreateCalls,
-		"an invalid cover extension must be rejected before any repository write")
-	assert.Empty(t, storage.uploadKeys)
-}
-
-func TestService_Update_NewCoverReplacesOldKey(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/old-news.webp"}
-	repo := testsupport.NewStubRepo()
-	svc := newCoverTestService(repo, storage)
-	ctx := context.Background()
-
-	seed := validInput()
-	seed.Title = "old-news"
-	seed.CoverURL = coverTestPublicBaseURL + "/covers/old-news.png"
-	existing, err := svc.Create(ctx, seed)
-	require.NoError(t, err)
-	require.Equal(t, "old-news", existing.Slug)
-	require.Empty(t, storage.uploadKeys, "creating without a cover must not upload")
-
-	update := seed
-	update.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(coverTestWEBP)),
-		Filename:    "new.webp",
-		ContentType: "image/webp",
-		Size:        int64(len(coverTestWEBP)),
-	}
-
-	updated, err := svc.Update(ctx, existing.Slug, update)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], "old-news", "webp")
-	assert.Equal(t, storage.uploadURL, updated.CoverURL)
-	assert.Equal(t, storage.uploadURL, repo.Items[updated.ID].CoverURL,
-		"the new cover URL must be persisted")
-	assert.Equal(t, []string{"covers/old-news.png"}, storage.deleteKeys,
-		"the replaced cover must be removed from our bucket")
-}
-
-func TestService_Delete_RemovesCoverBestEffort(t *testing.T) {
-	storage := &fakeImageStorage{}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newCoverTestService(repo, storage)
-	ctx := context.Background()
-
-	seed := validInput()
-	seed.CoverURL = coverTestPublicBaseURL + "/covers/pic.jpg"
-	created, err := svc.Create(ctx, seed)
-	require.NoError(t, err)
-
-	storage.deleteErr = errors.New("storage is down")
-
-	err = svc.Delete(ctx, created.Slug)
-
-	require.NoError(t, err, "a cover cleanup failure must not fail the article deletion")
-	assert.Equal(t, 1, repo.deleteCalls, "the article must be deleted from the repository")
-	assert.Equal(t, []string{"covers/pic.jpg"}, storage.deleteKeys)
-	assert.NotContains(t, repo.Items, created.ID)
-}
-
-func TestService_Delete_ExternalURLSkipped(t *testing.T) {
-	storage := &fakeImageStorage{}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newCoverTestService(repo, storage)
-	ctx := context.Background()
-
-	seed := validInput()
-	seed.CoverURL = "https://other.example/pic.jpg"
-	created, err := svc.Create(ctx, seed)
-	require.NoError(t, err)
-
-	err = svc.Delete(ctx, created.Slug)
-
-	require.NoError(t, err)
-	assert.Empty(t, storage.deleteKeys,
-		"a cover outside our bucket must not be deleted")
-	assert.Equal(t, 1, repo.deleteCalls)
-	assert.NotContains(t, repo.Items, created.ID)
-}
-
-func TestService_Create_UploadFailureRemovesRow(t *testing.T) {
-	storage := &fakeImageStorage{uploadErr: errors.New("storage is down")}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newCoverTestService(repo, storage)
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestJPEG)),
-		Filename:    "cover.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err, "a failed cover upload must fail the create after the row was inserted")
-	assert.Nil(t, created, "no article may be returned without its cover")
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a failed cover upload must surface ErrServiceUnavailable, got %v", err)
-	require.Len(t, repo.createIDs, 1, "the row must have been inserted before the upload")
-	assert.Equal(t, 1, repo.deleteCalls, "the inserted row must be removed")
-	assert.Empty(t, repo.Items, "no orphan row may survive a failed cover upload")
-	require.Len(t, storage.uploadKeys, 1, "the cover upload must be attempted once")
-	assertCoverKey(t, storage.uploadKeys[0], slugify(input.Title), "jpg")
-}
-
-func TestService_Create_URLSaveFailureRemovesRowAndObject(t *testing.T) {
-	storage := &fakeImageStorage{echoBase: coverTestPublicBaseURL}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newCoverTestService(repo, storage)
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestJPEG)),
-		Filename:    "cover.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-
-	repo.UpdateErr = errors.New("database is down")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err, "a failed cover URL save must fail the create")
-	assert.Nil(t, created, "no article may be returned when its cover URL was not saved")
-	require.Len(t, repo.createIDs, 1, "the row must have been inserted before the upload")
-	require.Len(t, storage.uploadKeys, 1)
-	uploadedKey := storage.uploadKeys[0]
-	assertCoverKey(t, uploadedKey, slugify(input.Title), "jpg")
-	assert.Equal(t, []string{uploadedKey}, storage.deleteKeys,
-		"the object uploaded for the failed URL save must be deleted")
-	assert.Equal(t, 1, repo.deleteCalls, "the inserted row must be removed")
-	assert.Empty(t, repo.Items, "no orphan row may survive a failed cover URL save")
-}
-
-func TestService_Update_UploadFailureWritesNothing(t *testing.T) {
-	storage := &fakeImageStorage{}
-	repo := &updateCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newCoverTestService(repo, storage)
-	ctx := context.Background()
-
-	existing, err := svc.Create(ctx, validInput())
-	require.NoError(t, err)
-	require.Zero(t, repo.updateCalls, "creating without a cover must not update")
-
-	storage.uploadErr = errors.New("storage is down")
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestPNG)),
-		Filename:    "cover.png",
-		ContentType: "image/png",
-		Size:        int64(len(fetchTestPNG)),
-	}
-
-	updated, err := svc.Update(ctx, existing.Slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.Zero(t, repo.updateCalls,
-		"a failed upload must abort the update before the repository is written")
-}
-
-func TestService_Update_RepoFailureCleansObject(t *testing.T) {
-	storage := &fakeImageStorage{echoBase: coverTestPublicBaseURL}
-	repo := testsupport.NewStubRepo()
-	svc := newCoverTestService(repo, storage)
-	ctx := context.Background()
-
-	seed := validInput()
-	seed.Title = "cleanup-article"
-	seed.CoverURL = coverTestPublicBaseURL + "/covers/cleanup-article.webp"
-	existing, err := svc.Create(ctx, seed)
-	require.NoError(t, err)
-
-	repo.UpdateErr = errors.New("database is down")
-
-	input := seed
-	input.Cover = &CoverUpload{
-		Body:        strings.NewReader(string(fetchTestPNG)),
-		Filename:    "new.png",
-		ContentType: "image/png",
-		Size:        int64(len(fetchTestPNG)),
-	}
-
-	updated, err := svc.Update(ctx, existing.Slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	require.Len(t, storage.uploadKeys, 1, "the replacement cover must be uploaded before the update")
-	assertCoverKey(t, storage.uploadKeys[0], "cleanup-article", "png")
-	require.Len(t, storage.deleteKeys, 1,
-		"only the object uploaded for the failed update may be cleaned up")
-	assertCoverKey(t, storage.deleteKeys[0], "cleanup-article", "png")
-	assert.Equal(t, storage.uploadKeys[0], storage.deleteKeys[0],
-		"only the freshly uploaded object is cleaned up")
-	for _, key := range storage.deleteKeys {
-		assert.NotContains(t, key, "cleanup-article.webp",
-			"the existing cover must survive a failed update")
-	}
-	assert.Equal(t, existing.CoverURL, repo.Items[existing.ID].CoverURL,
-		"the stored article must keep its previous cover after a failed update")
-}
-
-func TestService_Update_PreservesImageURLWithoutCover(t *testing.T) {
-	storage := &fakeImageStorage{}
-	repo := testsupport.NewStubRepo()
-	svc := newCoverTestService(repo, storage)
-	ctx := context.Background()
-
-	seed := validInput()
-	seed.Title = "legacy-cover"
-	seed.CoverURL = coverTestPublicBaseURL + "/covers/legacy-cover.png"
-	existing, err := svc.Create(ctx, seed)
-	require.NoError(t, err)
-
-	input := validInput()
-	input.Title = "legacy-cover"
-	input.CoverURL = ""
-
-	updated, err := svc.Update(ctx, existing.Slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	assert.Equal(t, existing.CoverURL, updated.CoverURL,
-		"an update without a new cover must keep the existing image URL")
-	assert.Empty(t, storage.uploadKeys, "no cover upload may happen without a cover")
-	assert.Empty(t, storage.deleteKeys, "an untouched cover must not be deleted")
-}
-
-func TestService_Create_FetchesExternalURLToR2(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/fetched.jpg"}
-	repo := testsupport.NewStubRepo()
-	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-	svc := newCoverTestServiceWithFetcher(repo, storage, fetcher)
-
-	input := validInput()
-	input.CoverURL = "https://pics.example/image"
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.Len(t, fetcher.calls, 1, "the external cover must be fetched exactly once")
-	assert.Equal(t, "https://pics.example/image", fetcher.calls[0])
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], slugify(input.Title), "jpg",
-		"the fetched JPEG must be stored under the slug-derived key")
-	assert.Equal(t, fetchTestJPEG, storage.uploadBody, "the fetched bytes must be uploaded")
-	assert.Equal(t, storage.uploadURL, created.CoverURL,
-		"the external URL must be replaced by the stored object URL")
-	assert.Equal(t, storage.uploadURL, repo.Items[created.ID].CoverURL,
-		"the stored cover URL must be persisted on the article")
-}
-
-func TestService_Create_FetchFailureWritesNothing(t *testing.T) {
-	storage := &fakeImageStorage{}
-	repo := testsupport.NewStubRepo()
-	fetcher := &fakeFetcher{err: errors.New("fetch failed")}
-	svc := newCoverTestServiceWithFetcher(repo, storage, fetcher)
-
-	input := validInput()
-	input.CoverURL = "https://pics.example/image"
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.Zero(t, repo.CreateCalls,
-		"a failed fetch must abort before any repository write")
-	assert.Empty(t, storage.uploadKeys)
-}
-
-func TestService_Create_OwnURLNotRefetched(t *testing.T) {
-	storage := &fakeImageStorage{}
-	repo := testsupport.NewStubRepo()
-	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-	svc := newCoverTestServiceWithFetcher(repo, storage, fetcher)
-
-	ownedURL := coverTestPublicBaseURL + "/covers/x.jpg"
-	input := validInput()
-	input.CoverURL = ownedURL
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	assert.Empty(t, fetcher.calls, "a URL under our own bucket must not be refetched")
-	assert.Empty(t, storage.uploadKeys, "no upload may happen without a new cover")
-	assert.Equal(t, ownedURL, created.CoverURL, "the owned URL must be kept as-is")
-}
-
-func TestService_Create_LegacyHotlinkWithoutFetcher(t *testing.T) {
-	svc, repo := newTestService()
-
-	input := validInput()
-	input.CoverURL = "https://pics.example/image"
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	assert.Equal(t, "https://pics.example/image", created.CoverURL,
-		"without a fetcher an external URL must be stored as-is")
-	assert.Equal(t, 1, repo.CreateCalls)
-}
-
-func TestService_Update_PastedURLReplacesCover(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/old-news.png"}
-	repo := testsupport.NewStubRepo()
-	svc := newCoverTestService(repo, storage)
-	ctx := context.Background()
-
-	seed := validInput()
-	seed.Title = "old-news"
-	seed.CoverURL = coverTestPublicBaseURL + "/covers/old.jpg"
-	existing, err := svc.Create(ctx, seed)
-	require.NoError(t, err)
-	require.Empty(t, storage.uploadKeys)
-
-	fetcher := &fakeFetcher{data: fetchTestPNG, mime: "image/png"}
-	svc = newCoverTestServiceWithFetcher(repo, storage, fetcher)
-
-	update := seed
-	update.CoverURL = "https://pics.example/new-cover"
-	updated, err := svc.Update(ctx, existing.Slug, update)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	require.Len(t, fetcher.calls, 1)
-	assert.Equal(t, "https://pics.example/new-cover", fetcher.calls[0])
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], "old-news", "png",
-		"the pasted PNG must be stored under the article slug")
-	assert.Equal(t, storage.uploadURL, updated.CoverURL,
-		"the pasted URL must be replaced by the stored object URL")
-	assert.Equal(t, []string{"covers/old.jpg"}, storage.deleteKeys,
-		"the replaced cover must be removed from our bucket")
-}
-
-func TestService_Create_UnsupportedFetchedTypeFails(t *testing.T) {
-	storage := &fakeImageStorage{}
-	repo := testsupport.NewStubRepo()
-	fetcher := &fakeFetcher{data: fetchTestTIFF, mime: "image/tiff"}
-	svc := newCoverTestServiceWithFetcher(repo, storage, fetcher)
-
-	input := validInput()
-	input.CoverURL = "https://pics.example/image"
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-	assert.Zero(t, repo.CreateCalls,
-		"an unsupported fetched image type must be rejected before any repository write")
-	assert.Empty(t, storage.uploadKeys)
-}
-
-func TestService_Delete_NonCoversURLSkipped(t *testing.T) {
-	storage := &fakeImageStorage{}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newCoverTestService(repo, storage)
-	ctx := context.Background()
-
-	seed := validInput()
-	seed.CoverURL = coverTestPublicBaseURL + "/static/logo.png"
-	created, err := svc.Create(ctx, seed)
-	require.NoError(t, err)
-
-	err = svc.Delete(ctx, created.Slug)
-
-	require.NoError(t, err)
-	assert.Empty(t, storage.deleteKeys,
-		"a shared asset on our host must not be deleted")
-	assert.Equal(t, 1, repo.deleteCalls)
-	assert.NotContains(t, repo.Items, created.ID)
-}
-
-func TestService_Update_SameExternalURLSkipsFetch(t *testing.T) {
-	tests := []struct {
-		name     string
-		fetchErr error
-	}{
-		{"fetcher healthy", nil},
-		{"fetcher fails with 403", errors.New("403 Forbidden")},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/should-not-upload.jpg"}
-			repo := testsupport.NewStubRepo()
-			ctx := context.Background()
-
-			externalURL := "https://thumb.wikimedia.org/wikipedia/commons/thumb/cover.jpg"
-			seedSvc := newCoverTestService(repo, storage)
-			seed := validInput()
-			seed.CoverURL = externalURL
-			existing, err := seedSvc.Create(ctx, seed)
-			require.NoError(t, err)
-			require.Equal(t, externalURL, existing.CoverURL,
-				"seeding without a fetcher must keep the external URL as-is")
-			require.Empty(t, storage.uploadKeys, "seeding without a cover must not upload")
-
-			fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg", err: tt.fetchErr}
-			svc := newCoverTestServiceWithFetcher(repo, storage, fetcher)
-
-			update := seed
-			updated, err := svc.Update(ctx, existing.Slug, update)
-
-			require.NoError(t, err,
-				"resaving an article with an unchanged external cover must succeed even when the remote host fails")
-			require.NotNil(t, updated)
-			assert.Equal(t, externalURL, updated.CoverURL,
-				"the unchanged external cover must be kept as-is")
-			assert.Equal(t, externalURL, repo.Items[updated.ID].CoverURL,
-				"the stored article must keep its external cover")
-			assert.Empty(t, fetcher.calls,
-				"an unchanged external cover must not be refetched")
-			assert.Empty(t, storage.uploadKeys,
-				"an unchanged external cover must not be uploaded")
-			assert.Empty(t, storage.deleteKeys,
-				"an unchanged external cover must not trigger any deletion")
-		})
-	}
-}
-
-func TestService_Update_NewExternalURLFetchesCover(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/new-cover.png"}
-	repo := testsupport.NewStubRepo()
-	ctx := context.Background()
-
-	oldExternalURL := "https://thumb.wikimedia.org/wikipedia/commons/thumb/old-cover.jpg"
-	seedSvc := newCoverTestService(repo, storage)
-	seed := validInput()
-	seed.CoverURL = oldExternalURL
-	existing, err := seedSvc.Create(ctx, seed)
-	require.NoError(t, err)
-	require.Equal(t, oldExternalURL, existing.CoverURL,
-		"seeding without a fetcher must keep the external URL as-is")
-	require.Empty(t, storage.uploadKeys, "seeding without a cover must not upload")
-
-	fetcher := &fakeFetcher{data: fetchTestPNG, mime: "image/png"}
-	svc := newCoverTestServiceWithFetcher(repo, storage, fetcher)
-
-	newExternalURL := "https://pics.example/new-cover"
-	update := seed
-	update.CoverURL = newExternalURL
-	updated, err := svc.Update(ctx, existing.Slug, update)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	require.Len(t, fetcher.calls, 1, "a changed external cover must be fetched exactly once")
-	assert.Equal(t, newExternalURL, fetcher.calls[0])
-	require.Len(t, storage.uploadKeys, 1, "a changed external cover must be uploaded")
-	assertCoverKey(t, storage.uploadKeys[0], existing.Slug, "png",
-		"the fetched PNG must be stored under the article slug")
-	assert.Equal(t, storage.uploadURL, updated.CoverURL,
-		"the new external URL must be replaced by the stored object URL")
-	assert.Equal(t, storage.uploadURL, repo.Items[updated.ID].CoverURL,
-		"the stored cover URL must be persisted on the article")
-}
-
-// Without cover storage a valid upload has nowhere to go: Create must fail
-// with ErrServiceUnavailable before any row is written.
-func TestService_Create_NilStorageWithCoverFailsUnavailable(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        bytes.NewReader(fetchTestJPEG),
-		Filename:    "x.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a cover with nil storage must surface ErrServiceUnavailable, got %v", err)
-	assert.Zero(t, repo.CreateCalls, "no row may be written when cover storage is not configured")
-	assert.Empty(t, repo.Items)
-}
-
-// Without cover storage a rotation has nowhere to go: Update must fail with
-// ErrServiceUnavailable before the repository is written.
-func TestService_Update_NilStorageWithCoverFailsUnavailable(t *testing.T) {
-	repo := &updateCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	plain := NewNewsService(repo.StubRepo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
-
-	seed, err := plain.Create(context.Background(), validInput())
-	require.NoError(t, err)
-	require.Zero(t, repo.updateCalls)
-
-	svc := NewNewsService(repo.StubRepo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        bytes.NewReader(fetchTestJPEG),
-		Filename:    "x.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(fetchTestJPEG)),
-	}
-
-	updated, err := svc.Update(context.Background(), seed.Slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a cover with nil storage must surface ErrServiceUnavailable, got %v", err)
-	assert.Zero(t, repo.updateCalls, "no row may be updated when cover storage is not configured")
-}
-
-// --- Video: presign, pending uploads, embed links, update/delete cleanup ---
-// Video presigns, pending keys, embeds and cleanup on update and delete.
-
-func TestVideo_Constants(t *testing.T) {
-	assert.Equal(t, 500<<20, MaxVideoBytes, "MaxVideoBytes must cap one video at 500 MB")
-	assert.Equal(t, 15*time.Minute, VideoUploadTTL, "VideoUploadTTL must keep presigned PUTs alive for 15 minutes")
-}
-
-func TestVideo_Presign_AcceptsMP4AndWebM(t *testing.T) {
-	tests := []struct {
-		name        string
-		contentType string
-		ext         string
-	}{
-		{"mp4", "video/mp4", "mp4"},
-		{"webm", "video/webm", "webm"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{presignURL: "https://r2.example/upload?sig=1"}
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-
-			before := time.Now()
-			upload, err := svc.PresignVideoUpload(context.Background(), UploadRequest{
-				ContentType: tt.contentType,
-				Size:        1024,
-			})
-
-			require.NoError(t, err)
-			require.NotNil(t, upload)
-			assert.Equal(t, "https://r2.example/upload?sig=1", upload.UploadURL,
-				"the upload URL must be what storage returned")
-			assert.Regexp(t, regexp.MustCompile(`^pending/videos/[0-9a-f]{32}\.`+tt.ext+`$`), upload.Key,
-				"the key must be pending/videos/<32 hex>.<ext from type>")
-			require.Len(t, storage.presignKeys, 1)
-			assert.Equal(t, upload.Key, storage.presignKeys[0])
-			assert.Equal(t, []string{tt.contentType}, storage.presignType)
-			assert.Equal(t, []int64{1024}, storage.presignSize)
-			require.Len(t, storage.presignTTL, 1)
-			assert.Equal(t, VideoUploadTTL, storage.presignTTL[0],
-				"storage must receive the 15 minute TTL")
-			assert.WithinDuration(t, before.Add(VideoUploadTTL), upload.ExpiresAt, 2*time.Minute,
-				"ExpiresAt must be now plus 15 minutes")
-			assert.Empty(t, repo.Items)
-		})
-	}
-}
-
-func TestVideo_Presign_RejectsTypeAndSize(t *testing.T) {
-	tests := []struct {
-		name        string
-		contentType string
-		size        int64
-	}{
-		{"quicktime", "video/quicktime", 1024},
-		{"png image", "image/png", 1024},
-		{"empty type", "", 1024},
-		{"json", "application/json", 1024},
-		{"zero size", "video/mp4", 0},
-		{"negative size", "video/webm", -1},
-		{"over limit", "video/mp4", int64(MaxVideoBytes) + 1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{presignURL: "https://r2.example/upload"}
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-
-			upload, err := svc.PresignVideoUpload(context.Background(), UploadRequest{
-				ContentType: tt.contentType,
-				Size:        tt.size,
-			})
-
-			require.Error(t, err)
-			assert.Nil(t, upload)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Empty(t, storage.presignKeys, "invalid input must not reach storage")
-			assert.Empty(t, repo.Items)
-		})
-	}
-}
-
-func TestVideo_Presign_AtMaxSizeOk(t *testing.T) {
-	storage := &fakeMediaStorage{presignURL: "https://r2.example/upload"}
-	svc := newVideoTestService(testsupport.NewStubRepo(), storage)
-
-	upload, err := svc.PresignVideoUpload(context.Background(), UploadRequest{
-		ContentType: "video/mp4",
-		Size:        int64(MaxVideoBytes),
-	})
-
-	require.NoError(t, err)
-	require.NotNil(t, upload)
-	assert.Regexp(t, regexp.MustCompile(`^pending/videos/[0-9a-f]{32}\.mp4$`), upload.Key)
-}
-
-func TestVideo_Presign_StorageErrorUnavailable(t *testing.T) {
-	storage := &fakeMediaStorage{presignErr: errors.New("r2 is down")}
-	svc := newVideoTestService(testsupport.NewStubRepo(), storage)
-
-	upload, err := svc.PresignVideoUpload(context.Background(), UploadRequest{
-		ContentType: "video/mp4",
-		Size:        1024,
-	})
-
-	require.Error(t, err)
-	assert.Nil(t, upload)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a storage outage must surface ErrServiceUnavailable, got %v", err)
-}
-
-func TestVideo_Presign_NoStorageUnavailable(t *testing.T) {
-	svc := NewNewsService(testsupport.NewStubRepo(), slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
-
-	upload, err := svc.PresignVideoUpload(context.Background(), UploadRequest{
-		ContentType: "video/mp4",
-		Size:        1024,
-	})
-
-	require.Error(t, err)
-	assert.Nil(t, upload)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a missing video storage must surface ErrServiceUnavailable, got %v", err)
-}
-
-func TestVideo_Embed_NormalizesYouTubeAndVimeo(t *testing.T) {
-	const ytID = "dQw4w9WgXcQ"
-	ytCanonical := "https://www.youtube-nocookie.com/embed/" + ytID
-	tests := []struct {
-		name string
-		raw  string
-		want string
-	}{
-		{"watch", "https://www.youtube.com/watch?v=" + ytID, ytCanonical},
-		{"watch extra params", "https://www.youtube.com/watch?v=" + ytID + "&list=PL123&t=10s", ytCanonical},
-		{"watch http www", "http://www.youtube.com/watch?v=" + ytID, ytCanonical},
-		{"watch mobile host", "https://m.youtube.com/watch?v=" + ytID, ytCanonical},
-		{"watch bare host", "https://youtube.com/watch?v=" + ytID, ytCanonical},
-		{"short link", "https://youtu.be/" + ytID, ytCanonical},
-		{"shorts", "https://www.youtube.com/shorts/" + ytID, ytCanonical},
-		{"embed", "https://www.youtube.com/embed/" + ytID, ytCanonical},
-		{"nocookie", "https://www.youtube-nocookie.com/embed/" + ytID, ytCanonical},
-		{"vimeo", "https://vimeo.com/123456789", "https://player.vimeo.com/video/123456789"},
-		{"vimeo player", "https://player.vimeo.com/video/123456", "https://player.vimeo.com/video/123456"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{}
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-
-			input := validInput()
-			input.VideoURL = tt.raw
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.NoError(t, err)
-			require.NotNil(t, created)
-			require.NotNil(t, created.Video, "an embed link must attach a video")
-			assert.Equal(t, models.VideoKindEmbed, created.Video.Kind)
-			assert.Equal(t, tt.want, created.Video.URL, "the embed URL must be canonical")
-			assert.Equal(t, tt.want, repo.Items[created.ID].Video.URL,
-				"the canonical embed URL must be persisted")
-			assert.Empty(t, storage.inspectKeys, "an embed needs no video storage")
-			assert.Empty(t, storage.copySrc)
-			assert.Empty(t, storage.deleteKeys)
-		})
-	}
-}
-
-func TestVideo_Embed_RejectsInvalid(t *testing.T) {
-	const ytID = "dQw4w9WgXcQ"
-	tests := []struct {
-		name string
-		raw  string
-	}{
-		{"evil host", "https://evil.com/watch?v=" + ytID},
-		{"lookalike host", "https://youtube.com.evil.com/watch?v=" + ytID},
-		{"javascript", "javascript:alert(1)"},
-		{"short id", "https://www.youtube.com/watch?v=short"},
-		{"long id", "https://www.youtube.com/watch?v=toolongid123456789"},
-		{"bad chars id", "https://www.youtube.com/watch?v=bad!!id!!!!!"},
-		{"missing v param", "https://www.youtube.com/watch"},
-		{"youtu short id", "https://youtu.be/short"},
-		{"vimeo non-digit", "https://vimeo.com/abc123"},
-		{"vimeo missing id", "https://vimeo.com/"},
-		{"vimeo mixed id", "https://player.vimeo.com/video/12ab34"},
-		{"non-url text", "just some text, not a url"},
-		{"empty path youtube", "https://www.youtube.com/"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{}
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-
-			input := validInput()
-			input.VideoURL = tt.raw
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Zero(t, repo.CreateCalls, "an invalid embed must be rejected before any repository write")
-			assert.Empty(t, repo.Items)
-			assert.Empty(t, storage.inspectKeys)
-		})
-	}
-}
-
-func TestVideo_Embed_NeedsNoMediaStorage(t *testing.T) {
-	svc := NewNewsService(testsupport.NewStubRepo(), slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
-
-	input := validInput()
-	input.VideoURL = "https://youtu.be/dQw4w9WgXcQ"
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.NotNil(t, created.Video)
-	assert.Equal(t, models.VideoKindEmbed, created.Video.Kind)
-	assert.Equal(t, "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", created.Video.URL)
-}
-
-func TestVideo_Create_StorageURLWithoutCurrentInvalid(t *testing.T) {
-	tests := []struct {
-		name string
-		raw  string
-	}{
-		{"other videos key", coverTestPublicBaseURL + "/videos/other-12345678.mp4"},
-		{"covers key", coverTestPublicBaseURL + "/covers/x.jpg"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := newVideoTestService(testsupport.NewStubRepo(), &fakeMediaStorage{})
-
-			input := validInput()
-			input.VideoURL = tt.raw
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-		})
-	}
-}
-
-func TestVideo_Create_TextWithMarkerLinesSucceeds(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, &fakeMediaStorage{})
-
-	input := validInput()
-	input.Text = "a\n[video]\nb\n[video]\nc"
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err, "the backend no longer interprets [video] lines in the text")
-	require.NotNil(t, created)
-	assert.Nil(t, created.Video)
-	require.Contains(t, repo.Items, created.ID)
-	assert.Equal(t, "<p>a<br>[video]<br>b<br>[video]<br>c</p>", repo.Items[created.ID].Text,
-		"marker lines stay literal text")
-}
-
-func TestVideo_Create_VideoKeyInvalidFormat(t *testing.T) {
-	hex32 := "0123456789abcdef0123456789abcdef"
-	tests := []struct {
-		name string
-		key  string
-	}{
-		{"wrong prefix", "videos/other/" + hex32 + ".mp4"},
-		{"final location", "videos/some-slug-abcdef12.mp4"},
-		{"old pending prefix", "videos/pending/" + hex32 + ".mp4"},
-		{"short hex", "pending/videos/abc123.mp4"},
-		{"31 hex", "pending/videos/" + strings.Repeat("a", 31) + ".mp4"},
-		{"33 hex", "pending/videos/" + strings.Repeat("a", 33) + ".mp4"},
-		{"traversal", "pending/videos/../evil.mp4"},
-		{"mov ext", "pending/videos/" + hex32 + ".mov"},
-		{"no ext", "pending/videos/" + hex32},
-		{"upper ext", "pending/videos/" + hex32 + ".MP4"},
-		{"upper hex", "pending/videos/" + strings.ToUpper(hex32) + ".mp4"},
-		{"covers key", "covers/slug-abcdef12.mp4"},
-		{"bare name", "evil.mp4"},
-		{"empty", ""},
-	}
-
-	// Empty means no video, not an error: drop it from the invalid table.
-	valid := tests[:len(tests)-1]
-
-	for _, tt := range valid {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{
-				inspectSize: 8,
-				inspectHead: videoTestMP4Head(),
-				copyURL:     coverTestPublicBaseURL + "/videos/x-abcdef12.mp4",
-			}
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-
-			input := validInput()
-			if tt.key != "" {
-				input.VideoKey = tt.key
-			} else {
-				input.VideoKey = " "
-			}
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Empty(t, storage.inspectKeys, "an invalid key format must not reach storage")
-			assert.Empty(t, storage.deleteKeys, "an invalid key format must delete nothing")
-			assert.Empty(t, storage.copySrc)
-			assert.Zero(t, repo.CreateCalls)
-			assert.Empty(t, repo.Items)
-		})
-	}
-}
-
-func TestVideo_Create_VideoKeyInspectNotFound(t *testing.T) {
-	storage := &fakeMediaStorage{inspectErr: errs.ErrObjectNotFound}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-
-	input := validInput()
-	input.VideoKey = videoTestPendingKey("mp4")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "a missing pending object must be invalid, got %v", err)
-	assert.Equal(t, []string{videoTestPendingKey("mp4")}, storage.inspectKeys)
-	assert.Empty(t, storage.deleteKeys, "a missing object must not be deleted")
-	assert.Empty(t, storage.copySrc, "a missing object must not be copied")
-	assert.Empty(t, repo.Items, "no row may survive a missing pending object")
-}
-
-func TestVideo_Create_VideoKeyOversized(t *testing.T) {
-	pending := videoTestPendingKey("mp4")
-	storage := &fakeMediaStorage{
-		inspectSize: int64(MaxVideoBytes) + 1,
-		inspectHead: videoTestMP4Head(),
-	}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-
-	input := validInput()
-	input.VideoKey = pending
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-	assert.Equal(t, []string{pending}, storage.deleteKeys,
-		"an oversized pending object must be deleted right away")
-	assert.Empty(t, storage.copySrc)
-	assert.Empty(t, repo.Items)
-}
-
-func TestVideo_Create_VideoKeyBadSignature(t *testing.T) {
-	tests := []struct {
-		name string
-		key  string
-		head []byte
-	}{
-		{"plain text as mp4", videoTestPendingKey("mp4"), []byte("hello world, not a video")},
-		{"png as mp4", videoTestPendingKey("mp4"), []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}},
-		{"webm bytes under mp4", videoTestPendingKey("mp4"), videoTestWebMHead()},
-		{"mp4 bytes under webm", videoTestPendingKey("webm"), videoTestMP4Head()},
-		{"short input", videoTestPendingKey("mp4"), []byte{0x00, 0x01}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{inspectSize: int64(len(tt.head)), inspectHead: tt.head}
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-
-			input := validInput()
-			input.VideoKey = tt.key
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Equal(t, []string{tt.key}, storage.deleteKeys,
-				"an invalid pending object must be deleted right away")
-			assert.Empty(t, storage.copySrc, "bad content must not be copied")
-			assert.Empty(t, repo.Items)
-		})
-	}
-}
-
-func TestVideo_Create_VideoKeyInspectErrorUnavailable(t *testing.T) {
-	storage := &fakeMediaStorage{inspectErr: errors.New("r2 is down")}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-
-	input := validInput()
-	input.VideoKey = videoTestPendingKey("mp4")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a storage outage must surface ErrServiceUnavailable, got %v", err)
-	assert.Empty(t, storage.deleteKeys, "a storage outage must delete nothing")
-	assert.Empty(t, repo.Items)
-}
-
-func TestVideo_Create_VideoKeySuccess(t *testing.T) {
-	tests := []struct {
-		name string
-		ext  string
-		head func() []byte
-	}{
-		{"mp4", "mp4", videoTestMP4Head},
-		{"webm", "webm", videoTestWebMHead},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			pending := videoTestPendingKey(tt.ext)
-			storage := &fakeMediaStorage{
-				inspectSize: 12345,
-				inspectHead: tt.head(),
-			}
-			storage.copyURL = coverTestPublicBaseURL + "/videos/final-abcdef12." + tt.ext
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-			ctx := context.Background()
-
-			input := validInput()
-			input.VideoKey = pending
-
-			created, err := svc.Create(ctx, input)
-
-			require.NoError(t, err)
-			require.NotNil(t, created)
-			require.NotNil(t, created.Video, "a valid pending object must attach a file video")
-			assert.Equal(t, models.VideoKindFile, created.Video.Kind)
-			assert.Equal(t, storage.copyURL, created.Video.URL)
-			assert.Equal(t, storage.copyURL, repo.Items[created.ID].Video.URL,
-				"the copied video URL must be persisted")
-			require.Len(t, storage.inspectKeys, 1)
-			assert.Equal(t, pending, storage.inspectKeys[0])
-			require.Len(t, storage.inspectN, 1)
-			assert.Equal(t, 512, storage.inspectN[0], "Inspect must read the first 512 bytes")
-			require.Len(t, storage.copySrc, 1)
-			assert.Equal(t, pending, storage.copySrc[0])
-			require.Len(t, storage.copyDst, 1)
-			assertVideoDstKey(t, storage.copyDst[0], created.Slug, tt.ext,
-				"the copy destination must be videos/<slug>-<8 hex>.<ext>")
-			assert.Contains(t, storage.deleteKeys, pending,
-				"the pending object must be deleted afterwards")
-		})
-	}
-}
-
-func TestVideo_Create_VideoKeyCopyErrorRemovesRow(t *testing.T) {
-	storage := &fakeMediaStorage{
-		inspectSize: 100,
-		inspectHead: videoTestMP4Head(),
-		copyErr:     errors.New("copy failed"),
-	}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newVideoTestService(repo, storage)
-
-	input := validInput()
-	input.VideoKey = videoTestPendingKey("mp4")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a copy failure must surface ErrServiceUnavailable, got %v", err)
-	require.Len(t, repo.createIDs, 1, "the row must have been inserted before the copy")
-	assert.Equal(t, 1, repo.deleteCalls, "the half-created row must be removed")
-	assert.Empty(t, repo.Items)
-}
-
-func TestVideo_Create_VideoKeySaveFailureCleansCopy(t *testing.T) {
-	pending := videoTestPendingKey("mp4")
-	storage := &fakeMediaStorage{
-		inspectSize: 100,
-		inspectHead: videoTestMP4Head(),
-	}
-	storage.echoBase = coverTestPublicBaseURL
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	repo.UpdateErr = errors.New("database is down")
-	svc := newVideoTestService(repo, storage)
-
-	input := validInput()
-	input.VideoKey = pending
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err, "a failed video URL save must fail the create")
-	assert.Nil(t, created)
-	require.Len(t, storage.copyDst, 1, "the pending object must have been copied before the save")
-	assert.Contains(t, storage.deleteKeys, storage.copyDst[0],
-		"the new copy must be deleted when saving its URL fails")
-	assert.NotContains(t, storage.deleteKeys, pending,
-		"the pending object must stay so the editor can retry")
-	assert.Equal(t, 1, repo.deleteCalls, "the inserted row must be removed")
-	assert.Empty(t, repo.Items)
-}
-
-func TestVideo_Create_VideoKeyWinsOverURL(t *testing.T) {
-	pending := videoTestPendingKey("mp4")
-	storage := &fakeMediaStorage{
-		inspectSize: 100,
-		inspectHead: videoTestMP4Head(),
-		copyURL:     coverTestPublicBaseURL + "/videos/winner-abcdef12.mp4",
-	}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-
-	input := validInput()
-	input.VideoKey = pending
-	input.VideoURL = "https://youtu.be/dQw4w9WgXcQ"
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.NotNil(t, created.Video)
-	assert.Equal(t, models.VideoKindFile, created.Video.Kind, "VideoKey must win over VideoURL")
-	assert.Equal(t, storage.copyURL, created.Video.URL)
-}
-
-func TestVideo_Create_VideoKeyNoStorageUnavailable(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
-
-	input := validInput()
-	input.VideoKey = videoTestPendingKey("mp4")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a video key with no video storage must surface ErrServiceUnavailable, got %v", err)
-	assert.Zero(t, repo.CreateCalls, "no row may be written without video storage")
-	assert.Empty(t, repo.Items)
-}
-
-func TestVideo_Update_KeepCurrentFileURL(t *testing.T) {
-	storage := &fakeMediaStorage{}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	currentURL := coverTestPublicBaseURL + "/videos/" + slug + "-abcdef12.mp4"
-	seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: currentURL})
-
-	input := validInput()
-	input.VideoURL = currentURL
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	require.NotNil(t, updated.Video)
-	assert.Equal(t, models.VideoKindFile, updated.Video.Kind)
-	assert.Equal(t, currentURL, updated.Video.URL, "the current file video must be kept")
-	assert.Empty(t, storage.inspectKeys, "keeping the video must not touch storage")
-	assert.Empty(t, storage.copySrc)
-	assert.Empty(t, storage.deleteKeys, "keeping the video must delete nothing")
-}
-
-func TestVideo_Update_ReplaceWithVideoKey(t *testing.T) {
-	storage := &fakeMediaStorage{
-		inspectSize: 200,
-		inspectHead: videoTestMP4Head(),
-		echoBase:    coverTestPublicBaseURL,
-	}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	oldKey := "videos/" + slug + "-abcdef12.mp4"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-	pending := videoTestPendingKey("mp4")
-
-	input := validInput()
-	input.VideoKey = pending
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	require.NotNil(t, updated.Video)
-	assert.Equal(t, models.VideoKindFile, updated.Video.Kind)
-	require.Len(t, storage.copySrc, 1)
-	assert.Equal(t, coverTestPublicBaseURL+"/"+storage.copyDst[0], updated.Video.URL)
-	assert.Equal(t, pending, storage.copySrc[0])
-	assertVideoDstKey(t, storage.copyDst[0], slug, "mp4")
-	assert.Contains(t, storage.deleteKeys, pending, "the pending object must be deleted")
-	assert.Contains(t, storage.deleteKeys, oldKey, "the old file must be deleted after the save")
-}
-
-func TestVideo_Update_ReplaceWithEmbed(t *testing.T) {
-	storage := &fakeMediaStorage{}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	oldKey := "videos/" + slug + "-abcdef12.mp4"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-
-	input := validInput()
-	input.VideoURL = "https://youtu.be/dQw4w9WgXcQ"
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	require.NotNil(t, updated.Video)
-	assert.Equal(t, models.VideoKindEmbed, updated.Video.Kind)
-	assert.Equal(t, "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", updated.Video.URL)
-	assert.Equal(t, []string{oldKey}, storage.deleteKeys,
-		"the previous owned file must be deleted after the save")
-}
-
-func TestVideo_Update_ClearWithEmpty(t *testing.T) {
-	storage := &fakeMediaStorage{}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	oldKey := "videos/" + slug + "-abcdef12.mp4"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-
-	input := validInput()
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	assert.Nil(t, updated.Video, "empty video fields must clear the video")
-	assert.Equal(t, []string{oldKey}, storage.deleteKeys)
-}
-
-func TestVideo_Update_RejectsForeignStorageURL(t *testing.T) {
-	slug := "video-article"
-	currentURL := coverTestPublicBaseURL + "/videos/" + slug + "-abcdef12.mp4"
-	tests := []struct {
-		name string
-		raw  string
-	}{
-		{"other videos key", coverTestPublicBaseURL + "/videos/other-12345678.mp4"},
-		{"same prefix different suffix", coverTestPublicBaseURL + "/videos/" + slug + "-00000000.mp4"},
-		{"covers key", coverTestPublicBaseURL + "/covers/x.jpg"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{}
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-			ctx := context.Background()
-
-			seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: currentURL})
-
-			input := validInput()
-			input.VideoURL = tt.raw
-
-			updated, err := svc.Update(ctx, slug, input)
-
-			require.Error(t, err)
-			assert.Nil(t, updated)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Empty(t, storage.deleteKeys, "a rejected URL must delete nothing")
-			stored := repo.Items[seededID(repo, slug)]
-			require.NotNil(t, stored.Video)
-			assert.Equal(t, currentURL, stored.Video.URL, "the stored video must stay untouched")
-		})
-	}
-}
-
-func TestVideo_Update_SaveFailureKeepsOld(t *testing.T) {
-	pending := videoTestPendingKey("mp4")
-	storage := &fakeMediaStorage{
-		inspectSize: 200,
-		inspectHead: videoTestMP4Head(),
-		echoBase:    coverTestPublicBaseURL,
-	}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	oldKey := "videos/" + slug + "-abcdef12.mp4"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-	repo.UpdateErr = errors.New("database is down")
-
-	input := validInput()
-	input.VideoKey = pending
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	require.Len(t, storage.copyDst, 1, "the new copy must have been written before the save")
-	assert.Contains(t, storage.deleteKeys, storage.copyDst[0], "the new copy must be deleted")
-	assert.NotContains(t, storage.deleteKeys, oldKey, "the old file must survive a failed update")
-	id := seededID(repo, slug)
-	assert.Equal(t, oldURL, repo.Items[id].Video.URL)
-}
-
-func TestVideo_Update_ClearEmbedNoStorageCall(t *testing.T) {
-	storage := &fakeMediaStorage{}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "embed-article"
-	seedVideoArticle(repo, slug, &models.Video{
-		Kind: models.VideoKindEmbed,
-		URL:  "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
-	})
-
-	input := validInput()
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	assert.Nil(t, updated.Video, "empty fields must clear an embed video")
-	assert.Empty(t, storage.deleteKeys, "clearing an embed must not touch storage")
-}
-
-func TestVideo_Delete_RemovesOwnedFile(t *testing.T) {
-	storage := &fakeMediaStorage{}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	key := "videos/" + slug + "-abcdef12.mp4"
-	seeded := seedVideoArticle(repo.StubRepo, slug, &models.Video{
-		Kind: models.VideoKindFile,
-		URL:  coverTestPublicBaseURL + "/" + key,
-	})
-
-	err := svc.Delete(ctx, seeded.Slug)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{key}, storage.deleteKeys)
-	assert.Equal(t, 1, repo.deleteCalls)
-	assert.NotContains(t, repo.Items, seeded.ID)
-}
-
-func TestVideo_Delete_StorageErrorStillSucceeds(t *testing.T) {
-	storage := &fakeMediaStorage{deleteErr: errors.New("r2 is down")}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	key := "videos/" + slug + "-abcdef12.mp4"
-	seeded := seedVideoArticle(repo.StubRepo, slug, &models.Video{
-		Kind: models.VideoKindFile,
-		URL:  coverTestPublicBaseURL + "/" + key,
-	})
-
-	err := svc.Delete(ctx, seeded.Slug)
-
-	require.NoError(t, err, "a video cleanup failure must not fail the article deletion")
-	assert.Equal(t, []string{key}, storage.deleteKeys)
-	assert.Equal(t, 1, repo.deleteCalls)
-	assert.NotContains(t, repo.Items, seeded.ID)
-}
-
-func TestVideo_Delete_EmbedNoStorageCall(t *testing.T) {
-	storage := &fakeMediaStorage{}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	seeded := seedVideoArticle(repo.StubRepo, "embed-article", &models.Video{
-		Kind: models.VideoKindEmbed,
-		URL:  "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
-	})
-
-	err := svc.Delete(ctx, seeded.Slug)
-
-	require.NoError(t, err)
-	assert.Empty(t, storage.deleteKeys, "deleting an embed video must not touch storage")
-	assert.Equal(t, 1, repo.deleteCalls)
-	assert.NotContains(t, repo.Items, seeded.ID)
-}
-
-func TestVideo_Update_VideoKeyCopyErrorKeepsOld(t *testing.T) {
-	pending := videoTestPendingKey("mp4")
-	storage := &fakeMediaStorage{
-		inspectSize: 200,
-		inspectHead: videoTestMP4Head(),
-		copyErr:     errors.New("copy failed"),
-	}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	oldKey := "videos/" + slug + "-abcdef12.mp4"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-
-	input := validInput()
-	input.VideoKey = pending
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a copy failure must surface ErrServiceUnavailable, got %v", err)
-	require.Len(t, storage.copySrc, 1, "the pending object must have been copied before the failure")
-	assert.Equal(t, pending, storage.copySrc[0])
-	assert.NotContains(t, storage.deleteKeys, oldKey, "the old file must survive a failed copy")
-	assert.NotContains(t, storage.deleteKeys, pending, "a failed copy must delete nothing")
-	id := seededID(repo, slug)
-	require.NotNil(t, repo.Items[id])
-	require.NotNil(t, repo.Items[id].Video)
-	assert.Equal(t, oldURL, repo.Items[id].Video.URL, "the stored video must stay untouched")
-}
-
-func TestVideo_Delete_NoStorageWithFileVideoSucceeds(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
-	ctx := context.Background()
-
-	slug := "video-article"
-	key := "videos/" + slug + "-abcdef12.mp4"
-	seeded := seedVideoArticle(repo, slug, &models.Video{
-		Kind: models.VideoKindFile,
-		URL:  coverTestPublicBaseURL + "/" + key,
-	})
-
-	var err error
-
-	require.NotPanics(t, func() {
-		err = svc.Delete(ctx, seeded.Slug)
-	}, "deleting a file video without video storage must not panic")
-	require.NoError(t, err)
-	assert.NotContains(t, repo.Items, seeded.ID)
-}
-
-func TestVideo_Update_VideoKeyInvalidFormatDeletesNothing(t *testing.T) {
-	hex32 := "0123456789abcdef0123456789abcdef"
-	tests := []struct {
-		name string
-		key  string
-	}{
-		{"wrong prefix", "videos/other/" + hex32 + ".mp4"},
-		{"old pending prefix", "videos/pending/" + hex32 + ".mp4"},
-		{"short hex", "pending/videos/abc123.mp4"},
-		{"traversal", "pending/videos/../evil.mp4"},
-		{"mov ext", "pending/videos/" + hex32 + ".mov"},
-		{"upper ext", "pending/videos/" + hex32 + ".MP4"},
-		{"bare name", "evil.mp4"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{
-				inspectSize: 8,
-				inspectHead: videoTestMP4Head(),
-			}
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-			ctx := context.Background()
-
-			slug := "video-article"
-			oldKey := "videos/" + slug + "-abcdef12.mp4"
-			oldURL := coverTestPublicBaseURL + "/" + oldKey
-			seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-
-			input := validInput()
-			input.VideoKey = tt.key
-
-			updated, err := svc.Update(ctx, slug, input)
-
-			require.Error(t, err)
-			assert.Nil(t, updated)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Empty(t, storage.inspectKeys, "an invalid key format must not reach storage")
-			assert.Empty(t, storage.deleteKeys, "an invalid key format must delete nothing")
-			assert.Empty(t, storage.copySrc)
-			stored := repo.Items[seededID(repo, slug)]
-			require.NotNil(t, stored.Video)
-			assert.Equal(t, oldURL, stored.Video.URL, "the stored video must stay untouched")
-		})
-	}
-}
-
-func TestVideo_Update_VideoKeyInspectNotFoundDeletesNothing(t *testing.T) {
-	storage := &fakeMediaStorage{inspectErr: errs.ErrObjectNotFound}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	oldKey := "videos/" + slug + "-abcdef12.mp4"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-	pending := videoTestPendingKey("mp4")
-
-	input := validInput()
-	input.VideoKey = pending
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "a missing pending object must be invalid, got %v", err)
-	assert.Equal(t, []string{pending}, storage.inspectKeys)
-	assert.Empty(t, storage.deleteKeys, "a missing object must not be deleted")
-	assert.Empty(t, storage.copySrc, "a missing object must not be copied")
-	stored := repo.Items[seededID(repo, slug)]
-	require.NotNil(t, stored.Video)
-	assert.Equal(t, oldURL, stored.Video.URL, "the stored video must stay untouched")
-}
-
-func TestVideo_Update_VideoKeyOversizedDeletesPending(t *testing.T) {
-	pending := videoTestPendingKey("mp4")
-	storage := &fakeMediaStorage{
-		inspectSize: int64(MaxVideoBytes) + 1,
-		inspectHead: videoTestMP4Head(),
-	}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	oldKey := "videos/" + slug + "-abcdef12.mp4"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-
-	input := validInput()
-	input.VideoKey = pending
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-	assert.Equal(t, []string{pending}, storage.deleteKeys,
-		"an oversized pending object must be deleted right away")
-	assert.Empty(t, storage.copySrc)
-	stored := repo.Items[seededID(repo, slug)]
-	require.NotNil(t, stored.Video)
-	assert.Equal(t, oldURL, stored.Video.URL, "the stored video must stay untouched")
-}
-
-func TestVideo_Update_VideoKeyBadSignatureDeletesPending(t *testing.T) {
-	tests := []struct {
-		name string
-		key  string
-		head []byte
-	}{
-		{"plain text as mp4", videoTestPendingKey("mp4"), []byte("hello world, not a video")},
-		{"png as mp4", videoTestPendingKey("mp4"), []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}},
-		{"webm bytes under mp4", videoTestPendingKey("mp4"), videoTestWebMHead()},
-		{"mp4 bytes under webm", videoTestPendingKey("webm"), videoTestMP4Head()},
-		{"short input", videoTestPendingKey("mp4"), []byte{0x00, 0x01}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{inspectSize: int64(len(tt.head)), inspectHead: tt.head}
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-			ctx := context.Background()
-
-			slug := "video-article"
-			oldKey := "videos/" + slug + "-abcdef12.mp4"
-			oldURL := coverTestPublicBaseURL + "/" + oldKey
-			seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-
-			input := validInput()
-			input.VideoKey = tt.key
-
-			updated, err := svc.Update(ctx, slug, input)
-
-			require.Error(t, err)
-			assert.Nil(t, updated)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Equal(t, []string{tt.key}, storage.deleteKeys,
-				"an invalid pending object must be deleted right away")
-			assert.Empty(t, storage.copySrc, "bad content must not be copied")
-			stored := repo.Items[seededID(repo, slug)]
-			require.NotNil(t, stored.Video)
-			assert.Equal(t, oldURL, stored.Video.URL, "the stored video must stay untouched")
-		})
-	}
-}
-
-func TestVideo_Update_VideoKeyInspectErrorDeletesNothing(t *testing.T) {
-	storage := &fakeMediaStorage{inspectErr: errors.New("r2 is down")}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	oldKey := "videos/" + slug + "-abcdef12.mp4"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-	pending := videoTestPendingKey("mp4")
-
-	input := validInput()
-	input.VideoKey = pending
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a storage outage must surface ErrServiceUnavailable, got %v", err)
-	assert.Empty(t, storage.deleteKeys, "a storage outage must delete nothing")
-	stored := repo.Items[seededID(repo, slug)]
-	require.NotNil(t, stored.Video)
-	assert.Equal(t, oldURL, stored.Video.URL, "the stored video must stay untouched")
-}
-
-func TestVideo_Create_VideoKeyValidationDeleteErrorStillInvalid(t *testing.T) {
-	tests := []struct {
-		name string
-		key  string
-		head []byte
-		size int64
-	}{
-		{"oversized", videoTestPendingKey("mp4"), videoTestMP4Head(), int64(MaxVideoBytes) + 1},
-		{"bad signature", videoTestPendingKey("mp4"), []byte("hello world, not a video"), int64(len("hello world, not a video"))},
-		{"ext mismatch", videoTestPendingKey("webm"), videoTestMP4Head(), int64(32)},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{
-				inspectSize: tt.size,
-				inspectHead: tt.head,
-				deleteErr:   errors.New("delete failed"),
-			}
-			repo := testsupport.NewStubRepo()
-			svc := newVideoTestService(repo, storage)
-
-			input := validInput()
-			input.VideoKey = tt.key
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput),
-				"a failed cleanup must keep the validation error, got %v", err)
-			assert.Equal(t, []string{tt.key}, storage.deleteKeys,
-				"the invalid pending object must still be offered for deletion")
-			assert.Empty(t, storage.copySrc)
-			assert.Empty(t, repo.Items)
-		})
-	}
-}
-
-func TestVideo_Update_VideoKeyValidationDeleteErrorStillInvalid(t *testing.T) {
-	pending := videoTestPendingKey("mp4")
-	storage := &fakeMediaStorage{
-		inspectSize: int64(MaxVideoBytes) + 1,
-		inspectHead: videoTestMP4Head(),
-		deleteErr:   errors.New("delete failed"),
-	}
-	repo := testsupport.NewStubRepo()
-	svc := newVideoTestService(repo, storage)
-	ctx := context.Background()
-
-	slug := "video-article"
-	oldKey := "videos/" + slug + "-abcdef12.mp4"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedVideoArticle(repo, slug, &models.Video{Kind: models.VideoKindFile, URL: oldURL})
-
-	input := validInput()
-	input.VideoKey = pending
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput),
-		"a failed cleanup must keep the validation error, got %v", err)
-	assert.Equal(t, []string{pending}, storage.deleteKeys,
-		"the invalid pending object must still be offered for deletion")
-	assert.Empty(t, storage.copySrc)
-	stored := repo.Items[seededID(repo, slug)]
-	require.NotNil(t, stored.Video)
-	assert.Equal(t, oldURL, stored.Video.URL, "the stored video must stay untouched")
-}
-
-// --- Images: presign, pending uploads, links, order, limits, cleanup ---
-// Image presigns, pending keys and links, order and limits, update and delete cleanup.
-
-func TestImages_MaxImagesIsTen(t *testing.T) {
-	assert.Equal(t, 10, MaxImages, "at most 10 extra images per article")
-}
-
-func TestImage_Presign_AcceptsImages(t *testing.T) {
-	tests := []struct {
-		name        string
-		contentType string
-		ext         string
-	}{
-		{"jpeg", "image/jpeg", "jpg"},
-		{"png", "image/png", "png"},
-		{"webp", "image/webp", "webp"},
-		{"gif", "image/gif", "gif"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{presignURL: "https://r2.example/upload?sig=1"}
-			repo := testsupport.NewStubRepo()
-			svc := newImageTestService(repo, storage, &fakeImageStorage{}, nil)
-
-			before := time.Now()
-			upload, err := svc.PresignImageUpload(context.Background(), UploadRequest{
-				ContentType: tt.contentType,
-				Size:        1024,
-			})
-
-			require.NoError(t, err)
-			require.NotNil(t, upload)
-			assert.Equal(t, "https://r2.example/upload?sig=1", upload.UploadURL,
-				"the upload URL must be what storage returned")
-			assert.Regexp(t, regexp.MustCompile(`^pending/images/[0-9a-f]{32}\.`+tt.ext+`$`), upload.Key,
-				"the key must be pending/images/<32 hex>.<ext from type>")
-			require.Len(t, storage.presignKeys, 1)
-			assert.Equal(t, upload.Key, storage.presignKeys[0])
-			assert.Equal(t, []string{tt.contentType}, storage.presignType)
-			assert.Equal(t, []int64{1024}, storage.presignSize)
-			require.Len(t, storage.presignTTL, 1)
-			assert.Equal(t, VideoUploadTTL, storage.presignTTL[0],
-				"storage must receive the 15 minute TTL")
-			assert.WithinDuration(t, before.Add(VideoUploadTTL), upload.ExpiresAt, 2*time.Minute,
-				"ExpiresAt must be now plus 15 minutes")
-			assert.Empty(t, repo.Items)
-		})
-	}
-}
-
-func TestImage_Presign_RejectsTypeAndSize(t *testing.T) {
-	tests := []struct {
-		name        string
-		contentType string
-		size        int64
-	}{
-		{"mp4 video", "video/mp4", 1024},
-		{"webm video", "video/webm", 1024},
-		{"tiff image", "image/tiff", 1024},
-		{"bmp image", "image/bmp", 1024},
-		{"jpg mime alias", "image/jpg", 1024},
-		{"empty type", "", 1024},
-		{"upper MIME", "IMAGE/JPEG", 1024},
-		{"json", "application/json", 1024},
-		{"zero size", "image/jpeg", 0},
-		{"negative size", "image/png", -1},
-		{"over limit", "image/jpeg", int64(MaxCoverBytes) + 1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			storage := &fakeMediaStorage{presignURL: "https://r2.example/upload"}
-			repo := testsupport.NewStubRepo()
-			svc := newImageTestService(repo, storage, &fakeImageStorage{}, nil)
-
-			upload, err := svc.PresignImageUpload(context.Background(), UploadRequest{
-				ContentType: tt.contentType,
-				Size:        tt.size,
-			})
-
-			require.Error(t, err)
-			assert.Nil(t, upload)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Empty(t, storage.presignKeys, "invalid input must not reach storage")
-			assert.Empty(t, repo.Items)
-		})
-	}
-}
-
-func TestImage_Presign_AtMaxSizeOk(t *testing.T) {
-	storage := &fakeMediaStorage{presignURL: "https://r2.example/upload"}
-	svc := newImageTestService(testsupport.NewStubRepo(), storage, &fakeImageStorage{}, nil)
-
-	upload, err := svc.PresignImageUpload(context.Background(), UploadRequest{
-		ContentType: "image/jpeg",
-		Size:        int64(MaxCoverBytes),
-	})
-
-	require.NoError(t, err)
-	require.NotNil(t, upload)
-	assert.Regexp(t, regexp.MustCompile(`^pending/images/[0-9a-f]{32}\.jpg$`), upload.Key)
-}
-
-func TestImage_Presign_StorageErrorUnavailable(t *testing.T) {
-	storage := &fakeMediaStorage{presignErr: errors.New("r2 is down")}
-	svc := newImageTestService(testsupport.NewStubRepo(), storage, &fakeImageStorage{}, nil)
-
-	upload, err := svc.PresignImageUpload(context.Background(), UploadRequest{
-		ContentType: "image/jpeg",
-		Size:        1024,
-	})
-
-	require.Error(t, err)
-	assert.Nil(t, upload)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a storage outage must surface ErrServiceUnavailable, got %v", err)
-}
-
-func TestImage_Presign_NoStorageUnavailable(t *testing.T) {
-	svc := NewNewsService(testsupport.NewStubRepo(), slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
-
-	upload, err := svc.PresignImageUpload(context.Background(), UploadRequest{
-		ContentType: "image/jpeg",
-		Size:        1024,
-	})
-
-	require.Error(t, err)
-	assert.Nil(t, upload)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a missing media storage must surface ErrServiceUnavailable, got %v", err)
-}
-
-func TestImage_Create_PendingSuccess(t *testing.T) {
-	tests := []struct {
-		name string
-		ext  string
-		head []byte
-		size int64
-	}{
-		{"jpg", "jpg", fetchTestJPEG, 12345},
-		{"png at max size", "png", fetchTestPNG, int64(MaxCoverBytes)},
-		{"webp", "webp", coverTestWEBP, 100},
-		{"gif", "gif", imageTestGIF, 100},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			pending := imageTestPendingKey(tt.ext)
-			storage := &fakeMediaStorage{
-				inspectSize: tt.size,
-				inspectHead: tt.head,
-				copyURL:     coverTestPublicBaseURL + "/images/final-abcdef12." + tt.ext,
-			}
-			repo := &updateCountingRepo{StubRepo: testsupport.NewStubRepo()}
-			svc := newImageTestService(repo, storage, &fakeImageStorage{}, nil)
-
-			input := validInput()
-			input.Images = imageInputs(pending)
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.NoError(t, err)
-			require.NotNil(t, created)
-			require.Len(t, created.ImageURLs, 1, "a valid pending object must attach one image")
-			assert.Equal(t, storage.copyURL, created.ImageURLs[0])
-			assert.Equal(t, storage.copyURL, repo.Items[created.ID].ImageURLs[0],
-				"the copied image URL must be persisted")
-			require.Len(t, storage.inspectKeys, 1)
-			assert.Equal(t, pending, storage.inspectKeys[0])
-			require.Len(t, storage.inspectN, 1)
-			assert.Equal(t, 512, storage.inspectN[0], "Inspect must read the first 512 bytes")
-			require.Len(t, storage.copySrc, 1)
-			assert.Equal(t, pending, storage.copySrc[0])
-			require.Len(t, storage.copyDst, 1)
-			assertImageDstKey(t, storage.copyDst[0], created.Slug, tt.ext,
-				"the copy destination must be images/<slug>-<8 hex>.<ext>")
-			assert.Contains(t, storage.deleteKeys, pending,
-				"the pending object must be deleted afterwards")
-			assert.Equal(t, 1, repo.updateCalls, "images are stored after the row INSERT, then one Update")
-		})
-	}
-}
-
-func TestImage_Create_MixedOrderPreserved(t *testing.T) {
-	pending := imageTestPendingKey("png")
-	media := &fakeMediaStorage{
-		inspectSize: 100,
-		inspectHead: fetchTestPNG,
-		copyURL:     coverTestPublicBaseURL + "/images/mixed-aaaaaaaa.png",
-		uploadURL:   coverTestPublicBaseURL + "/images/mixed-bbbbbbbb.jpg",
-	}
-	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, nil, fetcher)
-
-	link := "https://pics.example/shot"
-	input := validInput()
-	input.Images = imageInputs(pending, link)
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.Equal(t, []string{media.copyURL, media.uploadURL}, created.ImageURLs,
-		"the saved ImageURLs must follow the request order exactly")
-	assert.Equal(t, created.ImageURLs, repo.Items[created.ID].ImageURLs,
-		"the ordered ImageURLs must be persisted")
-	require.Len(t, fetcher.calls, 1, "the external link must be fetched exactly once")
-	assert.Equal(t, link, fetcher.calls[0])
-	require.Len(t, media.uploadKeys, 1)
-	assertImageDstKey(t, media.uploadKeys[0], created.Slug, "jpg",
-		"the fetched JPEG must be stored under the slug key with the MIME ext")
-	assert.Equal(t, []string{"image/jpeg"}, media.uploadTypes)
-	assert.Equal(t, fetchTestJPEG, media.uploadBody, "the fetched bytes must be uploaded")
-	require.Len(t, media.copyDst, 1)
-	assertImageDstKey(t, media.copyDst[0], created.Slug, "png")
-	assert.Contains(t, media.deleteKeys, pending)
-}
-
-func TestImage_Create_ExternalSuccessExtFromMIME(t *testing.T) {
-	media := &fakeMediaStorage{uploadURL: coverTestPublicBaseURL + "/images/ext-cccccccc.webp"}
-	fetcher := &fakeFetcher{data: coverTestWEBP, mime: "image/webp"}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, nil, fetcher)
-
-	input := validInput()
-	input.Images = imageInputs("https://pics.example/image.png")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.Len(t, created.ImageURLs, 1)
-	assert.Equal(t, media.uploadURL, created.ImageURLs[0],
-		"the external URL must be replaced by the stored object URL")
-	require.Len(t, media.uploadKeys, 1)
-	assertImageDstKey(t, media.uploadKeys[0], created.Slug, "webp",
-		"the key ext must come from the fetched MIME, not the link suffix")
-	assert.Equal(t, []string{"image/webp"}, media.uploadTypes)
-}
-
-func TestImage_Create_RejectedBeforeStorage(t *testing.T) {
-	hex32 := "0123456789abcdef0123456789abcdef"
-	link := "https://pics.example/a"
-	otherLink := "https://pics.example/b"
-	tests := []struct {
-		name   string
-		images []string
-	}{
-		{"eleven items", imageTestElevenKeys()},
-		{"duplicate pending", []string{imageTestPendingKey("jpg"), imageTestPendingKey("jpg")}},
-		{"duplicate links", []string{link, link}},
-		{"duplicate foreign is still duplicate", []string{link, otherLink, link}},
-		{"videos key", []string{coverTestPublicBaseURL + "/videos/x-12345678.mp4"}},
-		{"ad format key", []string{coverTestPublicBaseURL + "/ad-formats/x-12345678.png"}},
-		{"traversal in storage url", []string{coverTestPublicBaseURL + "/images/../videos/x.mp4"}},
-		{"empty string", []string{""}},
-		{"blank string", []string{"   "}},
-		{"non-url text", []string{"just some text, not a url"}},
-		{"ftp scheme", []string{"ftp://example.com/x.jpg"}},
-		{"videos prefix", []string{"pending/videos/" + hex32 + ".mp4"}},
-		{"images prefix with mp4", []string{"pending/images/" + hex32 + ".mp4"}},
-		{"short hex", []string{"pending/images/abc123.jpg"}},
-		{"31 hex", []string{"pending/images/" + hex32[:31] + ".jpg"}},
-		{"33 hex", []string{"pending/images/" + hex32 + "a.jpg"}},
-		{"traversal", []string{"pending/images/../evil.jpg"}},
-		{"unknown ext", []string{"pending/images/" + hex32 + ".bmp"}},
-		{"jpeg ext is not canonical", []string{"pending/images/" + hex32 + ".jpeg"}},
-		{"upper ext", []string{"pending/images/" + hex32 + ".JPG"}},
-		{"upper hex", []string{"pending/images/" + "0123456789ABCDEF0123456789ABCDEF" + ".jpg"}},
-		{"bare name", []string{"evil.jpg"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			media := &fakeMediaStorage{
-				inspectSize: 8,
-				inspectHead: fetchTestJPEG,
-				copyURL:     coverTestPublicBaseURL + "/images/x-abcdef12.jpg",
-				uploadURL:   coverTestPublicBaseURL + "/images/x-abcdef12.jpg",
-			}
-			fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-			repo := testsupport.NewStubRepo()
-			svc := newImageTestService(repo, media, nil, fetcher)
-
-			input := validInput()
-			input.Images = imageInputs(tt.images...)
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Zero(t, repo.CreateCalls, "a rejected image list must be refused before any repository write")
-			assert.Empty(t, repo.Items)
-			assert.Empty(t, media.inspectKeys, "a rejected image list must not reach storage")
-			assert.Empty(t, media.copySrc)
-			assert.Empty(t, media.deleteKeys, "a rejected image list must delete nothing")
-			assert.Empty(t, media.uploadKeys, "a rejected image list must not upload")
-			assert.Empty(t, fetcher.calls, "a rejected image list must not fetch")
-		})
-	}
-}
-
-func TestImage_Create_PendingNotFound(t *testing.T) {
-	media := &fakeMediaStorage{inspectErr: errs.ErrObjectNotFound}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-
-	input := validInput()
-	input.Images = imageInputs(imageTestPendingKey("jpg"))
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "a missing pending object must be invalid, got %v", err)
-	assert.Equal(t, []string{imageTestPendingKey("jpg")}, media.inspectKeys)
-	assert.Empty(t, media.deleteKeys, "a missing object must not be deleted")
-	assert.Empty(t, media.copySrc, "a missing object must not be copied")
-	assert.Empty(t, repo.Items, "no row may survive a missing pending object")
-}
-
-func TestImage_Create_PendingOversized(t *testing.T) {
-	pending := imageTestPendingKey("jpg")
-	media := &fakeMediaStorage{
-		inspectSize: int64(MaxCoverBytes) + 1,
-		inspectHead: fetchTestJPEG,
-	}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-
-	input := validInput()
-	input.Images = imageInputs(pending)
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-	assert.Equal(t, []string{pending}, media.deleteKeys,
-		"an oversized pending object must be deleted right away")
-	assert.Empty(t, media.copySrc)
-	assert.Empty(t, repo.Items)
-}
-
-func TestImage_Create_PendingBadSignature(t *testing.T) {
-	tests := []struct {
-		name string
-		key  string
-		head []byte
-	}{
-		{"plain text as jpg", imageTestPendingKey("jpg"), []byte("hello world, not an image")},
-		{"png as jpg", imageTestPendingKey("jpg"), fetchTestPNG},
-		{"jpeg as png", imageTestPendingKey("png"), fetchTestJPEG},
-		{"webp as gif", imageTestPendingKey("gif"), coverTestWEBP},
-		{"gif as webp", imageTestPendingKey("webp"), imageTestGIF},
-		{"short input", imageTestPendingKey("jpg"), []byte{0x00, 0x01}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			media := &fakeMediaStorage{inspectSize: int64(len(tt.head)), inspectHead: tt.head}
-			repo := testsupport.NewStubRepo()
-			svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-
-			input := validInput()
-			input.Images = imageInputs(tt.key)
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Equal(t, []string{tt.key}, media.deleteKeys,
-				"an invalid pending object must be deleted right away")
-			assert.Empty(t, media.copySrc, "bad content must not be copied")
-			assert.Empty(t, repo.Items)
-		})
-	}
-}
-
-func TestImage_Create_PendingInspectErrorUnavailable(t *testing.T) {
-	media := &fakeMediaStorage{inspectErr: errors.New("r2 is down")}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-
-	input := validInput()
-	input.Images = imageInputs(imageTestPendingKey("jpg"))
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a storage outage must surface ErrServiceUnavailable, got %v", err)
-	assert.Empty(t, media.deleteKeys, "a storage outage must delete nothing")
-	assert.Empty(t, repo.Items)
-}
-
-func TestImage_Create_PendingValidationDeleteErrorStillInvalid(t *testing.T) {
-	tests := []struct {
-		name string
-		key  string
-		head []byte
-		size int64
-	}{
-		{"oversized", imageTestPendingKey("jpg"), fetchTestJPEG, int64(MaxCoverBytes) + 1},
-		{"bad signature", imageTestPendingKey("png"), fetchTestJPEG, int64(len(fetchTestJPEG))},
-		{"ext mismatch", imageTestPendingKey("gif"), coverTestWEBP, int64(len(coverTestWEBP))},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			media := &fakeMediaStorage{
-				inspectSize: tt.size,
-				inspectHead: tt.head,
-				deleteErr:   errors.New("delete failed"),
-			}
-			repo := testsupport.NewStubRepo()
-			svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-
-			input := validInput()
-			input.Images = imageInputs(tt.key)
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput),
-				"a failed cleanup must keep the validation error, got %v", err)
-			assert.Equal(t, []string{tt.key}, media.deleteKeys,
-				"the invalid pending object must still be offered for deletion")
-			assert.Empty(t, media.copySrc)
-			assert.Empty(t, repo.Items)
-		})
-	}
-}
-
-func TestImage_Create_ExternalUnsupportedType(t *testing.T) {
-	media := &fakeMediaStorage{}
-	fetcher := &fakeFetcher{data: fetchTestTIFF, mime: "image/tiff"}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, nil, fetcher)
-
-	input := validInput()
-	input.Images = imageInputs("https://pics.example/image")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-	assert.Zero(t, repo.CreateCalls,
-		"an unsupported fetched image type must be rejected before any repository write")
-	assert.Empty(t, media.uploadKeys)
-	assert.Empty(t, media.copySrc)
-}
-
-func TestImage_Create_ExternalTooLarge(t *testing.T) {
-	oversized := make([]byte, MaxCoverBytes+1)
-	copy(oversized, fetchTestJPEG)
-	media := &fakeMediaStorage{}
-	fetcher := &fakeFetcher{data: oversized, mime: "image/jpeg"}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, nil, fetcher)
-
-	input := validInput()
-	input.Images = imageInputs("https://pics.example/huge")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrPayloadTooLarge), "expected ErrPayloadTooLarge, got %v", err)
-	assert.Zero(t, repo.CreateCalls, "an oversized fetch must be rejected before any repository write")
-	assert.Empty(t, media.uploadKeys, "an oversized fetch must not be uploaded")
-}
-
-func TestImage_Create_FetchErrors(t *testing.T) {
-	invalidErr := errs.NewValidationError("images", "host is blocked")
-	plainErr := errors.New("connection reset")
-	tests := []struct {
-		name     string
-		fetchErr error
-		check    func(t *testing.T, err error)
-	}{
-		{"validation stays invalid", invalidErr, func(t *testing.T, err error) {
-			t.Helper()
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-		}},
-		{"plain error as is", plainErr, func(t *testing.T, err error) {
-			t.Helper()
-			assert.True(t, errors.Is(err, plainErr), "a fetch error must be returned as-is, got %v", err)
-		}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			media := &fakeMediaStorage{}
-			fetcher := &fakeFetcher{err: tt.fetchErr}
-			repo := testsupport.NewStubRepo()
-			svc := newImageTestService(repo, media, nil, fetcher)
-
-			input := validInput()
-			input.Images = imageInputs("https://pics.example/image")
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			tt.check(t, err)
-			assert.Zero(t, repo.CreateCalls, "a failed fetch must abort before any repository write")
-			assert.Empty(t, media.uploadKeys)
-			assert.Empty(t, media.copySrc)
-		})
-	}
-}
-
-func TestImage_Create_NilMediaWithPendingUnavailable(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), &fakeImageStorage{}, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
-
-	input := validInput()
-	input.Images = imageInputs(imageTestPendingKey("jpg"))
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a image pending key with no media storage must surface ErrServiceUnavailable, got %v", err)
-	assert.Zero(t, repo.CreateCalls, "no row may be written without media storage")
-	assert.Empty(t, repo.Items)
-}
-
-func TestImage_Create_NilMediaWithLinkUnavailable(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), &fakeImageStorage{}, nil, coverTestPublicBaseURL, &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}, nil, nil, nil)
-
-	input := validInput()
-	input.Images = imageInputs("https://pics.example/image")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a image link with no media storage must surface ErrServiceUnavailable, got %v", err)
-	assert.Zero(t, repo.CreateCalls, "no row may be written without media storage")
-}
-
-func TestImage_Create_NilFetcherWithLinkUnavailable(t *testing.T) {
-	media := &fakeMediaStorage{}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, nil, nil)
-
-	input := validInput()
-	input.Images = imageInputs("https://pics.example/image")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a image link with no fetcher must surface ErrServiceUnavailable, got %v", err)
-	assert.Zero(t, repo.CreateCalls, "no row may be written without a fetcher")
-	assert.Empty(t, media.uploadKeys)
-}
-
-func TestImage_Create_NilImageStorageWithLinkSucceeds(t *testing.T) {
-	media := &fakeMediaStorage{uploadURL: coverTestPublicBaseURL + "/images/link-abcdef12.jpg"}
-	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, nil, fetcher)
-
-	input := validInput()
-	input.Images = imageInputs("https://pics.example/image")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err, "a link image needs media and fetcher but not image storage")
-	require.NotNil(t, created)
-	require.Len(t, created.ImageURLs, 1)
-	assert.Equal(t, media.uploadURL, created.ImageURLs[0],
-		"the external URL must be replaced by the stored object URL")
-	require.Len(t, media.uploadKeys, 1)
-	assertImageDstKey(t, media.uploadKeys[0], created.Slug, "jpg",
-		"the fetched JPEG must be stored under images/<slug>-<8 hex>.<ext>")
-	assert.Equal(t, []string{"image/jpeg"}, media.uploadTypes)
-	assert.Equal(t, fetchTestJPEG, media.uploadBody, "the fetched bytes must be uploaded")
-	assert.Equal(t, created.ImageURLs, repo.Items[created.ID].ImageURLs,
-		"the stored image URL must be persisted")
-}
-
-func TestImage_Create_CopyErrorRemovesRow(t *testing.T) {
-	media := &fakeMediaStorage{
-		inspectSize: 100,
-		inspectHead: fetchTestJPEG,
-		copyErr:     errors.New("copy failed"),
-	}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-
-	input := validInput()
-	input.Images = imageInputs(imageTestPendingKey("jpg"))
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a copy failure must surface ErrServiceUnavailable, got %v", err)
-	require.Len(t, repo.createIDs, 1, "the row must have been inserted before the copy")
-	assert.Equal(t, 1, repo.deleteCalls, "the half-created row must be removed")
-	assert.Empty(t, repo.Items)
-}
-
-func TestImage_Create_UploadErrorRemovesRow(t *testing.T) {
-	media := &fakeMediaStorage{uploadErr: errors.New("storage is down")}
-	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newImageTestService(repo, media, nil, fetcher)
-
-	input := validInput()
-	input.Images = imageInputs("https://pics.example/image")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a failed image upload must surface ErrServiceUnavailable, got %v", err)
-	require.Len(t, repo.createIDs, 1, "the row must have been inserted before the upload")
-	assert.Equal(t, 1, repo.deleteCalls, "the inserted row must be removed")
-	assert.Empty(t, repo.Items, "no orphan row may survive a failed image upload")
-	require.Len(t, media.uploadKeys, 1, "the image upload must be attempted once")
-}
-
-func TestImage_Create_SaveFailureCleansNewObjects(t *testing.T) {
-	pending := imageTestPendingKey("jpg")
-	media := &fakeMediaStorage{
-		inspectSize: 100,
-		inspectHead: fetchTestJPEG,
-		echoBase:    coverTestPublicBaseURL,
-	}
-	fetcher := &fakeFetcher{data: fetchTestPNG, mime: "image/png"}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	repo.UpdateErr = errors.New("database is down")
-	svc := newImageTestService(repo, media, nil, fetcher)
-
-	input := validInput()
-	input.Images = imageInputs(pending, "https://pics.example/image")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err, "a failed image URL save must fail the create")
-	assert.Nil(t, created)
-	require.Len(t, media.copyDst, 1, "the pending object must have been copied before the save")
-	require.Len(t, media.uploadKeys, 1, "the link must have been uploaded before the save")
-	assert.Contains(t, media.deleteKeys, media.copyDst[0],
-		"the new copy must be deleted when saving its URL fails")
-	assert.Contains(t, media.deleteKeys, media.uploadKeys[0],
-		"the new upload must be deleted through media storage when saving its URL fails")
-	assert.NotContains(t, media.deleteKeys, pending,
-		"the pending object must stay so the editor can retry")
-	assert.Equal(t, 1, repo.deleteCalls, "the inserted row must be removed")
-	assert.Empty(t, repo.Items)
-}
-
-func TestImage_Create_SaveFailureAfterLinkUploadDeletesUploadedKey(t *testing.T) {
-	media := &fakeMediaStorage{echoBase: coverTestPublicBaseURL}
-	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	repo.UpdateErr = errors.New("database is down")
-	svc := newImageTestService(repo, media, nil, fetcher)
-
-	input := validInput()
-	input.Images = imageInputs("https://pics.example/image")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err, "a failed image URL save must fail the create")
-	assert.Nil(t, created)
-	require.Len(t, media.uploadKeys, 1, "the link must have been uploaded before the save")
-	assert.Contains(t, media.deleteKeys, media.uploadKeys[0],
-		"the uploaded link object must be deleted through media storage after a save failure")
-	assert.Equal(t, 1, repo.deleteCalls, "the inserted row must be removed")
-	assert.Empty(t, repo.Items, "no orphan row may survive a failed image URL save")
-}
-
-func TestImage_Update_KeepCurrent(t *testing.T) {
-	media := &fakeMediaStorage{}
-	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, nil, fetcher)
-	ctx := context.Background()
-
-	slug := "image-article"
-	old1 := coverTestPublicBaseURL + "/images/" + slug + "-aaaaaaaa.jpg"
-	old2 := coverTestPublicBaseURL + "/images/" + slug + "-bbbbbbbb.png"
-	seedImageArticle(repo, slug, []string{old1, old2})
-
-	input := validInput()
-	input.Images = imageInputs(old2, old1)
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	assert.Equal(t, []string{old2, old1}, updated.ImageURLs, "kept images must stay in the requested order")
-	assert.Equal(t, []string{old2, old1}, repo.Items[seededID(repo, slug)].ImageURLs)
-	assert.Empty(t, media.inspectKeys, "keeping images must not touch storage")
-	assert.Empty(t, media.copySrc)
-	assert.Empty(t, media.deleteKeys, "keeping images must delete nothing")
-	assert.Empty(t, media.uploadKeys)
-	assert.Empty(t, fetcher.calls)
-}
-
-func TestImage_Update_NilImagesKeepsExisting(t *testing.T) {
-	media := &fakeMediaStorage{}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	old := []string{coverTestPublicBaseURL + "/images/" + slug + "-aaaaaaaa.jpg"}
-	seedImageArticle(repo, slug, old)
-
-	updated, err := svc.Update(ctx, slug, validInput())
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	assert.Equal(t, old, updated.ImageURLs, "an update without images must keep the existing list")
-	assert.Empty(t, media.inspectKeys)
-	assert.Empty(t, media.deleteKeys)
-}
-
-func TestImage_Update_KeepNeedsNothing(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	old := []string{
-		coverTestPublicBaseURL + "/images/" + slug + "-aaaaaaaa.jpg",
-		coverTestPublicBaseURL + "/images/" + slug + "-bbbbbbbb.png",
-	}
-	seedImageArticle(repo, slug, old)
-
-	input := validInput()
-	input.Images = imageInputs(old[0], old[1])
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	assert.Equal(t, old, updated.ImageURLs, "kept images need no storage at all")
-}
-
-func TestImage_Update_FullReplaceOrderAndCleanup(t *testing.T) {
-	pending := imageTestPendingKey("jpg")
-	media := &fakeMediaStorage{
-		inspectSize: 200,
-		inspectHead: fetchTestJPEG,
-		echoBase:    coverTestPublicBaseURL,
-	}
-	fetcher := &fakeFetcher{data: fetchTestPNG, mime: "image/png"}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, nil, fetcher)
-	ctx := context.Background()
-
-	slug := "image-article"
-	oldKey := "images/" + slug + "-aaaaaaaa.jpg"
-	droppedKey := "images/" + slug + "-bbbbbbbb.png"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	droppedURL := coverTestPublicBaseURL + "/" + droppedKey
-	seedImageArticle(repo, slug, []string{droppedURL, oldURL})
-
-	link := "https://pics.example/shot"
-	input := validInput()
-	input.Images = imageInputs(pending, oldURL, link)
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	require.Len(t, media.copyDst, 1)
-	require.Len(t, media.uploadKeys, 1)
-	copyURL, uploadURL := coverTestPublicBaseURL+"/"+media.copyDst[0], coverTestPublicBaseURL+"/"+media.uploadKeys[0]
-	require.Equal(t, []string{copyURL, oldURL, uploadURL}, updated.ImageURLs,
-		"the saved ImageURLs must follow the request order exactly: pending, kept, external")
-	assert.Equal(t, updated.ImageURLs, repo.Items[seededID(repo, slug)].ImageURLs)
-	assertImageDstKey(t, media.copyDst[0], slug, "jpg")
-	assertImageDstKey(t, media.uploadKeys[0], slug, "png")
-	assert.Contains(t, media.deleteKeys, pending, "the pending object must be deleted after the save")
-	assert.Contains(t, media.deleteKeys, droppedKey, "the dropped image must be deleted after the save")
-	assert.NotContains(t, media.deleteKeys, oldKey, "the kept image must survive")
-}
-
-func TestImage_Update_ClearWithEmpty(t *testing.T) {
-	media := &fakeMediaStorage{}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	key1 := "images/" + slug + "-aaaaaaaa.jpg"
-	key2 := "images/" + slug + "-bbbbbbbb.png"
-	seedImageArticle(repo, slug, []string{
-		coverTestPublicBaseURL + "/" + key1,
-		coverTestPublicBaseURL + "/" + key2,
-	})
-
-	input := validInput()
-	input.Images = imageInputs()
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	assert.Empty(t, updated.ImageURLs, "empty Images must clear the list")
-	assert.Empty(t, repo.Items[seededID(repo, slug)].ImageURLs)
-	assert.ElementsMatch(t, []string{key1, key2}, media.deleteKeys,
-		"clearing must delete all previously owned images")
-}
-
-func TestImage_Update_RejectsNonPhotoStorageURL(t *testing.T) {
-	slug := "image-article"
-	currentURL := coverTestPublicBaseURL + "/images/" + slug + "-abcdef12.jpg"
-	tests := []struct {
-		name string
-		raw  string
-	}{
-		{"videos key", coverTestPublicBaseURL + "/videos/x-12345678.mp4"},
-		{"ad format key", coverTestPublicBaseURL + "/ad-formats/x-12345678.png"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			media := &fakeMediaStorage{}
-			fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-			repo := testsupport.NewStubRepo()
-			svc := newImageTestService(repo, media, nil, fetcher)
-			ctx := context.Background()
-
-			seedImageArticle(repo, slug, []string{currentURL})
-
-			input := validInput()
-			input.Images = imageInputs(tt.raw)
-
-			updated, err := svc.Update(ctx, slug, input)
-
-			require.Error(t, err)
-			assert.Nil(t, updated)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Empty(t, media.inspectKeys)
-			assert.Empty(t, media.deleteKeys, "a rejected URL must delete nothing")
-			assert.Empty(t, media.uploadKeys)
-			assert.Empty(t, fetcher.calls)
-			assert.Equal(t, []string{currentURL}, repo.Items[seededID(repo, slug)].ImageURLs,
-				"the stored images must stay untouched")
-		})
-	}
-}
-
-func TestImage_Update_RejectedBeforeStorage(t *testing.T) {
-	hex32 := "0123456789abcdef0123456789abcdef"
-	link := "https://pics.example/a"
-	tests := []struct {
-		name   string
-		images func(current []string) []string
-	}{
-		{"eleven items", func([]string) []string { return imageTestElevenKeys() }},
-		{"duplicate pending", func([]string) []string {
-			return []string{imageTestPendingKey("jpg"), imageTestPendingKey("jpg")}
-		}},
-		{"duplicate kept", func(current []string) []string {
-			return []string{current[0], current[0]}
-		}},
-		{"duplicate links", func([]string) []string { return []string{link, link} }},
-		{"bad pending shape", func([]string) []string {
-			return []string{"pending/images/" + hex32 + ".mp4"}
-		}},
-		{"empty string", func([]string) []string { return []string{""} }},
-		{"non-url text", func([]string) []string { return []string{"not a image"} }},
-		{"video storage url", func([]string) []string {
-			return []string{coverTestPublicBaseURL + "/videos/other-12345678.mp4"}
-		}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			media := &fakeMediaStorage{inspectSize: 8, inspectHead: fetchTestJPEG}
-			fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-			repo := testsupport.NewStubRepo()
-			svc := newImageTestService(repo, media, nil, fetcher)
-			ctx := context.Background()
-
-			slug := "image-article"
-			current := []string{coverTestPublicBaseURL + "/images/" + slug + "-abcdef12.jpg"}
-			seedImageArticle(repo, slug, current)
-
-			input := validInput()
-			input.Images = imageInputs(tt.images(current)...)
-
-			updated, err := svc.Update(ctx, slug, input)
-
-			require.Error(t, err)
-			assert.Nil(t, updated)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Empty(t, media.inspectKeys, "a rejected image list must not reach storage")
-			assert.Empty(t, media.copySrc)
-			assert.Empty(t, media.deleteKeys, "a rejected image list must delete nothing")
-			assert.Empty(t, media.uploadKeys)
-			assert.Empty(t, fetcher.calls)
-			assert.Equal(t, current, repo.Items[seededID(repo, slug)].ImageURLs,
-				"the stored images must stay untouched")
-		})
-	}
-}
-
-func TestImage_Update_PendingNotFoundDeletesNothing(t *testing.T) {
-	media := &fakeMediaStorage{inspectErr: errs.ErrObjectNotFound}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	oldURL := coverTestPublicBaseURL + "/images/" + slug + "-abcdef12.jpg"
-	seedImageArticle(repo, slug, []string{oldURL})
-	pending := imageTestPendingKey("jpg")
-
-	input := validInput()
-	input.Images = imageInputs(pending)
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "a missing pending object must be invalid, got %v", err)
-	assert.Equal(t, []string{pending}, media.inspectKeys)
-	assert.Empty(t, media.deleteKeys, "a missing object must not be deleted")
-	assert.Empty(t, media.copySrc, "a missing object must not be copied")
-	assert.Equal(t, []string{oldURL}, repo.Items[seededID(repo, slug)].ImageURLs,
-		"the stored images must stay untouched")
-}
-
-func TestImage_Update_PendingOversizedDeletesPending(t *testing.T) {
-	pending := imageTestPendingKey("jpg")
-	media := &fakeMediaStorage{
-		inspectSize: int64(MaxCoverBytes) + 1,
-		inspectHead: fetchTestJPEG,
-	}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	oldURL := coverTestPublicBaseURL + "/images/" + slug + "-abcdef12.jpg"
-	seedImageArticle(repo, slug, []string{oldURL})
-
-	input := validInput()
-	input.Images = imageInputs(pending)
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-	assert.Equal(t, []string{pending}, media.deleteKeys,
-		"an oversized pending object must be deleted right away")
-	assert.Empty(t, media.copySrc)
-	assert.Equal(t, []string{oldURL}, repo.Items[seededID(repo, slug)].ImageURLs,
-		"the stored images must stay untouched")
-}
-
-func TestImage_Update_PendingBadSignatureDeletesPending(t *testing.T) {
-	tests := []struct {
-		name string
-		key  string
-		head []byte
-	}{
-		{"plain text as jpg", imageTestPendingKey("jpg"), []byte("hello world, not an image")},
-		{"png as jpg", imageTestPendingKey("jpg"), fetchTestPNG},
-		{"jpeg as png", imageTestPendingKey("png"), fetchTestJPEG},
-		{"short input", imageTestPendingKey("jpg"), []byte{0x00, 0x01}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			media := &fakeMediaStorage{inspectSize: int64(len(tt.head)), inspectHead: tt.head}
-			repo := testsupport.NewStubRepo()
-			svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-			ctx := context.Background()
-
-			slug := "image-article"
-			oldURL := coverTestPublicBaseURL + "/images/" + slug + "-abcdef12.jpg"
-			seedImageArticle(repo, slug, []string{oldURL})
-
-			input := validInput()
-			input.Images = imageInputs(tt.key)
-
-			updated, err := svc.Update(ctx, slug, input)
-
-			require.Error(t, err)
-			assert.Nil(t, updated)
-			assert.True(t, errors.Is(err, errs.ErrInvalidInput), "expected ErrInvalidInput, got %v", err)
-			assert.Equal(t, []string{tt.key}, media.deleteKeys,
-				"an invalid pending object must be deleted right away")
-			assert.Empty(t, media.copySrc, "bad content must not be copied")
-			assert.Equal(t, []string{oldURL}, repo.Items[seededID(repo, slug)].ImageURLs,
-				"the stored images must stay untouched")
-		})
-	}
-}
-
-func TestImage_Update_PendingInspectErrorDeletesNothing(t *testing.T) {
-	media := &fakeMediaStorage{inspectErr: errors.New("r2 is down")}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	oldURL := coverTestPublicBaseURL + "/images/" + slug + "-abcdef12.jpg"
-	seedImageArticle(repo, slug, []string{oldURL})
-	pending := imageTestPendingKey("jpg")
-
-	input := validInput()
-	input.Images = imageInputs(pending)
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a storage outage must surface ErrServiceUnavailable, got %v", err)
-	assert.Empty(t, media.deleteKeys, "a storage outage must delete nothing")
-	assert.Equal(t, []string{oldURL}, repo.Items[seededID(repo, slug)].ImageURLs,
-		"the stored images must stay untouched")
-}
-
-func TestImage_Update_SaveFailureKeepsOld(t *testing.T) {
-	pending := imageTestPendingKey("jpg")
-	media := &fakeMediaStorage{
-		inspectSize: 200,
-		inspectHead: fetchTestJPEG,
-		echoBase:    coverTestPublicBaseURL,
-	}
-	fetcher := &fakeFetcher{data: fetchTestPNG, mime: "image/png"}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, nil, fetcher)
-	ctx := context.Background()
-
-	slug := "image-article"
-	oldKey := "images/" + slug + "-aaaaaaaa.jpg"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedImageArticle(repo, slug, []string{oldURL})
-	repo.UpdateErr = errors.New("database is down")
-
-	input := validInput()
-	input.Images = imageInputs(pending, "https://pics.example/shot")
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	require.Len(t, media.copyDst, 1, "the new copy must have been written before the save")
-	require.Len(t, media.uploadKeys, 1, "the new upload must have been written before the save")
-	assert.Contains(t, media.deleteKeys, media.copyDst[0], "the new copy must be deleted")
-	assert.Contains(t, media.deleteKeys, media.uploadKeys[0], "the new upload must be deleted")
-	assert.NotContains(t, media.deleteKeys, oldKey, "the old image must survive a failed update")
-	assert.NotContains(t, media.deleteKeys, pending, "the pending object must stay so the editor can retry")
-	assert.Equal(t, []string{oldURL}, repo.Items[seededID(repo, slug)].ImageURLs,
-		"the stored images must stay untouched")
-}
-
-func TestImage_Update_CopyErrorKeepsOld(t *testing.T) {
-	pending := imageTestPendingKey("jpg")
-	media := &fakeMediaStorage{
-		inspectSize: 200,
-		inspectHead: fetchTestJPEG,
-		copyErr:     errors.New("copy failed"),
-	}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	oldKey := "images/" + slug + "-abcdef12.jpg"
-	oldURL := coverTestPublicBaseURL + "/" + oldKey
-	seedImageArticle(repo, slug, []string{oldURL})
-
-	input := validInput()
-	input.Images = imageInputs(pending)
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"a copy failure must surface ErrServiceUnavailable, got %v", err)
-	require.Len(t, media.copySrc, 1, "the pending object must have been copied before the failure")
-	assert.Equal(t, pending, media.copySrc[0])
-	assert.NotContains(t, media.deleteKeys, oldKey, "the old image must survive a failed copy")
-	assert.NotContains(t, media.deleteKeys, pending, "a failed copy must delete nothing")
-	assert.Equal(t, []string{oldURL}, repo.Items[seededID(repo, slug)].ImageURLs,
-		"the stored images must stay untouched")
-}
-
-func TestImage_Update_UploadErrorKeepsOld(t *testing.T) {
-	media := &fakeMediaStorage{uploadErr: errors.New("storage is down")}
-	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-	repo := testsupport.NewStubRepo()
-	svc := newImageTestService(repo, media, nil, fetcher)
-	ctx := context.Background()
-
-	slug := "image-article"
-	oldURL := coverTestPublicBaseURL + "/images/" + slug + "-abcdef12.jpg"
-	seedImageArticle(repo, slug, []string{oldURL})
-
-	input := validInput()
-	input.Images = imageInputs("https://pics.example/image")
-
-	updated, err := svc.Update(ctx, slug, input)
-
-	require.Error(t, err)
-	assert.Nil(t, updated)
-	assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-		"an upload failure must surface ErrServiceUnavailable, got %v", err)
-	require.Len(t, media.uploadKeys, 1, "the image upload must be attempted once")
-	assert.Empty(t, media.deleteKeys, "a failed upload stores nothing to clean up")
-	assert.Equal(t, []string{oldURL}, repo.Items[seededID(repo, slug)].ImageURLs,
-		"the stored images must stay untouched")
-}
-
-func TestImage_Delete_RemovesOwnedImages(t *testing.T) {
-	media := &fakeMediaStorage{}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	key1 := "images/" + slug + "-aaaaaaaa.jpg"
-	key2 := "images/" + slug + "-bbbbbbbb.png"
-	seeded := seedImageArticle(repo.StubRepo, slug, []string{
-		coverTestPublicBaseURL + "/" + key1,
-		coverTestPublicBaseURL + "/" + key2,
-	})
-
-	err := svc.Delete(ctx, seeded.Slug)
-
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{key1, key2}, media.deleteKeys,
-		"deleting the article must delete every owned image")
-	assert.Equal(t, 1, repo.deleteCalls)
-	assert.NotContains(t, repo.Items, seeded.ID)
-}
-
-func TestImage_Delete_StorageErrorStillSucceeds(t *testing.T) {
-	media := &fakeMediaStorage{deleteErr: errors.New("r2 is down")}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	key := "images/" + slug + "-abcdef12.jpg"
-	seeded := seedImageArticle(repo.StubRepo, slug, []string{coverTestPublicBaseURL + "/" + key})
-
-	err := svc.Delete(ctx, seeded.Slug)
-
-	require.NoError(t, err, "a image cleanup failure must not fail the article deletion")
-	assert.Equal(t, []string{key}, media.deleteKeys)
-	assert.Equal(t, 1, repo.deleteCalls)
-	assert.NotContains(t, repo.Items, seeded.ID)
-}
-
-func TestImage_Delete_SkipsNotOwned(t *testing.T) {
-	media := &fakeMediaStorage{}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	ownedKey := "images/" + slug + "-abcdef12.jpg"
-	seeded := seedImageArticle(repo.StubRepo, slug, []string{
-		coverTestPublicBaseURL + "/" + ownedKey,
-		"https://other.example/pic.jpg",
-		coverTestPublicBaseURL + "/covers/shared.jpg",
-	})
-
-	err := svc.Delete(ctx, seeded.Slug)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{ownedKey}, media.deleteKeys,
-		"only URLs under publicBaseURL + /images/ are owned")
-	assert.Equal(t, 1, repo.deleteCalls)
-	assert.NotContains(t, repo.Items, seeded.ID)
-}
-
-func TestImage_Delete_NoImagesNoStorageCall(t *testing.T) {
-	media := &fakeMediaStorage{}
-	repo := &deleteCountingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := newImageTestService(repo, media, &fakeImageStorage{}, nil)
-	ctx := context.Background()
-
-	seeded := seedImageArticle(repo.StubRepo, "image-article", nil)
-
-	err := svc.Delete(ctx, seeded.Slug)
-
-	require.NoError(t, err)
-	assert.Empty(t, media.deleteKeys, "deleting an article without images must not touch storage")
-	assert.Equal(t, 1, repo.deleteCalls)
-	assert.NotContains(t, repo.Items, seeded.ID)
-}
-
-func TestImage_Delete_NoMediaWithOwnedImagesSucceeds(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, coverTestPublicBaseURL, nil, nil, nil, nil)
-	ctx := context.Background()
-
-	slug := "image-article"
-	seeded := seedImageArticle(repo, slug, []string{
-		coverTestPublicBaseURL + "/images/" + slug + "-abcdef12.jpg",
-	})
-
-	var err error
-
-	require.NotPanics(t, func() {
-		err = svc.Delete(ctx, seeded.Slug)
-	}, "deleting owned images without media storage must not panic")
-	require.NoError(t, err)
-	assert.NotContains(t, repo.Items, seeded.ID)
-}
-
 // --- Home feed and hero: published home selection without "featured" ---
 // ListHomeFeed shares ListPublished pagination (page/limit validation, limit+1
 // probe); GetHero returns (nil, nil) when no hero exists.
@@ -5755,7 +2498,7 @@ func (r *homeFeedStub) GetHero(_ context.Context, lang models.Lang) (*models.New
 
 func newHomeFeedService(homeItems []*models.News) (*NewsService, *homeFeedStub) {
 	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), homeItems: homeItems}
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
+	svc := newsServiceOver(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
 
 	return svc, repo
 }
@@ -5872,7 +2615,7 @@ func TestListHomeFeed_RepoFailurePropagatesAndLogs(t *testing.T) {
 	inner := testsupport.NewStubRepo()
 	handler := &captureHandler{}
 	repo := &homeFeedStub{StubRepo: inner, homeErr: cause}
-	svc := NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil)
+	svc := newsServiceOver(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil)
 
 	_, err := svc.ListHomeFeed(context.Background(), 1, 10, "")
 
@@ -5894,7 +2637,7 @@ func TestGetHero_ReturnsHero(t *testing.T) {
 		PublishedAt: &publishedAt,
 	}
 	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), heroItem: want}
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
+	svc := newsServiceOver(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
 
 	got, err := svc.GetHero(context.Background(), "")
 
@@ -5907,7 +2650,7 @@ func TestGetHero_ReturnsHero(t *testing.T) {
 func TestGetHero_ReturnsNilWhenNone(t *testing.T) {
 	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), heroErr: errs.ErrNewsNotFound}
 	handler := &captureHandler{}
-	svc := NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil)
+	svc := newsServiceOver(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil)
 
 	got, err := svc.GetHero(context.Background(), "")
 
@@ -5922,7 +2665,7 @@ func TestGetHero_WrapsRepositoryError(t *testing.T) {
 	cause := errors.New("db is down")
 	repo := &homeFeedStub{StubRepo: testsupport.NewStubRepo(), heroErr: cause}
 	handler := &captureHandler{}
-	svc := NewNewsService(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil)
+	svc := newsServiceOver(repo, slog.New(handler), nil, nil, "", nil, nil, nil, nil)
 
 	got, err := svc.GetHero(context.Background(), "")
 
@@ -6347,15 +3090,15 @@ func TestCreate_PersistsSeoAndCoverCreditFields(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "SEO-опис статті", created.MetaDescription)
 	assert.Equal(t, []string{"NASA", "Космос"}, created.Tags)
-	assert.Equal(t, "Підпис обкладинки", created.CoverCaption)
-	assert.Equal(t, "Автор обкладинки", created.CoverAuthor)
+	assert.Equal(t, "Підпис обкладинки", created.Media.Cover.Caption)
+	assert.Equal(t, "Автор обкладинки", created.Media.Cover.Author)
 
 	stored, ok := repo.Items[created.ID]
 	require.True(t, ok)
 	assert.Equal(t, created.MetaDescription, stored.MetaDescription)
 	assert.Equal(t, created.Tags, stored.Tags)
-	assert.Equal(t, created.CoverCaption, stored.CoverCaption)
-	assert.Equal(t, created.CoverAuthor, stored.CoverAuthor)
+	assert.Equal(t, created.Media.Cover.Caption, stored.Media.Cover.Caption)
+	assert.Equal(t, created.Media.Cover.Author, stored.Media.Cover.Author)
 }
 
 func TestUpdate_PersistsSeoAndCoverCreditFields(t *testing.T) {
@@ -6376,14 +3119,14 @@ func TestUpdate_PersistsSeoAndCoverCreditFields(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Новий SEO-опис", updated.MetaDescription)
 	assert.Equal(t, []string{"Економіка", "Політика"}, updated.Tags)
-	assert.Equal(t, "Новий підпис", updated.CoverCaption)
-	assert.Equal(t, "Новий автор", updated.CoverAuthor)
+	assert.Equal(t, "Новий підпис", updated.Media.Cover.Caption)
+	assert.Equal(t, "Новий автор", updated.Media.Cover.Author)
 
 	stored := repo.Items[created.ID]
 	assert.Equal(t, updated.MetaDescription, stored.MetaDescription)
 	assert.Equal(t, updated.Tags, stored.Tags)
-	assert.Equal(t, updated.CoverCaption, stored.CoverCaption)
-	assert.Equal(t, updated.CoverAuthor, stored.CoverAuthor)
+	assert.Equal(t, updated.Media.Cover.Caption, stored.Media.Cover.Caption)
+	assert.Equal(t, updated.Media.Cover.Author, stored.Media.Cover.Author)
 }
 
 func TestCreate_ImageCaptionsAndAuthorsFollowStoredImageOrder(t *testing.T) {
@@ -6406,17 +3149,17 @@ func TestCreate_ImageCaptionsAndAuthorsFollowStoredImageOrder(t *testing.T) {
 	created, err := svc.Create(context.Background(), input)
 
 	require.NoError(t, err)
-	require.Len(t, created.ImageURLs, 2)
-	assert.Equal(t, []string{media.copyURL, media.uploadURL}, created.ImageURLs)
-	assert.Equal(t, []string{"Перше зображення", "Друге зображення"}, created.ImageCaptions,
+	require.Len(t, testsupport.PhotoURLs(created.Media.Images), 2)
+	assert.Equal(t, []string{media.copyURL, media.uploadURL}, testsupport.PhotoURLs(created.Media.Images))
+	assert.Equal(t, []string{"Перше зображення", "Друге зображення"}, testsupport.PhotoCaptions(created.Media.Images),
 		"captions must follow the stored image URLs in order")
-	assert.Equal(t, []string{"Автор першого", "Автор другого"}, created.ImageAuthors,
+	assert.Equal(t, []string{"Автор першого", "Автор другого"}, testsupport.PhotoAuthors(created.Media.Images),
 		"authors must follow the stored image URLs in order")
 
 	stored := repo.Items[created.ID]
-	assert.Equal(t, created.ImageURLs, stored.ImageURLs)
-	assert.Equal(t, created.ImageCaptions, stored.ImageCaptions)
-	assert.Equal(t, created.ImageAuthors, stored.ImageAuthors)
+	assert.Equal(t, testsupport.PhotoURLs(created.Media.Images), testsupport.PhotoURLs(stored.Media.Images))
+	assert.Equal(t, testsupport.PhotoCaptions(created.Media.Images), testsupport.PhotoCaptions(stored.Media.Images))
+	assert.Equal(t, testsupport.PhotoAuthors(created.Media.Images), testsupport.PhotoAuthors(stored.Media.Images))
 }
 
 func TestUpdate_ImageCaptionsAndAuthorsAreReplacedInOrder(t *testing.T) {
@@ -6437,13 +3180,13 @@ func TestUpdate_ImageCaptionsAndAuthorsAreReplacedInOrder(t *testing.T) {
 	updated, err := svc.Update(context.Background(), "article", input)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{old[1], old[0]}, updated.ImageURLs)
-	assert.Equal(t, []string{"Друге", "Перше"}, updated.ImageCaptions)
-	assert.Equal(t, []string{"Автор другого", "Автор першого"}, updated.ImageAuthors)
+	assert.Equal(t, []string{old[1], old[0]}, testsupport.PhotoURLs(updated.Media.Images))
+	assert.Equal(t, []string{"Друге", "Перше"}, testsupport.PhotoCaptions(updated.Media.Images))
+	assert.Equal(t, []string{"Автор другого", "Автор першого"}, testsupport.PhotoAuthors(updated.Media.Images))
 
 	stored := repo.Items[seededID(repo, "article")]
-	assert.Equal(t, updated.ImageCaptions, stored.ImageCaptions)
-	assert.Equal(t, updated.ImageAuthors, stored.ImageAuthors)
+	assert.Equal(t, testsupport.PhotoCaptions(updated.Media.Images), testsupport.PhotoCaptions(stored.Media.Images))
+	assert.Equal(t, testsupport.PhotoAuthors(updated.Media.Images), testsupport.PhotoAuthors(stored.Media.Images))
 }
 
 func TestUpdate_NilImagesKeepsCurrentCaptionsAndAuthors(t *testing.T) {
@@ -6452,29 +3195,28 @@ func TestUpdate_NilImagesKeepsCurrentCaptionsAndAuthors(t *testing.T) {
 	old := []string{"https://pics.example/one.jpg", "https://pics.example/two.jpg"}
 	seedImageArticle(repo, "article", old)
 	seeded := repo.Items[seededID(repo, "article")]
-	seeded.ImageCaptions = []string{"Перше", "Друге"}
-	seeded.ImageAuthors = []string{"Автор першого", "Автор другого"}
+	seeded.Media.Images = testsupport.Photos(old, []string{"Перше", "Друге"}, []string{"Автор першого", "Автор другого"})
 
 	updated, err := svc.Update(context.Background(), "article", validInput())
 
 	require.NoError(t, err)
-	assert.Equal(t, old, updated.ImageURLs)
-	assert.Equal(t, []string{"Перше", "Друге"}, updated.ImageCaptions,
+	assert.Equal(t, old, testsupport.PhotoURLs(updated.Media.Images))
+	assert.Equal(t, []string{"Перше", "Друге"}, testsupport.PhotoCaptions(updated.Media.Images),
 		"an omitted Images key must keep the existing captions")
-	assert.Equal(t, []string{"Автор першого", "Автор другого"}, updated.ImageAuthors,
+	assert.Equal(t, []string{"Автор першого", "Автор другого"}, testsupport.PhotoAuthors(updated.Media.Images),
 		"an omitted Images key must keep the existing authors")
 
 	stored := repo.Items[seeded.ID]
-	assert.Equal(t, old, stored.ImageURLs)
-	assert.Equal(t, []string{"Перше", "Друге"}, stored.ImageCaptions)
-	assert.Equal(t, []string{"Автор першого", "Автор другого"}, stored.ImageAuthors)
+	assert.Equal(t, old, testsupport.PhotoURLs(stored.Media.Images))
+	assert.Equal(t, []string{"Перше", "Друге"}, testsupport.PhotoCaptions(stored.Media.Images))
+	assert.Equal(t, []string{"Автор першого", "Автор другого"}, testsupport.PhotoAuthors(stored.Media.Images))
 }
 
 func TestSaveTranslation_NormalizesNewFields(t *testing.T) {
 	ctx := context.Background()
 	repo := testsupport.NewStubRepo()
 	article := seedTranslatedArticle(repo, "article", string(models.LangUA))
-	article.ImageURLs = []string{"https://pics.example/one.jpg", "https://pics.example/two.jpg"}
+	article.Media.Images = testsupport.Photos([]string{"https://pics.example/one.jpg", "https://pics.example/two.jpg"}, nil, nil)
 	store := newFakeNewsTranslationStore()
 	svc := newsTranslationService(repo, store, nil)
 
@@ -6520,7 +3262,7 @@ func TestSaveTranslation_RejectsImageCaptionsLengthMismatch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := testsupport.NewStubRepo()
 			article := seedTranslatedArticle(repo, "article", string(models.LangUA))
-			article.ImageURLs = []string{"https://pics.example/one.jpg", "https://pics.example/two.jpg"}
+			article.Media.Images = testsupport.Photos([]string{"https://pics.example/one.jpg", "https://pics.example/two.jpg"}, nil, nil)
 			store := newFakeNewsTranslationStore()
 			svc := newsTranslationService(repo, store, nil)
 
@@ -6584,7 +3326,7 @@ func TestNewsService_Create_AcceptsAllSiteLanguagesWithoutNotifier(t *testing.T)
 	for _, lang := range models.Langs {
 		t.Run(string(lang), func(t *testing.T) {
 			repo := testsupport.NewStubRepo()
-			svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
+			svc := newsServiceOver(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
 			input := validInput()
 			input.Language = string(lang)
 
@@ -6647,7 +3389,7 @@ func TestNewsService_PublicReads_ForwardLanguageToRepository(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
 			repo := &langRecordingRepo{StubRepo: testsupport.NewStubRepo()}
-			svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
+			svc := newsServiceOver(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
 			published := seedTranslatedArticle(repo.StubRepo, "public-article", string(models.LangUA))
 
 			calls := map[string]func() error{
@@ -6711,7 +3453,7 @@ func TestNewsService_PublicReads_ForwardLanguageToRepository(t *testing.T) {
 func TestNewsService_GetPublishedBySlug_UsesLocalizedReadAndHidesDrafts(t *testing.T) {
 	ctx := context.Background()
 	repo := &langRecordingRepo{StubRepo: testsupport.NewStubRepo()}
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
+	svc := newsServiceOver(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
 	seedTranslatedArticle(repo.StubRepo, "article", string(models.LangUA))
 
 	got, err := svc.GetPublishedBySlug(ctx, "article", "ru")
@@ -6768,7 +3510,7 @@ func TestNewsService_AdminReads_WithoutTranslationStoreKeepTranslationsNil(t *te
 	ctx := context.Background()
 	repo := testsupport.NewStubRepo()
 	seedTranslatedArticle(repo, "article", string(models.LangUA))
-	svc := NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
+	svc := newsServiceOver(repo, slog.New(&captureHandler{}), nil, nil, "", nil, nil, nil, nil)
 
 	got, err := svc.GetBySlug(ctx, "article")
 	require.NoError(t, err)
@@ -7249,1412 +3991,468 @@ func TestSearchPublished_PropagatesRepoError(t *testing.T) {
 		"a repository failure is not a validation failure")
 }
 
-// --- Media sniffing ---
+// --- Rich text and the video caption ---
 
-// TestSniffVideo_DetectsSupportedVideoTypes pins that ISO BMFF bytes (ftyp at
-// offset 4) map onto video/mp4, EBML magic maps onto video/webm, and that
-// images, text, empty and truncated inputs are not mistaken for video.
-func TestSniffVideo_DetectsSupportedVideoTypes(t *testing.T) {
+// --- Article text: sanitizing and visible-text validation ---
+
+const richTextDirty = `<h2>Розділ</h2>` +
+	`<p onclick="x()" class="c"><strong>Жирний</strong> <em>курсив</em> ` +
+	`<a href="https://example.com" style="color:red">лінк</a> <q>«цитата»</q></p>` +
+	`<script>alert(1)</script><p><a href="javascript:alert(1)">небезпечний</a></p><h3>Підрозділ</h3>`
+
+const richTextClean = `<h2>Розділ</h2>` +
+	`<p><strong>Жирний</strong> <em>курсив</em> ` +
+	`<a href="https://example.com" target="_blank" rel="noopener noreferrer">лінк</a> <q>«цитата»</q></p>` +
+	`<p>небезпечний</p><h3>Підрозділ</h3>`
+
+func TestCreate_SanitizesRichTextAndMarksItHTML(t *testing.T) {
 	tests := []struct {
 		name string
-		data []byte
+		text string
 		want string
 	}{
-		{
-			name: "mp4 isom",
-			data: []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00, 0x00, 0x00},
-			want: "video/mp4",
-		},
-		{
-			name: "mp4 mp42",
-			data: []byte{0x00, 0x00, 0x00, 0x20, 'f', 't', 'y', 'p', 'm', 'p', '4', '2', 0x00, 0x00, 0x00, 0x00},
-			want: "video/mp4",
-		},
-		{
-			name: "webm",
-			data: []byte{0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 0x01, 0x42, 0xF7, 0x81, 0x01},
-			want: "video/webm",
-		},
-		{
-			name: "png is not video",
-			data: []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D},
-			want: "",
-		},
-		{
-			name: "jpeg is not video",
-			data: []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01},
-			want: "",
-		},
-		{
-			name: "plain text is not video",
-			data: []byte("just some plain text, not a video at all"),
-			want: "",
-		},
-		{
-			name: "empty input",
-			data: []byte{},
-			want: "",
-		},
-		{
-			name: "nil input",
-			data: nil,
-			want: "",
-		},
-		{
-			name: "shorter than ftyp window",
-			data: []byte{0x00, 0x00, 0x00},
-			want: "",
-		},
-		{
-			name: "shorter than ebml magic",
-			data: []byte{0x1A, 0x45, 0xDF},
-			want: "",
-		},
-		{
-			name: "short text",
-			data: []byte("short"),
-			want: "",
-		},
-		{
-			name: "seven bytes are not enough",
-			data: []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y'},
-			want: "",
-		},
-		{
-			name: "ftyp at offset zero is not mp4",
-			data: []byte{'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00, 0x00, 0x00},
-			want: "",
-		},
-		{
-			name: "ftyp at offset five is not mp4",
-			data: []byte{0x00, 0x00, 0x00, 0x00, 0x00, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'},
-			want: "",
-		},
+		{"rich markup", richTextDirty, richTextClean},
+		{"plain input becomes paragraphs", "Перший\n\nДругий\nТретій", "<p>Перший</p><p>Другий<br>Третій</p>"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, sniffVideo(tt.data))
-		})
-	}
-}
-
-// --- WebP conversion: every new photo goes through the image processor ---
-// The fake processor records exactly which bytes were converted; the storage
-// fakes prove that only the converted bytes are stored under a .webp key.
-
-func TestService_Create_ProcessorStoresUploadedCoverAsWebP(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/converted.webp"}
-	repo := testsupport.NewStubRepo()
-	uploaded := append([]byte(nil), fetchTestJPEG...)
-	processor := &fakeImageProcessor{output: coverTestWEBP}
-	svc := webPTestService(repo, storage, nil, nil, processor)
-
-	input := validInput()
-	input.Cover = &CoverUpload{
-		Body:        bytes.NewReader(uploaded),
-		Filename:    "source.jpg",
-		ContentType: "image/jpeg",
-		Size:        int64(len(uploaded)),
-	}
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.Len(t, processor.inputs, 1, "the uploaded cover must be converted exactly once")
-	assert.Equal(t, uploaded, processor.inputs[0])
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], created.Slug, "webp",
-		"a converted cover must be stored under a .webp key")
-	assert.Equal(t, []string{"image/webp"}, storage.uploadTypes)
-	assert.Equal(t, coverTestWEBP, storage.uploadBody, "only the converted bytes may be stored")
-	assert.Equal(t, storage.uploadURL, created.CoverURL)
-	assert.Equal(t, storage.uploadURL, repo.Items[created.ID].CoverURL,
-		"the converted cover URL must be persisted on the article")
-}
-
-func TestService_Create_ProcessorConvertsPastedCover(t *testing.T) {
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/fetched.webp"}
-	repo := testsupport.NewStubRepo()
-	fetched := append([]byte(nil), fetchTestPNG...)
-	fetcher := &fakeFetcher{data: fetched, mime: "image/png"}
-	processor := &fakeImageProcessor{output: coverTestWEBP}
-	svc := webPTestService(repo, storage, nil, fetcher, processor)
-
-	input := validInput()
-	input.CoverURL = "https://pics.example/pasted-cover"
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.Len(t, fetcher.calls, 1, "the pasted cover must be fetched")
-	require.Len(t, processor.inputs, 1, "the fetched cover bytes must be converted")
-	assert.Equal(t, fetched, processor.inputs[0])
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], created.Slug, "webp")
-	assert.Equal(t, []string{"image/webp"}, storage.uploadTypes)
-	assert.Equal(t, coverTestWEBP, storage.uploadBody)
-	assert.Equal(t, storage.uploadURL, created.CoverURL)
-}
-
-func TestImage_Create_ProcessorConvertsPendingUploadWithoutCopy(t *testing.T) {
-	pending := imageTestPendingKey("jpg")
-	media := &fakeMediaStorage{
-		inspectSize:  int64(len(fetchTestJPEG)),
-		inspectHead:  fetchTestJPEG,
-		downloadData: fetchTestJPEG,
-		uploadURL:    coverTestPublicBaseURL + "/images/converted.webp",
-	}
-	repo := testsupport.NewStubRepo()
-	processor := &fakeImageProcessor{output: coverTestWEBP}
-	svc := webPTestService(repo, nil, media, nil, processor)
-
-	input := validInput()
-	input.Images = imageInputs(pending)
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	assert.Equal(t, []string{pending}, media.inspectKeys, "the pending upload must still be inspected")
-	require.Len(t, media.downloadKeys, 1, "the pending object must be downloaded for conversion")
-	assert.Equal(t, pending, media.downloadKeys[0])
-	require.Len(t, media.downloadMax, 1)
-	assert.Equal(t, int64(MaxCoverBytes), media.downloadMax[0],
-		"the download must be capped with the cover byte limit")
-	require.Len(t, processor.inputs, 1)
-	assert.Equal(t, fetchTestJPEG, processor.inputs[0])
-	require.Len(t, media.uploadKeys, 1)
-	assertImageDstKey(t, media.uploadKeys[0], created.Slug, "webp")
-	assert.Equal(t, []string{"image/webp"}, media.uploadTypes)
-	assert.Equal(t, coverTestWEBP, media.uploadBody)
-	assert.Empty(t, media.copySrc, "gallery images must be uploaded, never copied")
-	assert.Empty(t, media.copyDst)
-	assert.Equal(t, []string{media.uploadURL}, created.ImageURLs)
-	assert.Equal(t, []string{pending}, media.deleteKeys,
-		"the pending object must be deleted after a successful save")
-}
-
-func TestImage_Create_ProcessorConvertsFetchedImageLink(t *testing.T) {
-	media := &fakeMediaStorage{uploadURL: coverTestPublicBaseURL + "/images/linked.webp"}
-	fetched := append([]byte(nil), fetchTestPNG...)
-	fetcher := &fakeFetcher{data: fetched, mime: "image/png"}
-	repo := testsupport.NewStubRepo()
-	processor := &fakeImageProcessor{output: coverTestWEBP}
-	svc := webPTestService(repo, nil, media, fetcher, processor)
-
-	input := validInput()
-	input.Images = imageInputs("https://pics.example/shot")
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.Len(t, fetcher.calls, 1)
-	require.Len(t, processor.inputs, 1)
-	assert.Equal(t, fetched, processor.inputs[0])
-	assert.Empty(t, media.downloadKeys, "a pasted link is fetched, not downloaded from storage")
-	require.Len(t, media.uploadKeys, 1)
-	assertImageDstKey(t, media.uploadKeys[0], created.Slug, "webp")
-	assert.Equal(t, []string{"image/webp"}, media.uploadTypes)
-	assert.Equal(t, coverTestWEBP, media.uploadBody)
-	assert.Empty(t, media.copySrc)
-	assert.Equal(t, []string{media.uploadURL}, created.ImageURLs)
-}
-
-func TestImage_Update_ProcessorSkipsKeptImages(t *testing.T) {
-	media := &fakeMediaStorage{}
-	repo := testsupport.NewStubRepo()
-	processor := &fakeImageProcessor{output: coverTestWEBP}
-	svc := webPTestService(repo, nil, media, nil, processor)
-
-	const slug = "image-article"
-	old := []string{coverTestPublicBaseURL + "/images/" + slug + "-aaaaaaaa.jpg"}
-	seedImageArticle(repo, slug, old)
-
-	input := validInput()
-	input.Images = imageInputs(old[0])
-
-	updated, err := svc.Update(context.Background(), slug, input)
-
-	require.NoError(t, err)
-	require.NotNil(t, updated)
-	assert.Equal(t, old, updated.ImageURLs)
-	assert.Empty(t, processor.inputs, "a kept image must not be converted")
-	assert.Empty(t, media.inspectKeys)
-	assert.Empty(t, media.downloadKeys)
-	assert.Empty(t, media.uploadKeys)
-	assert.Empty(t, media.copySrc)
-	assert.Empty(t, media.deleteKeys)
-}
-
-func TestService_Create_ProcessorFailureIsFieldScopedAndWritesNothing(t *testing.T) {
-	tests := []struct {
-		name  string
-		field string
-		build func(repo *testsupport.StubRepo, processor ImageProcessor) (*NewsService, NewsInput, *fakeImageStorage, *fakeMediaStorage)
-	}{
-		{
-			name:  "cover file",
-			field: "cover",
-			build: func(repo *testsupport.StubRepo, processor ImageProcessor) (*NewsService, NewsInput, *fakeImageStorage, *fakeMediaStorage) {
-				storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/x.webp"}
-				input := validInput()
-				input.Cover = &CoverUpload{
-					Body:        bytes.NewReader(fetchTestJPEG),
-					Filename:    "x.jpg",
-					ContentType: "image/jpeg",
-					Size:        int64(len(fetchTestJPEG)),
-				}
-
-				return webPTestService(repo, storage, nil, nil, processor), input, storage, &fakeMediaStorage{}
-			},
-		},
-		{
-			name:  "pasted cover link",
-			field: "cover_url",
-			build: func(repo *testsupport.StubRepo, processor ImageProcessor) (*NewsService, NewsInput, *fakeImageStorage, *fakeMediaStorage) {
-				storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/x.webp"}
-				fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-				input := validInput()
-				input.CoverURL = "https://pics.example/pasted"
-
-				return webPTestService(repo, storage, nil, fetcher, processor), input, storage, &fakeMediaStorage{}
-			},
-		},
-		{
-			name:  "gallery image link",
-			field: "images",
-			build: func(repo *testsupport.StubRepo, processor ImageProcessor) (*NewsService, NewsInput, *fakeImageStorage, *fakeMediaStorage) {
-				media := &fakeMediaStorage{uploadURL: coverTestPublicBaseURL + "/images/x.webp"}
-				fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-				input := validInput()
-				input.Images = imageInputs("https://pics.example/shot")
-
-				return webPTestService(repo, nil, media, fetcher, processor), input, &fakeImageStorage{}, media
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := testsupport.NewStubRepo()
-			processor := &fakeImageProcessor{err: fmt.Errorf("decode: %w", imgconverter.ErrUnsupportedImage)}
-			svc, input, storage, media := tt.build(repo, processor)
+			svc, repo := newTestService()
+			input := validInput()
+			input.Text = tt.text
 
 			created, err := svc.Create(context.Background(), input)
 
-			requireValidationField(t, err, tt.field)
-			assert.Nil(t, created)
-			assert.NotEmpty(t, processor.inputs, "the failing bytes must reach the processor")
-			assert.Empty(t, storage.uploadKeys, "a conversion failure must not upload a cover")
-			assert.Empty(t, media.uploadKeys, "a conversion failure must not upload an image")
-			assert.Empty(t, media.copySrc)
-			assert.Zero(t, repo.CreateCalls, "a conversion failure must abort before the row is written")
-			assert.Empty(t, repo.Items)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, created.Text)
+			assert.Equal(t, tt.want, repo.Items[created.ID].Text)
+			assert.Equal(t, models.TextFormatHTML, repo.Items[created.ID].TextFormat)
 		})
 	}
 }
 
-func TestService_Update_ProcessorFailureIsFieldScopedAndLeavesArticleUnchanged(t *testing.T) {
-	const slug = "webp-article"
-	tests := []struct {
-		name  string
-		field string
-		seed  func(repo *testsupport.StubRepo)
-		build func(repo *updateCountingRepo, processor ImageProcessor) (*NewsService, NewsInput, *fakeImageStorage, *fakeMediaStorage)
-	}{
-		{
-			name:  "cover file",
-			field: "cover",
-			seed: func(repo *testsupport.StubRepo) {
-				seedCoverArticle(repo, slug, coverTestPublicBaseURL+"/covers/old.jpg")
-			},
-			build: func(repo *updateCountingRepo, processor ImageProcessor) (*NewsService, NewsInput, *fakeImageStorage, *fakeMediaStorage) {
-				storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/new.webp"}
-				input := validInput()
-				input.Cover = &CoverUpload{
-					Body:        bytes.NewReader(fetchTestJPEG),
-					Filename:    "x.jpg",
-					ContentType: "image/jpeg",
-					Size:        int64(len(fetchTestJPEG)),
-				}
-
-				return webPTestService(repo, storage, nil, nil, processor), input, storage, &fakeMediaStorage{}
-			},
-		},
-		{
-			name:  "pasted cover link",
-			field: "cover_url",
-			seed: func(repo *testsupport.StubRepo) {
-				seedCoverArticle(repo, slug, coverTestPublicBaseURL+"/covers/old.jpg")
-			},
-			build: func(repo *updateCountingRepo, processor ImageProcessor) (*NewsService, NewsInput, *fakeImageStorage, *fakeMediaStorage) {
-				storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/new.webp"}
-				fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-				input := validInput()
-				input.CoverURL = "https://pics.example/new-cover"
-
-				return webPTestService(repo, storage, nil, fetcher, processor), input, storage, &fakeMediaStorage{}
-			},
-		},
-		{
-			name:  "gallery image link",
-			field: "images",
-			seed: func(repo *testsupport.StubRepo) {
-				seedImageArticle(repo, slug, []string{
-					coverTestPublicBaseURL + "/images/" + slug + "-aaaaaaaa.jpg",
-				})
-			},
-			build: func(repo *updateCountingRepo, processor ImageProcessor) (*NewsService, NewsInput, *fakeImageStorage, *fakeMediaStorage) {
-				media := &fakeMediaStorage{uploadURL: coverTestPublicBaseURL + "/images/new.webp"}
-				fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-				input := validInput()
-				input.Images = imageInputs("https://pics.example/shot")
-
-				return webPTestService(repo, nil, media, fetcher, processor), input, &fakeImageStorage{}, media
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := &updateCountingRepo{StubRepo: testsupport.NewStubRepo()}
-			tt.seed(repo.StubRepo)
-			id := seededID(repo.StubRepo, slug)
-			require.NotEqual(t, uuid.Nil, id)
-			before := *repo.Items[id]
-			processor := &fakeImageProcessor{err: fmt.Errorf("decode: %w", imgconverter.ErrUnsupportedImage)}
-			svc, input, storage, media := tt.build(repo, processor)
-
-			updated, err := svc.Update(context.Background(), slug, input)
-
-			requireValidationField(t, err, tt.field)
-			assert.Nil(t, updated)
-			assert.NotEmpty(t, processor.inputs, "the failing bytes must reach the processor")
-			assert.Empty(t, storage.uploadKeys)
-			assert.Empty(t, media.uploadKeys)
-			assert.Empty(t, media.copySrc)
-			assert.Zero(t, repo.updateCalls, "a conversion failure must not write the repository")
-			assert.Equal(t, before.CoverURL, repo.Items[id].CoverURL, "the stored cover must stay unchanged")
-			assert.Equal(t, before.ImageURLs, repo.Items[id].ImageURLs, "the stored images must stay unchanged")
-		})
-	}
-}
-
-type processorDownloadFailureCase struct {
-	name        string
-	downloadErr error
-	check       func(t *testing.T, err error)
-}
-
-func processorDownloadFailureCases() []processorDownloadFailureCase {
-	return []processorDownloadFailureCase{
-		{
-			name:        "object not found",
-			downloadErr: errs.ErrObjectNotFound,
-			check: func(t *testing.T, err error) {
-				requireValidationField(t, err, "images")
-			},
-		},
-		{
-			name:        "object grew past the size cap",
-			downloadErr: errs.ErrPayloadTooLarge,
-			check: func(t *testing.T, err error) {
-				requireValidationField(t, err, "images")
-			},
-		},
-		{
-			name:        "storage outage",
-			downloadErr: errors.New("r2 is down"),
-			check: func(t *testing.T, err error) {
-				require.Error(t, err)
-				assert.True(t, errors.Is(err, errs.ErrServiceUnavailable),
-					"a download outage must surface ErrServiceUnavailable, got %v", err)
-			},
-		},
-	}
-}
-
-func TestImage_Create_ProcessorDownloadFailureWritesNothing(t *testing.T) {
-	for _, tt := range processorDownloadFailureCases() {
-		t.Run(tt.name, func(t *testing.T) {
-			pending := imageTestPendingKey("jpg")
-			media := &fakeMediaStorage{
-				inspectSize: int64(len(fetchTestJPEG)),
-				inspectHead: fetchTestJPEG,
-				downloadErr: tt.downloadErr,
-				uploadURL:   coverTestPublicBaseURL + "/images/x.webp",
-			}
-			repo := testsupport.NewStubRepo()
-			processor := &fakeImageProcessor{output: coverTestWEBP}
-			svc := webPTestService(repo, nil, media, nil, processor)
-
-			input := validInput()
-			input.Images = imageInputs(pending)
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			tt.check(t, err)
-			assert.Equal(t, []string{pending}, media.downloadKeys)
-			assert.Empty(t, media.uploadKeys, "nothing may be stored when the download fails")
-			assert.Empty(t, media.copySrc)
-			assert.Empty(t, processor.inputs, "nothing may be converted when the download fails")
-			assert.Zero(t, repo.CreateCalls)
-			assert.Empty(t, repo.Items)
-		})
-	}
-}
-
-func TestImage_Update_ProcessorDownloadFailureKeepsArticle(t *testing.T) {
-	const slug = "webp-article"
-	for _, tt := range processorDownloadFailureCases() {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := &updateCountingRepo{StubRepo: testsupport.NewStubRepo()}
-			old := []string{coverTestPublicBaseURL + "/images/" + slug + "-aaaaaaaa.jpg"}
-			seedImageArticle(repo.StubRepo, slug, old)
-			id := seededID(repo.StubRepo, slug)
-			pending := imageTestPendingKey("jpg")
-			media := &fakeMediaStorage{
-				inspectSize: int64(len(fetchTestJPEG)),
-				inspectHead: fetchTestJPEG,
-				downloadErr: tt.downloadErr,
-				uploadURL:   coverTestPublicBaseURL + "/images/x.webp",
-			}
-			processor := &fakeImageProcessor{output: coverTestWEBP}
-			svc := webPTestService(repo, nil, media, nil, processor)
-
-			input := validInput()
-			input.Images = imageInputs(pending)
-
-			updated, err := svc.Update(context.Background(), slug, input)
-
-			require.Error(t, err)
-			assert.Nil(t, updated)
-			tt.check(t, err)
-			assert.Equal(t, []string{pending}, media.downloadKeys)
-			assert.Empty(t, media.uploadKeys)
-			assert.Empty(t, processor.inputs)
-			assert.Zero(t, repo.updateCalls)
-			assert.Equal(t, old, repo.Items[id].ImageURLs, "the stored images must stay untouched")
-		})
-	}
-}
-
-func TestVideo_Create_ProcessorNeverTouchesVideos(t *testing.T) {
-	pending := videoTestPendingKey("mp4")
-	media := &fakeMediaStorage{
-		inspectSize: 100,
-		inspectHead: videoTestMP4Head(),
-		copyURL:     coverTestPublicBaseURL + "/videos/final-abcdef12.mp4",
-	}
-	repo := testsupport.NewStubRepo()
-	processor := &fakeImageProcessor{output: coverTestWEBP}
-	svc := webPTestService(repo, nil, media, nil, processor)
-
+func TestUpdate_SanitizesRichTextAndMarksItHTML(t *testing.T) {
+	svc, repo := newTestService()
+	seeded := seedSlugArticle(repo, "article", "Стаття")
 	input := validInput()
-	input.VideoKey = pending
+	input.Text = richTextDirty
+
+	_, err := svc.Update(context.Background(), seeded.Slug, input)
+
+	require.NoError(t, err)
+	assert.Equal(t, richTextClean, repo.Items[seeded.ID].Text)
+	assert.Equal(t, models.TextFormatHTML, repo.Items[seeded.ID].TextFormat)
+}
+
+func TestCreate_EmptyMarkupIsNotText(t *testing.T) {
+	future := time.Now().Add(time.Hour)
+	empty := map[string]string{
+		"empty paragraph":   "<p></p>",
+		"paragraph with br": "<p><br></p>",
+		"nbsp entity":       "&nbsp;",
+		"nbsp paragraph":    "<p>&nbsp;</p>",
+		"only script":       "<script>alert(1)</script>",
+		"only telegram":     telegramMarked,
+	}
+
+	for name, text := range empty {
+		t.Run(name, func(t *testing.T) {
+			t.Run("published is rejected", func(t *testing.T) {
+				svc, repo := newTestService()
+				input := validInput()
+				input.Status = models.StatusPublished
+				input.Text = text
+
+				_, err := svc.Create(context.Background(), input)
+
+				requireValidationField(t, err, "text")
+				assert.Empty(t, repo.Items)
+			})
+			t.Run("scheduled is rejected", func(t *testing.T) {
+				svc, repo := newTestService()
+				input := validInput()
+				input.PublishAt = &future
+				input.Text = text
+
+				_, err := svc.Create(context.Background(), input)
+
+				requireValidationField(t, err, "text")
+				assert.Empty(t, repo.Items)
+			})
+			t.Run("draft is saved", func(t *testing.T) {
+				svc, _ := newTestService()
+				input := validInput()
+				input.Text = text
+
+				created, err := svc.Create(context.Background(), input)
+
+				require.NoError(t, err)
+				assert.NotContains(t, created.Text, "<script")
+			})
+		})
+	}
+}
+
+func TestCreate_PublishesTextWithATelegramPost(t *testing.T) {
+	svc, repo := newTestService()
+	input := validInput()
+	input.Status = models.StatusPublished
+	input.Text = "<p>Перший</p>" + telegramMarked + "<p>Другий</p>"
 
 	created, err := svc.Create(context.Background(), input)
 
 	require.NoError(t, err)
-	require.NotNil(t, created)
-	require.NotNil(t, created.Video)
-	assert.Equal(t, models.VideoKindFile, created.Video.Kind)
-	assert.Equal(t, media.copyURL, created.Video.URL)
-	require.Len(t, media.copySrc, 1, "videos must still be copied into place")
-	assert.Equal(t, pending, media.copySrc[0])
-	require.Len(t, media.copyDst, 1)
-	assertVideoDstKey(t, media.copyDst[0], created.Slug, "mp4")
-	assert.Empty(t, processor.inputs, "a video must never be sent to the image processor")
-	assert.Empty(t, media.downloadKeys)
-	assert.Empty(t, media.uploadKeys)
-	assert.Contains(t, media.deleteKeys, pending, "the pending video must be released after the save")
+	assert.Equal(t, input.Text, repo.Items[created.ID].Text)
 }
 
-func TestService_Create_ProcessorClassifiesErrors(t *testing.T) {
-	tests := []struct {
-		name       string
-		err        error
-		validation bool
-	}{
-		{name: "undecodable image", err: fmt.Errorf("decode: %w", imgconverter.ErrUnsupportedImage), validation: true},
-		{name: "too many pixels", err: fmt.Errorf("check: %w", imgconverter.ErrImageTooLarge), validation: true},
-		{name: "encoder failure", err: errors.New("encode webp: out of memory")},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := testsupport.NewStubRepo()
-			storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/x.webp"}
-			processor := &fakeImageProcessor{err: tt.err}
-			svc := webPTestService(repo, storage, nil, nil, processor)
-			input := validInput()
-			input.Cover = &CoverUpload{
-				Body:        bytes.NewReader(fetchTestJPEG),
-				Filename:    "x.jpg",
-				ContentType: "image/jpeg",
-				Size:        int64(len(fetchTestJPEG)),
-			}
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			if tt.validation {
-				requireValidationField(t, err, "cover")
-				assert.False(t, errors.Is(err, errs.ErrServiceUnavailable))
-			} else {
-				_, isValidation := errors.AsType[*errs.ValidationError](err)
-				assert.False(t, isValidation, "an encoder failure is not the client's fault: %v", err)
-				assert.ErrorIs(t, err, errs.ErrServiceUnavailable)
-			}
-			assert.Empty(t, storage.uploadKeys)
-			assert.Zero(t, repo.CreateCalls)
-		})
-	}
-}
-
-func TestImage_Create_RejectedPendingConversionDeletesUpload(t *testing.T) {
-	tests := []struct {
-		name          string
-		err           error
-		wantField     bool
-		wantDeleteKey bool
-	}{
-		{name: "undecodable upload is dropped", err: fmt.Errorf("decode: %w", imgconverter.ErrUnsupportedImage),
-			wantField: true, wantDeleteKey: true},
-		{name: "encoder failure keeps the upload", err: errors.New("encode webp: out of memory")},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			pending := imageTestPendingKey("jpg")
-			media := &fakeMediaStorage{
-				inspectSize:  int64(len(fetchTestJPEG)),
-				inspectHead:  fetchTestJPEG,
-				downloadData: fetchTestJPEG,
-				uploadURL:    coverTestPublicBaseURL + "/images/x.webp",
-			}
-			repo := testsupport.NewStubRepo()
-			processor := &fakeImageProcessor{err: tt.err}
-			svc := webPTestService(repo, nil, media, nil, processor)
-			input := validInput()
-			input.Images = imageInputs(pending)
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			if tt.wantField {
-				requireValidationField(t, err, "images")
-			} else {
-				assert.ErrorIs(t, err, errs.ErrServiceUnavailable)
-			}
-			if tt.wantDeleteKey {
-				assert.Equal(t, []string{pending}, media.deleteKeys, "a rejected pending upload must be deleted")
-			} else {
-				assert.Empty(t, media.deleteKeys, "an internal failure must keep the pending upload")
-			}
-			assert.Empty(t, media.uploadKeys)
-			assert.Zero(t, repo.CreateCalls)
-		})
-	}
-}
-
-// --- Image archive: stored covers and photos, listed and copied into an article ---
+// --- Video caption lifecycle ---
 
 const (
-	archiveCoverURL = coverTestPublicBaseURL + "/covers/inshyi-abcdef12.jpg"
-	archivePhotoURL = coverTestPublicBaseURL + "/images/inshyi-12345678.jpg"
+	captionEmbedURL = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
+	captionFileURL  = coverTestPublicBaseURL + "/videos/article-abcdef12.mp4"
 )
 
-// newArchiveTestService builds a service with cover and media storage and no fetcher, so an
-// archive photo can only reach the article through storage.
-func newArchiveTestService(
-	repo NewsRepository,
-	storage ImageStorage,
-	media MediaStorage,
-	processor ImageProcessor,
-) *NewsService {
-	return NewNewsService(repo, slog.New(&captureHandler{}), storage, media, coverTestPublicBaseURL, nil, nil, nil, processor)
-}
-
-// seedArchiveArticle stores an article with a cover and photos, created at the given time.
-func seedArchiveArticle(
-	repo *testsupport.StubRepo,
-	slug string,
-	createdAt time.Time,
-	cover string,
-	images ...ImageInput,
-) *models.News {
-	news := seedSlugArticle(repo, slug, "Новина "+slug)
-	news.CreatedAt = createdAt
-	news.CoverURL = cover
-	news.CoverCaption = "Обкладинка " + slug
-	news.CoverAuthor = "Фотограф " + slug
-	news.ImageURLs, news.ImageCaptions, news.ImageAuthors = splitImages(images)
-
-	return news
-}
-
-func TestArchive_ListShowsStoredCoversAndPhotosNewestFirst(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := newArchiveTestService(repo, &fakeImageStorage{}, &fakeMediaStorage{}, nil)
-	now := time.Now().UTC()
-	seedArchiveArticle(repo, "stara", now.Add(-time.Hour), coverTestPublicBaseURL+"/covers/stara-11111111.webp")
-	seedArchiveArticle(repo, "nova", now, coverTestPublicBaseURL+"/covers/nova-22222222.webp",
-		ImageInput{URL: coverTestPublicBaseURL + "/images/nova-33333333.webp", Caption: "Кіт на даху", Author: "Олена"},
-		ImageInput{URL: "https://elsewhere.example/photo.jpg", Caption: "Чуже фото"},
-	)
-	seedArchiveArticle(repo, "zovnishnia", now.Add(-2*time.Hour), "https://elsewhere.example/cover.jpg")
-
-	result, err := svc.ListArchiveImages(context.Background(), 1, 10, "")
-
-	require.NoError(t, err)
-	assert.False(t, result.HasMore)
-	assert.Equal(t, 1, result.Page)
-	assert.Equal(t, 10, result.Limit)
-	require.Len(t, result.Items, 3, "links outside the storage are not in the archive")
-	assert.Equal(t, coverTestPublicBaseURL+"/covers/nova-22222222.webp", result.Items[0].URL)
-	assert.Equal(t, models.ArchiveKindCover, result.Items[0].Kind)
-	assert.Equal(t, "Обкладинка nova", result.Items[0].Caption)
-	assert.Equal(t, "Фотограф nova", result.Items[0].Author)
-	assert.Equal(t, "nova", result.Items[0].NewsSlug)
-	assert.Equal(t, "Новина nova", result.Items[0].NewsTitle)
-	assert.Equal(t, coverTestPublicBaseURL+"/images/nova-33333333.webp", result.Items[1].URL)
-	assert.Equal(t, models.ArchiveKindImage, result.Items[1].Kind)
-	assert.Equal(t, "Кіт на даху", result.Items[1].Caption)
-	assert.Equal(t, "Олена", result.Items[1].Author)
-	assert.Equal(t, "stara", result.Items[2].NewsSlug)
-	assert.Equal(t, []string{coverTestPublicBaseURL + "/"}, repo.LastArchivePrefixes)
-}
-
-func TestArchive_ListPages(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := newArchiveTestService(repo, &fakeImageStorage{}, &fakeMediaStorage{}, nil)
-	now := time.Now().UTC()
-	for i, slug := range []string{"persha", "druha", "tretia"} {
-		seedArchiveArticle(repo, slug, now.Add(-time.Duration(i)*time.Hour), coverTestPublicBaseURL+"/covers/"+slug+"-abcdef12.webp")
-	}
-
-	first, err := svc.ListArchiveImages(context.Background(), 1, 2, "")
-	require.NoError(t, err)
-	second, err := svc.ListArchiveImages(context.Background(), 2, 2, "")
-	require.NoError(t, err)
-
-	assert.True(t, first.HasMore)
-	require.Len(t, first.Items, 2)
-	assert.Equal(t, "persha", first.Items[0].NewsSlug)
-	assert.False(t, second.HasMore)
-	require.Len(t, second.Items, 1)
-	assert.Equal(t, "tretia", second.Items[0].NewsSlug)
-}
-
-func TestArchive_ListSearchesTitleCaptionAndAuthor(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	svc := newArchiveTestService(repo, &fakeImageStorage{}, &fakeMediaStorage{}, nil)
-	now := time.Now().UTC()
-	seedArchiveArticle(repo, "pro-kota", now, "",
-		ImageInput{URL: coverTestPublicBaseURL + "/images/pro-kota-33333333.webp", Caption: "Кіт на даху", Author: "Олена"},
-	)
-	seedArchiveArticle(repo, "pro-psa", now, coverTestPublicBaseURL+"/covers/pro-psa-22222222.webp")
-
-	tests := []struct {
-		query string
-		want  []string
-	}{
-		{query: "  кІТ ", want: []string{"pro-kota"}},
-		{query: "олена", want: []string{"pro-kota"}},
-		{query: "новина pro-psa", want: []string{"pro-psa"}},
-		{query: "нічого", want: nil},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.query, func(t *testing.T) {
-			result, err := svc.ListArchiveImages(context.Background(), 1, 10, tt.query)
-
-			require.NoError(t, err)
-			var slugs []string
-			for _, item := range result.Items {
-				slugs = append(slugs, item.NewsSlug)
-			}
-			assert.Equal(t, tt.want, slugs)
-			assert.Equal(t, strings.TrimSpace(tt.query), repo.LastArchiveQuery, "the query reaches the repository trimmed")
-		})
-	}
-}
-
-func TestArchive_ListRejectsBadInput(t *testing.T) {
-	svc := newArchiveTestService(testsupport.NewStubRepo(), &fakeImageStorage{}, &fakeMediaStorage{}, nil)
-	ctx := context.Background()
-
-	_, err := svc.ListArchiveImages(ctx, 1, 10, strings.Repeat("я", MaxArchiveQueryLen+1))
-	requireValidationField(t, err, "q")
-
-	_, err = svc.ListArchiveImages(ctx, 0, 10, "")
-	assert.ErrorIs(t, err, errs.ErrInvalidInput)
-
-	_, err = svc.ListArchiveImages(ctx, 1, 0, "")
-	assert.ErrorIs(t, err, errs.ErrInvalidInput)
-
-	result, err := svc.ListArchiveImages(ctx, 1, MaxPageLimit+50, "")
-	require.NoError(t, err)
-	assert.Equal(t, MaxPageLimit, result.Limit)
-}
-
-func TestArchive_ListIsEmptyWithoutStorage(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	seedArchiveArticle(repo, "nova", time.Now().UTC(), coverTestPublicBaseURL+"/covers/nova-22222222.webp")
-	svc, _ := newTestService()
-	svc.repo = repo
-
-	result, err := svc.ListArchiveImages(context.Background(), 1, 10, "")
-
-	require.NoError(t, err)
-	assert.Empty(t, result.Items)
-	assert.False(t, result.HasMore)
-}
-
-func TestArchive_ListReportsRepositoryFailure(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	repo.ListErr = errors.New("db down")
-	svc := newArchiveTestService(repo, &fakeImageStorage{}, &fakeMediaStorage{}, nil)
-
-	_, err := svc.ListArchiveImages(context.Background(), 1, 10, "")
-
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "db down")
-}
-
-func TestArchive_CoverFromArchiveIsCopied(t *testing.T) {
-	tests := []struct {
-		name string
-		url  string
-		key  string
-	}{
-		{name: "another article's cover", url: archiveCoverURL, key: "covers/inshyi-abcdef12.jpg"},
-		{name: "another article's photo", url: archivePhotoURL, key: "images/inshyi-12345678.jpg"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := testsupport.NewStubRepo()
-			storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/copy.jpg"}
-			media := &fakeMediaStorage{downloadData: fetchTestJPEG}
-			svc := newArchiveTestService(repo, storage, media, nil)
-			input := validInput()
-			input.CoverURL = tt.url
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.NoError(t, err)
-			assert.Equal(t, []string{tt.key}, media.downloadKeys, "the archive photo is read from storage")
-			assert.Equal(t, []int64{MaxCoverBytes}, media.downloadMax)
-			require.Len(t, storage.uploadKeys, 1, "the article gets its own copy")
-			assertCoverKey(t, storage.uploadKeys[0], created.Slug, "jpg")
-			assert.Equal(t, fetchTestJPEG, storage.uploadBody)
-			assert.Equal(t, storage.uploadURL, created.CoverURL, "the article must not share the other article's object")
-			assert.Equal(t, storage.uploadURL, repo.Items[created.ID].CoverURL)
-		})
-	}
-}
-
-func TestArchive_CoverCopyIsConverted(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/copy.webp"}
-	media := &fakeMediaStorage{downloadData: fetchTestJPEG}
-	processor := &fakeImageProcessor{output: coverTestWEBP}
-	svc := newArchiveTestService(repo, storage, media, processor)
-	input := validInput()
-	input.CoverURL = archiveCoverURL
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	assert.Equal(t, [][]byte{fetchTestJPEG}, processor.inputs)
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], created.Slug, "webp")
-	assert.Equal(t, coverTestWEBP, storage.uploadBody)
-}
-
-func TestArchive_UpdateCopiesAnotherArticlesCoverAndKeepsItsOwn(t *testing.T) {
-	const slug = "vlasna"
-	ownURL := coverTestPublicBaseURL + "/covers/vlasna-11111111.jpg"
-
-	t.Run("another article's cover", func(t *testing.T) {
-		repo := testsupport.NewStubRepo()
-		seedCoverArticle(repo, slug, ownURL)
-		storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/vlasna-copy.jpg"}
-		media := &fakeMediaStorage{downloadData: fetchTestJPEG}
-		svc := newArchiveTestService(repo, storage, media, nil)
-		input := validInput()
-		input.CoverURL = archiveCoverURL
-
-		updated, err := svc.Update(context.Background(), slug, input)
-
-		require.NoError(t, err)
-		assert.Equal(t, []string{"covers/inshyi-abcdef12.jpg"}, media.downloadKeys)
-		assert.Equal(t, storage.uploadURL, updated.CoverURL)
-		assert.Equal(t, []string{"covers/vlasna-11111111.jpg"}, storage.deleteKeys, "the replaced own cover is removed")
-		assert.NotContains(t, storage.deleteKeys, "covers/inshyi-abcdef12.jpg", "the archive photo stays")
-	})
-
-	t.Run("own cover", func(t *testing.T) {
-		repo := testsupport.NewStubRepo()
-		seedCoverArticle(repo, slug, ownURL)
-		storage := &fakeImageStorage{}
-		media := &fakeMediaStorage{downloadData: fetchTestJPEG}
-		svc := newArchiveTestService(repo, storage, media, nil)
-		input := validInput()
-		input.CoverURL = ownURL
-
-		updated, err := svc.Update(context.Background(), slug, input)
-
-		require.NoError(t, err)
-		assert.Empty(t, media.downloadKeys, "the article's own cover is kept as is")
-		assert.Empty(t, storage.uploadKeys)
-		assert.Equal(t, ownURL, updated.CoverURL)
-	})
-}
-
-func TestArchive_CoverDownloadFailure(t *testing.T) {
-	tests := []struct {
-		name  string
-		err   error
-		check func(t *testing.T, err error)
-	}{
-		{
-			name: "photo no longer exists",
-			err:  errs.ErrObjectNotFound,
-			check: func(t *testing.T, err error) {
-				requireValidationField(t, err, "cover_url")
-			},
-		},
-		{
-			name: "storage outage",
-			err:  errors.New("r2 is down"),
-			check: func(t *testing.T, err error) {
-				assert.ErrorIs(t, err, errs.ErrServiceUnavailable)
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := testsupport.NewStubRepo()
-			storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/copy.jpg"}
-			media := &fakeMediaStorage{downloadErr: tt.err}
-			svc := newArchiveTestService(repo, storage, media, nil)
-			input := validInput()
-			input.CoverURL = archiveCoverURL
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			tt.check(t, err)
-			assert.Empty(t, storage.uploadKeys)
-			assert.Zero(t, repo.CreateCalls)
-		})
-	}
-}
-
-func TestArchive_PhotosFromArchiveAreCopied(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	media := &fakeMediaStorage{
-		downloadData: fetchTestJPEG,
-		uploadURL:    coverTestPublicBaseURL + "/images/copy.jpg",
-	}
-	svc := newArchiveTestService(repo, &fakeImageStorage{}, media, nil)
-	input := validInput()
-	input.Images = []ImageInput{
-		{URL: archivePhotoURL, Caption: "Кіт на даху", Author: "Олена"},
-		{URL: archiveCoverURL, Caption: "Обкладинка", Author: "Петро"},
-	}
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"images/inshyi-12345678.jpg", "covers/inshyi-abcdef12.jpg"}, media.downloadKeys)
-	require.Len(t, media.uploadKeys, 2, "each archive photo gets its own copy")
-	for _, key := range media.uploadKeys {
-		assertImageDstKey(t, key, created.Slug, "jpg")
-	}
-	assert.Empty(t, media.copySrc)
-	assert.Empty(t, media.deleteKeys, "archive photos stay where they are")
-	assert.Equal(t, []string{media.uploadURL, media.uploadURL}, created.ImageURLs)
-	assert.Equal(t, []string{"Кіт на даху", "Обкладинка"}, created.ImageCaptions)
-	assert.Equal(t, []string{"Олена", "Петро"}, created.ImageAuthors)
-}
-
-func TestArchive_UpdateCopiesPhotoOfSameSlugWithAnotherSuffix(t *testing.T) {
-	const slug = "image-article"
-	current := coverTestPublicBaseURL + "/images/" + slug + "-abcdef12.jpg"
-	other := coverTestPublicBaseURL + "/images/" + slug + "-00000000.jpg"
-	repo := testsupport.NewStubRepo()
-	seedImageArticle(repo, slug, []string{current})
-	media := &fakeMediaStorage{downloadData: fetchTestJPEG, uploadURL: coverTestPublicBaseURL + "/images/copy.jpg"}
-	svc := newArchiveTestService(repo, &fakeImageStorage{}, media, nil)
-	input := validInput()
-	input.Images = imageInputs(current, other)
-
-	updated, err := svc.Update(context.Background(), slug, input)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"images/" + slug + "-00000000.jpg"}, media.downloadKeys)
-	assert.Equal(t, []string{current, media.uploadURL}, updated.ImageURLs)
-	assert.Empty(t, media.deleteKeys)
-}
-
-func TestArchive_PhotoDownloadFailure(t *testing.T) {
-	tests := []struct {
-		name  string
-		err   error
-		check func(t *testing.T, err error)
-	}{
-		{
-			name: "photo no longer exists",
-			err:  errs.ErrObjectNotFound,
-			check: func(t *testing.T, err error) {
-				requireValidationField(t, err, "images")
-			},
-		},
-		{
-			name: "photo over the size cap",
-			err:  errs.ErrPayloadTooLarge,
-			check: func(t *testing.T, err error) {
-				requireValidationField(t, err, "images")
-			},
-		},
-		{
-			name: "storage outage",
-			err:  errors.New("r2 is down"),
-			check: func(t *testing.T, err error) {
-				assert.ErrorIs(t, err, errs.ErrServiceUnavailable)
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := testsupport.NewStubRepo()
-			media := &fakeMediaStorage{downloadErr: tt.err, uploadURL: coverTestPublicBaseURL + "/images/copy.jpg"}
-			svc := newArchiveTestService(repo, &fakeImageStorage{}, media, nil)
-			input := validInput()
-			input.Images = imageInputs(archivePhotoURL)
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.Error(t, err)
-			assert.Nil(t, created)
-			tt.check(t, err)
-			assert.Empty(t, media.uploadKeys)
-			assert.Empty(t, media.deleteKeys, "a failed copy must not touch the archive photo")
-			assert.Zero(t, repo.CreateCalls)
-		})
-	}
-}
-
-// --- Image file names: the editor names the stored cover and photo files ---
-
-// namedTestService builds a service with cover and media storage, a fetcher returning a JPEG and no
-// processor, so stored files keep the .jpg extension of what came in.
-func namedTestService(repo NewsRepository, storage *fakeImageStorage, media *fakeMediaStorage) *NewsService {
-	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
-
-	return NewNewsService(repo, slog.New(&captureHandler{}), storage, media, coverTestPublicBaseURL, fetcher, nil, nil, nil)
-}
-
-func TestFileName_CoverIsStoredUnderTheTypedName(t *testing.T) {
-	tests := []struct {
-		name  string
-		typed string
-		key   string
-	}{
-		{name: "cyrillic with spaces kept as typed", typed: "Кіт на даху", key: "covers/Кіт на даху.jpg"},
-		{name: "surrounding spaces trimmed", typed: "  Кіт  ", key: "covers/Кіт.jpg"},
-		{name: "typed extension dropped", typed: "kit.JPEG", key: "covers/kit.jpg"},
-		{name: "another typed extension dropped", typed: "kit.webp", key: "covers/kit.jpg"},
-		{name: "inner dots kept", typed: "v1.2 фінал", key: "covers/v1.2 фінал.jpg"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := testsupport.NewStubRepo()
-			storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/named.jpg"}
-			svc := namedTestService(repo, storage, &fakeMediaStorage{})
-			input := validInput()
-			input.CoverURL = "https://elsewhere.example/cat.jpg"
-			input.CoverFileName = tt.typed
-
-			created, err := svc.Create(context.Background(), input)
-
-			require.NoError(t, err)
-			assert.Equal(t, []string{tt.key}, storage.uploadKeys)
-			assert.Equal(t, storage.uploadURL, created.CoverURL)
-		})
-	}
-}
-
-func TestFileName_EmptyNameKeepsTheAutomaticCoverKey(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/auto.jpg"}
-	svc := namedTestService(repo, storage, &fakeMediaStorage{})
-	input := validInput()
-	input.CoverURL = "https://elsewhere.example/cat.jpg"
-	input.CoverFileName = "   "
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.Len(t, storage.uploadKeys, 1)
-	assertCoverKey(t, storage.uploadKeys[0], created.Slug, "jpg")
-}
-
-func TestFileName_TakenCoverNameGetsANumber(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	storage := &fakeImageStorage{
-		uploadURL: coverTestPublicBaseURL + "/covers/named.jpg",
-		taken:     map[string]bool{"covers/Кіт.jpg": true, "covers/Кіт-2.jpg": true},
-	}
-	svc := namedTestService(repo, storage, &fakeMediaStorage{})
-	input := validInput()
-	input.CoverURL = "https://elsewhere.example/cat.jpg"
-	input.CoverFileName = "Кіт"
-
-	_, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"covers/Кіт.jpg", "covers/Кіт-2.jpg", "covers/Кіт-3.jpg"}, storage.uploadKeys,
-		"another article's file is never overwritten")
-	assert.Empty(t, storage.deleteKeys)
-}
-
-func TestFileName_EveryNumberTakenIsAFieldError(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	storage := &fakeImageStorage{uploadErr: fmt.Errorf("object exists: %w", errs.ErrConflict)}
-	svc := namedTestService(repo, storage, &fakeMediaStorage{})
-	input := validInput()
-	input.CoverURL = "https://elsewhere.example/cat.jpg"
-	input.CoverFileName = "Кіт"
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.Error(t, err)
-	assert.Nil(t, created)
-	requireValidationField(t, err, "cover_file_name")
-	assert.NotErrorIs(t, err, errs.ErrConflict, "a taken file name must not read as a taken article link")
-	assert.Len(t, storage.uploadKeys, MaxFileNameAttempts)
-	assert.Empty(t, repo.Items, "the half-created article is removed")
-}
-
-func TestFileName_InvalidNamesAreRejectedBeforeStorage(t *testing.T) {
-	tests := []struct {
-		name  string
-		typed string
-	}{
-		{name: "slash", typed: "a/b"},
-		{name: "backslash", typed: `a\b`},
-		{name: "question mark", typed: "a?b"},
-		{name: "hash", typed: "a#b"},
-		{name: "percent", typed: "50%"},
-		{name: "quote", typed: `a"b`},
-		{name: "angle brackets", typed: "a<b>"},
-		{name: "pipe", typed: "a|b"},
-		{name: "star", typed: "a*b"},
-		{name: "control character", typed: "a\tb"},
-		{name: "double dot", typed: "a..b"},
-		{name: "leading dot", typed: ".hidden"},
-		{name: "only an extension", typed: ".jpg"},
-		{name: "too long", typed: strings.Repeat("я", MaxFileNameLen+1)},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := testsupport.NewStubRepo()
-			storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/x.jpg"}
-			media := &fakeMediaStorage{uploadURL: coverTestPublicBaseURL + "/images/x.jpg"}
-			svc := namedTestService(repo, storage, media)
-
-			cover := validInput()
-			cover.CoverURL = "https://elsewhere.example/cat.jpg"
-			cover.CoverFileName = tt.typed
-			_, err := svc.Create(context.Background(), cover)
-			requireValidationField(t, err, "cover_file_name")
-
-			photo := validInput()
-			photo.Images = []ImageInput{{URL: "https://elsewhere.example/cat.jpg", FileName: tt.typed}}
-			_, err = svc.Create(context.Background(), photo)
-			requireValidationField(t, err, "images")
-
-			assert.Empty(t, storage.uploadKeys)
-			assert.Empty(t, media.uploadKeys)
-			assert.Zero(t, repo.CreateCalls)
-		})
-	}
-}
-
-func TestFileName_LongestNameIsAccepted(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/x.jpg"}
-	svc := namedTestService(repo, storage, &fakeMediaStorage{})
-	input := validInput()
-	input.CoverURL = "https://elsewhere.example/cat.jpg"
-	input.CoverFileName = strings.Repeat("я", MaxFileNameLen)
-
-	_, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"covers/" + strings.Repeat("я", MaxFileNameLen) + ".jpg"}, storage.uploadKeys)
-}
-
-func TestFileName_PhotosAreStoredUnderTheirNames(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	media := &fakeMediaStorage{
-		uploadURL:    coverTestPublicBaseURL + "/images/named.jpg",
-		inspectSize:  int64(len(fetchTestJPEG)),
-		inspectHead:  fetchTestJPEG,
-		downloadData: fetchTestJPEG,
-	}
-	svc := namedTestService(repo, &fakeImageStorage{}, media)
-	input := validInput()
-	input.Images = []ImageInput{
-		{URL: imageTestPendingKey("jpg"), FileName: "Кіт на даху"},
-		{URL: "https://elsewhere.example/cat.jpg", FileName: "Кіт на даху"},
-		{URL: "https://elsewhere.example/dog.jpg"},
-	}
-
-	created, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	require.Len(t, media.uploadKeys, 4)
-	assert.Equal(t, "images/Кіт на даху.jpg", media.uploadKeys[0], "a named upload is stored from its bytes")
-	assert.Equal(t, []string{"images/Кіт на даху.jpg", "images/Кіт на даху-2.jpg"}, media.uploadKeys[1:3],
-		"the same name twice in one article is numbered")
-	assertImageDstKey(t, media.uploadKeys[3], created.Slug, "jpg")
-	assert.Empty(t, media.copySrc, "a named upload is never copied over an existing object")
-	assert.Equal(t, []string{imageTestPendingKey("jpg")}, media.downloadKeys)
-	assert.Contains(t, media.deleteKeys, imageTestPendingKey("jpg"), "the pending upload is released")
-}
-
-func TestFileName_PhotoNamesAreConverted(t *testing.T) {
-	repo := testsupport.NewStubRepo()
-	media := &fakeMediaStorage{
-		uploadURL:    coverTestPublicBaseURL + "/images/named.webp",
-		inspectSize:  int64(len(fetchTestJPEG)),
-		inspectHead:  fetchTestJPEG,
-		downloadData: fetchTestJPEG,
-	}
-	svc := webPTestService(repo, &fakeImageStorage{}, media, nil, &fakeImageProcessor{output: coverTestWEBP})
-	input := validInput()
-	input.Images = []ImageInput{{URL: imageTestPendingKey("jpg"), FileName: "Кіт.png"}}
-
-	_, err := svc.Create(context.Background(), input)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"images/Кіт.webp"}, media.uploadKeys)
-}
-
-func TestFileName_RenamingAStoredPhotoMovesIt(t *testing.T) {
-	const slug = "image-article"
-	current := coverTestPublicBaseURL + "/images/" + slug + "-abcdef12.jpg"
-	other := coverTestPublicBaseURL + "/images/" + slug + "-12345678.jpg"
-	repo := testsupport.NewStubRepo()
-	seedImageArticle(repo, slug, []string{current, other})
-	media := &fakeMediaStorage{downloadData: fetchTestJPEG, uploadURL: coverTestPublicBaseURL + "/images/renamed.jpg"}
-	svc := namedTestService(repo, &fakeImageStorage{}, media)
-	input := validInput()
-	input.Images = []ImageInput{
-		{URL: current, FileName: "Новий кадр", Caption: "Підпис"},
-		{URL: other, FileName: slug + "-12345678"},
-	}
-
-	updated, err := svc.Update(context.Background(), slug, input)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"images/" + slug + "-abcdef12.jpg"}, media.downloadKeys, "only the renamed photo is read")
-	assert.Equal(t, []string{"images/Новий кадр.jpg"}, media.uploadKeys)
-	assert.Equal(t, []string{media.uploadURL, other}, updated.ImageURLs)
-	assert.Equal(t, []string{"Підпис", ""}, updated.ImageCaptions)
-	assert.Equal(t, []string{"images/" + slug + "-abcdef12.jpg"}, media.deleteKeys, "the old file is removed after the save")
-}
-
-func TestFileName_StoredNamedPhotoIsRecognisedByItsEscapedURL(t *testing.T) {
-	const slug = "image-article"
-	named := coverTestPublicBaseURL + "/images/%D0%9A%D1%96%D1%82%20%D0%BD%D0%B0%20%D0%B4%D0%B0%D1%85%D1%83.jpg"
-
-	t.Run("same name keeps the file", func(t *testing.T) {
-		repo := testsupport.NewStubRepo()
-		seedImageArticle(repo, slug, []string{named})
-		media := &fakeMediaStorage{downloadData: fetchTestJPEG}
-		svc := namedTestService(repo, &fakeImageStorage{}, media)
-		input := validInput()
-		input.Images = []ImageInput{{URL: named, FileName: "Кіт на даху"}}
-
-		updated, err := svc.Update(context.Background(), slug, input)
-
-		require.NoError(t, err)
-		assert.Empty(t, media.downloadKeys)
-		assert.Empty(t, media.uploadKeys)
-		assert.Equal(t, []string{named}, updated.ImageURLs)
-	})
-
-	t.Run("a dropped photo is deleted by its key", func(t *testing.T) {
-		repo := testsupport.NewStubRepo()
-		seedImageArticle(repo, slug, []string{named})
-		media := &fakeMediaStorage{}
-		svc := namedTestService(repo, &fakeImageStorage{}, media)
-		input := validInput()
-		input.Images = []ImageInput{}
-
-		_, err := svc.Update(context.Background(), slug, input)
-
-		require.NoError(t, err)
-		assert.Equal(t, []string{"images/Кіт на даху.jpg"}, media.deleteKeys)
-	})
-
-	t.Run("another article's named photo is copied from its key", func(t *testing.T) {
-		repo := testsupport.NewStubRepo()
-		media := &fakeMediaStorage{downloadData: fetchTestJPEG, uploadURL: coverTestPublicBaseURL + "/images/copy.jpg"}
-		svc := namedTestService(repo, &fakeImageStorage{}, media)
-		input := validInput()
-		input.Images = []ImageInput{{URL: named}}
-
-		_, err := svc.Create(context.Background(), input)
-
-		require.NoError(t, err)
-		assert.Equal(t, []string{"images/Кіт на даху.jpg"}, media.downloadKeys)
-	})
-}
-
-func TestFileName_RenamingTheOwnCoverMovesIt(t *testing.T) {
-	const slug = "vlasna"
-	ownURL := coverTestPublicBaseURL + "/covers/vlasna-11111111.jpg"
-
-	t.Run("new name", func(t *testing.T) {
-		repo := testsupport.NewStubRepo()
-		seedCoverArticle(repo, slug, ownURL)
-		storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/renamed.jpg"}
-		media := &fakeMediaStorage{downloadData: fetchTestJPEG}
-		svc := namedTestService(repo, storage, media)
-		input := validInput()
-		input.CoverURL = ownURL
-		input.CoverFileName = "Обкладинка"
-
-		updated, err := svc.Update(context.Background(), slug, input)
-
-		require.NoError(t, err)
-		assert.Equal(t, []string{"covers/vlasna-11111111.jpg"}, media.downloadKeys)
-		assert.Equal(t, []string{"covers/Обкладинка.jpg"}, storage.uploadKeys)
-		assert.Equal(t, storage.uploadURL, updated.CoverURL)
-		assert.Equal(t, []string{"covers/vlasna-11111111.jpg"}, storage.deleteKeys)
-	})
-
-	t.Run("same name", func(t *testing.T) {
-		repo := testsupport.NewStubRepo()
-		seedCoverArticle(repo, slug, ownURL)
-		storage := &fakeImageStorage{}
-		media := &fakeMediaStorage{downloadData: fetchTestJPEG}
-		svc := namedTestService(repo, storage, media)
-		input := validInput()
-		input.CoverURL = ownURL
-		input.CoverFileName = "vlasna-11111111"
-
-		updated, err := svc.Update(context.Background(), slug, input)
-
-		require.NoError(t, err)
-		assert.Empty(t, media.downloadKeys)
-		assert.Empty(t, storage.uploadKeys)
-		assert.Equal(t, ownURL, updated.CoverURL)
-	})
-
-	t.Run("escaped own cover is replaced by its key", func(t *testing.T) {
-		named := coverTestPublicBaseURL + "/covers/%D0%9A%D1%96%D1%82.jpg"
-		repo := testsupport.NewStubRepo()
-		seedCoverArticle(repo, slug, named)
-		storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/new.jpg"}
-		svc := namedTestService(repo, storage, &fakeMediaStorage{})
-		input := validInput()
-		input.CoverURL = "https://elsewhere.example/new.jpg"
-
-		_, err := svc.Update(context.Background(), slug, input)
-
-		require.NoError(t, err)
-		assert.Equal(t, []string{"covers/Кіт.jpg"}, storage.deleteKeys)
-	})
-}
-
-func TestFileName_ExternalCoverKeptAsIsIgnoresTheName(t *testing.T) {
-	const slug = "zovnishnia"
-	external := "https://elsewhere.example/cover.jpg"
-	repo := testsupport.NewStubRepo()
-	seedCoverArticle(repo, slug, external)
-	storage := &fakeImageStorage{}
-	media := &fakeMediaStorage{}
-	svc := namedTestService(repo, storage, media)
-	input := validInput()
-	input.CoverURL = external
-	input.CoverFileName = "Обкладинка"
-
-	updated, err := svc.Update(context.Background(), slug, input)
-
-	require.NoError(t, err)
-	assert.Empty(t, storage.uploadKeys)
-	assert.Empty(t, media.downloadKeys)
-	assert.Equal(t, external, updated.CoverURL)
-}
-
-// --- Cover is cropped (ToWebP), article photos are fitted whole (FitToWebP) ---
-
-func TestImage_Create_CoverIsCroppedAndGalleryPhotosAreFitted(t *testing.T) {
-	fitted := append(append([]byte(nil), coverTestWEBP...), 'F')
-	pending := imageTestPendingKey("jpg")
-	linked := append([]byte(nil), fetchTestPNG...)
-
+func TestCreate_VideoCaption(t *testing.T) {
 	tests := []struct {
 		name    string
-		image   string
-		wantFit []byte
+		caption string
+		want    string
 	}{
-		{name: "pending upload", image: pending, wantFit: fetchTestJPEG},
-		{name: "pasted link", image: "https://pics.example/shot", wantFit: linked},
-		{name: "archive photo", image: archivePhotoURL, wantFit: fetchTestJPEG},
+		{"trimmed", "  Підпис до відео  ", "Підпис до відео"},
+		{"markup is removed", "<b>Підпис</b>", "Підпис"},
+		{"exactly 300 Cyrillic runes", strings.Repeat("ж", MaxCaptionLen), strings.Repeat("ж", MaxCaptionLen)},
+		{"optional", "", ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			uploaded := append(append([]byte(nil), fetchTestJPEG...), 'C')
-			storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/c.webp"}
-			media := &fakeMediaStorage{
-				inspectSize:  int64(len(fetchTestJPEG)),
-				inspectHead:  fetchTestJPEG,
-				downloadData: fetchTestJPEG,
-				uploadURL:    coverTestPublicBaseURL + "/images/p.webp",
-			}
-			fetcher := &fakeFetcher{data: linked, mime: "image/png"}
-			processor := &fakeImageProcessor{output: coverTestWEBP, fitOutput: fitted}
-			svc := webPTestService(testsupport.NewStubRepo(), storage, media, fetcher, processor)
+			repo := testsupport.NewStubRepo()
+			svc := newVideoTestService(repo, &fakeMediaStorage{})
 			input := validInput()
-			input.Cover = &CoverUpload{
-				Body:        bytes.NewReader(uploaded),
-				Filename:    "cover.jpg",
-				ContentType: "image/jpeg",
-				Size:        int64(len(uploaded)),
-			}
-			input.Images = imageInputs(tt.image)
+			input.VideoURL = "https://youtu.be/dQw4w9WgXcQ"
+			input.VideoCaption = tt.caption
 
-			_, err := svc.Create(context.Background(), input)
+			created, err := svc.Create(context.Background(), input)
 
 			require.NoError(t, err)
-			assert.Equal(t, [][]byte{uploaded}, processor.coverInputs, "only the cover is cropped")
-			assert.Equal(t, [][]byte{tt.wantFit}, processor.fitInputs, "the article photo is fitted, not cropped")
-			assert.Equal(t, coverTestWEBP, storage.uploadBody)
-			assert.Equal(t, fitted, media.uploadBody)
+			assert.Equal(t, tt.want, repo.Items[created.ID].Media.Video.Caption)
 		})
 	}
+}
+
+func TestCreate_RejectsLongVideoCaption(t *testing.T) {
+	repo := testsupport.NewStubRepo()
+	storage := &fakeMediaStorage{inspectSize: 100, inspectHead: videoTestMP4Head()}
+	svc := newVideoTestService(repo, storage)
+	input := validInput()
+	input.VideoKey = videoTestPendingKey("mp4")
+	input.VideoCaption = strings.Repeat("ж", MaxCaptionLen+1)
+
+	_, err := svc.Create(context.Background(), input)
+
+	requireValidationField(t, err, "video_caption")
+	assert.Empty(t, repo.Items)
+	assert.Empty(t, storage.copySrc, "an invalid article must not copy the upload")
+}
+
+func TestCreate_KeepsVideoCaptionForUploadedVideo(t *testing.T) {
+	repo := testsupport.NewStubRepo()
+	storage := &fakeMediaStorage{inspectSize: 100, inspectHead: videoTestMP4Head(), copyURL: captionFileURL}
+	svc := newVideoTestService(repo, storage)
+	input := validInput()
+	input.VideoKey = videoTestPendingKey("mp4")
+	input.VideoCaption = "Підпис файлу"
+
+	created, err := svc.Create(context.Background(), input)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Підпис файлу", created.Media.Video.Caption)
+	assert.Equal(t, "Підпис файлу", repo.Items[created.ID].Media.Video.Caption)
+}
+
+func TestUpdate_VideoCaptionOfAReplacedVideo(t *testing.T) {
+	tests := []struct {
+		name      string
+		updateErr error
+	}{
+		{name: "saved"},
+		{name: "failed save keeps the old video", updateErr: errors.New("database is down")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := testsupport.NewStubRepo()
+			old := models.Video{Kind: models.VideoKindEmbed, URL: captionEmbedURL, Caption: "Старий підпис"}
+			current := old
+			seeded := seedVideoArticle(repo, "article", &current)
+			repo.UpdateErr = tt.updateErr
+			storage := &fakeMediaStorage{inspectSize: 100, inspectHead: videoTestMP4Head(), copyURL: captionFileURL}
+			input := validInput()
+			input.VideoKey = videoTestPendingKey("mp4")
+			input.VideoCaption = "Новий підпис"
+
+			updated, err := newVideoTestService(repo, storage).Update(context.Background(), "article", input)
+
+			want := &old
+			if tt.updateErr == nil {
+				require.NoError(t, err)
+				want = &models.Video{Kind: models.VideoKindFile, URL: captionFileURL, Caption: "Новий підпис"}
+				assert.Equal(t, want, updated.Media.Video)
+			} else {
+				require.ErrorIs(t, err, tt.updateErr)
+			}
+			assert.Equal(t, want, repo.Items[seeded.ID].Media.Video)
+		})
+	}
+}
+
+func TestCreate_ClearsVideoCaptionWithoutVideo(t *testing.T) {
+	svc, repo := newTestService()
+	input := validInput()
+	input.VideoCaption = "Підпис без відео"
+
+	created, err := svc.Create(context.Background(), input)
+
+	require.NoError(t, err)
+	assert.Nil(t, created.Media.Video)
+	assert.Nil(t, repo.Items[created.ID].Media.Video)
+}
+
+func TestUpdate_VideoCaptionFollowsTheVideo(t *testing.T) {
+	tests := []struct {
+		name     string
+		video    models.Video
+		videoURL string
+		want     string
+	}{
+		{"kept embed", models.Video{Kind: models.VideoKindEmbed, URL: captionEmbedURL}, captionEmbedURL, "Новий підпис"},
+		{"kept file", models.Video{Kind: models.VideoKindFile, URL: captionFileURL}, captionFileURL, "Новий підпис"},
+		{"removed embed", models.Video{Kind: models.VideoKindEmbed, URL: captionEmbedURL}, "", ""},
+		{"removed file", models.Video{Kind: models.VideoKindFile, URL: captionFileURL}, "", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := testsupport.NewStubRepo()
+			video := tt.video
+			seeded := seedVideoArticle(repo, "article", &video)
+			seeded.Media.Video.Caption = "Старий підпис"
+			svc := newVideoTestService(repo, &fakeMediaStorage{})
+			input := validInput()
+			input.VideoURL = tt.videoURL
+			input.VideoCaption = "Новий підпис"
+
+			updated, err := svc.Update(context.Background(), "article", input)
+
+			require.NoError(t, err)
+			if tt.videoURL == "" {
+				assert.Nil(t, updated.Media.Video)
+				assert.Nil(t, repo.Items[seeded.ID].Media.Video)
+
+				return
+			}
+			assert.Equal(t, tt.want, updated.Media.Video.Caption)
+			assert.Equal(t, tt.want, repo.Items[seeded.ID].Media.Video.Caption)
+		})
+	}
+}
+
+// --- Hand-edited translations ---
+
+func TestValidateTranslation_SanitizesTextAndHandlesVideoCaption(t *testing.T) {
+	tests := []struct {
+		name      string
+		hasVideo  bool
+		caption   string
+		want      string
+		wantField string
+	}{
+		{"trimmed with video", true, "  Подпись  ", "Подпись", ""},
+		{"markup is removed", true, "<em>Подпись</em>", "Подпись", ""},
+		{"exactly 300 runes", true, strings.Repeat("ж", MaxCaptionLen), strings.Repeat("ж", MaxCaptionLen), ""},
+		{"too long", true, strings.Repeat("ж", MaxCaptionLen+1), "", "video_caption"},
+		{"forced empty without video", false, "Подпись", "", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			text := models.TranslationText{Title: "Заголовок", Text: richTextDirty, VideoCaption: tt.caption}
+
+			err := validateTranslation(&text, 0, tt.hasVideo)
+
+			if tt.wantField != "" {
+				requireValidationField(t, err, tt.wantField)
+
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, richTextClean, text.Text)
+			assert.Equal(t, tt.want, text.VideoCaption)
+		})
+	}
+}
+
+func TestSaveTranslation_StoresSanitizedTextAndVideoCaption(t *testing.T) {
+	tests := []struct {
+		name  string
+		video *models.Video
+		want  string
+	}{
+		{"embed video", &models.Video{Kind: models.VideoKindEmbed, URL: captionEmbedURL}, "Подпись"},
+		{"uploaded video", &models.Video{Kind: models.VideoKindFile, URL: captionFileURL}, "Подпись"},
+		{"no video", nil, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := testsupport.NewStubRepo()
+			article := seedTranslatedArticle(repo, "article", string(models.LangUA))
+			article.Media.Video = tt.video
+			store := newFakeNewsTranslationStore()
+			svc := newsTranslationService(repo, store, nil)
+
+			got, err := svc.SaveTranslation(context.Background(), "article", "ru", models.TranslationText{
+				Title:        "Заголовок",
+				Text:         richTextDirty,
+				VideoCaption: "  Подпись  ",
+			})
+
+			require.NoError(t, err)
+			require.Len(t, store.saves, 1)
+			assert.Equal(t, richTextClean, store.saves[0].text.Text)
+			assert.Equal(t, tt.want, store.saves[0].text.VideoCaption)
+			require.Contains(t, got.Translations, models.LangRU)
+			assert.Equal(t, tt.want, got.Translations[models.LangRU].VideoCaption)
+		})
+	}
+}
+
+const telegramMarked = `<figure data-telegram="mandat_ua/1969"></figure>`
+
+// markedText has both kinds of markers; a translation keeps neither.
+const markedText = `<figure data-photo="1"></figure><p>Перший</p>` +
+	`<figure data-photo="2"></figure>` + telegramMarked + `<p>Другий</p>`
+
+const unmarkedText = `<p>Перший</p><p>Другий</p>`
+
+func TestValidateTranslation_StripsPhotoMarkers(t *testing.T) {
+	text := models.TranslationText{Title: "Заголовок", Text: markedText}
+
+	require.NoError(t, validateTranslation(&text, 0, false))
+
+	assert.Equal(t, unmarkedText, text.Text)
+}
+
+func TestSaveTranslation_StoresNoPhotoMarkers(t *testing.T) {
+	repo := testsupport.NewStubRepo()
+	seedTranslatedArticle(repo, "article", string(models.LangUA))
+	store := newFakeNewsTranslationStore()
+	svc := newsTranslationService(repo, store, nil)
+
+	_, err := svc.SaveTranslation(context.Background(), "article", "ru", models.TranslationText{
+		Title: "Заголовок", Text: markedText,
+	})
+
+	require.NoError(t, err)
+	require.Len(t, store.saves, 1)
+	assert.Equal(t, unmarkedText, store.saves[0].text.Text)
+}
+
+// --- Browser tab title ---
+
+func TestTabTitleValidationLimits(t *testing.T) {
+	assert.Equal(t, 120, MaxTabTitleLen)
+}
+
+func TestValidateNews_TabTitleTrimsAndEnforcesLimit(t *testing.T) {
+	tests := []struct {
+		name      string
+		tabTitle  string
+		wantTitle string
+		wantField string
+	}{
+		{"empty", "", "", ""},
+		{"blank", "   ", "", ""},
+		{"trimmed", "  Свій заголовок вкладки  ", "Свій заголовок вкладки", ""},
+		{"exactly 120 runes", strings.Repeat("ж", 120), strings.Repeat("ж", 120), ""},
+		{"121 runes rejected", strings.Repeat("ж", 121), "", "tab_title"},
+		{"121 single-byte runes rejected", strings.Repeat("a", 121), "", "tab_title"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := validSeoInput()
+			input.TabTitle = tt.tabTitle
+
+			err := validateNews(&input)
+
+			if tt.wantField != "" {
+				requireValidationField(t, err, tt.wantField)
+
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantTitle, input.TabTitle)
+		})
+	}
+}
+
+func TestNewsService_CreateAndUpdatePersistTabTitle(t *testing.T) {
+	ctx := context.Background()
+	repo := testsupport.NewStubRepo()
+	svc := newsTranslationService(repo, nil, nil)
+
+	input := validInput()
+	input.TabTitle = "  Вкладка новини  "
+	created, err := svc.Create(ctx, input)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Вкладка новини", created.TabTitle)
+	stored := repo.Items[created.ID]
+	require.NotNil(t, stored)
+	assert.Equal(t, "Вкладка новини", stored.TabTitle)
+
+	update := validInput()
+	update.TabTitle = "  Оновлена вкладка  "
+	updated, err := svc.Update(ctx, created.Slug, update)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Оновлена вкладка", updated.TabTitle)
+	assert.Equal(t, "Оновлена вкладка", repo.Items[created.ID].TabTitle)
+}
+
+func TestSaveTranslation_NormalizesAndValidatesTabTitle(t *testing.T) {
+	t.Run("trims and stores", func(t *testing.T) {
+		ctx := context.Background()
+		repo := testsupport.NewStubRepo()
+		seedTranslatedArticle(repo, "article", string(models.LangUA))
+		store := newFakeNewsTranslationStore()
+		svc := newsTranslationService(repo, store, nil)
+
+		got, err := svc.SaveTranslation(ctx, "article", "ru", models.TranslationText{
+			Title:    "Заголовок",
+			TabTitle: "  Вкладка перекладу  ",
+		})
+
+		require.NoError(t, err)
+		require.Len(t, store.saves, 1)
+		assert.Equal(t, "Вкладка перекладу", store.saves[0].text.TabTitle)
+		require.Contains(t, got.Translations, models.LangRU)
+		assert.Equal(t, "Вкладка перекладу", got.Translations[models.LangRU].TabTitle)
+	})
+
+	t.Run("rejects more than 120 runes", func(t *testing.T) {
+		repo := testsupport.NewStubRepo()
+		seedTranslatedArticle(repo, "article", string(models.LangUA))
+		store := newFakeNewsTranslationStore()
+		svc := newsTranslationService(repo, store, nil)
+
+		_, err := svc.SaveTranslation(context.Background(), "article", "ru", models.TranslationText{
+			Title:    "Заголовок",
+			TabTitle: strings.Repeat("ж", 121),
+		})
+
+		requireValidationField(t, err, "tab_title")
+		assert.Empty(t, store.saves, "an invalid translation must not reach the store")
+	})
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"strings"
 	"time"
@@ -54,6 +55,13 @@ type AdFormatInput struct {
 	Description string
 	Image       *CoverUpload
 	RemoveImage bool
+}
+
+// ImageStorage uploads and deletes card images.
+// The service owns this contract; internal/storage/r2 implements it.
+type ImageStorage interface {
+	Upload(ctx context.Context, key string, body io.Reader, contentType string) (string, error)
+	Delete(ctx context.Context, key string) error
 }
 
 // AdFormatService implements the business rules of ad format cards.

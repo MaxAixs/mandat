@@ -388,71 +388,6 @@ func (r *NewsRepo) FindSEODuplicates(
 	return duplicates, nil
 }
 
-// ListArchiveImages lists the stored covers, article photos and archive uploads whose URL starts with
-// one of urlPrefixes and whose article title, caption or author contains query (case-insensitive;
-// empty matches all): newest article or upload first, a cover before its article's photos.
-func (r *NewsRepo) ListArchiveImages(
-	ctx context.Context,
-	urlPrefixes []string,
-	query string,
-	limit int,
-	offset int,
-) ([]*models.ArchiveImage, error) {
-	const fc = "newsRepo_ListArchiveImages"
-
-	rows, err := r.pool.Query(ctx, `WITH photos AS (
-		SELECT n.id, n.slug, n.title, n.created_at, 0::bigint AS position, 'cover' AS kind,
-			n.cover_url AS url, n.cover_caption AS caption, n.cover_author AS author
-		FROM news n
-		UNION ALL
-		SELECT n.id, n.slug, n.title, n.created_at, p.position, 'image',
-			p.url, COALESCE(p.caption, ''), COALESCE(p.author, '')
-		FROM news n,
-			unnest(n.image_urls, n.image_captions, n.image_authors) WITH ORDINALITY AS p(url, caption, author, position)
-		UNION ALL
-		SELECT a.id, '', '', a.created_at, 0, 'upload', a.url, a.caption, a.author
-		FROM archive_images a
-	)
-	SELECT url, kind, caption, author, slug, title, created_at FROM photos
-	WHERE EXISTS (SELECT 1 FROM unnest($1::text[]) AS prefix WHERE starts_with(url, prefix)) AND ($2 = ''
-		OR title ILIKE '%' || $3 || '%' ESCAPE '\'
-		OR caption ILIKE '%' || $3 || '%' ESCAPE '\'
-		OR author ILIKE '%' || $3 || '%' ESCAPE '\')
-	ORDER BY created_at DESC, id, position
-	LIMIT $4 OFFSET $5`,
-		urlPrefixes, query, escapeLike(query), limit, offset,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", fc, err)
-	}
-
-	images, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*models.ArchiveImage, error) {
-		var image models.ArchiveImage
-		err := row.Scan(&image.URL, &image.Kind, &image.Caption, &image.Author,
-			&image.NewsSlug, &image.NewsTitle, &image.NewsCreatedAt)
-
-		return &image, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", fc, err)
-	}
-
-	return images, nil
-}
-
-// AddArchiveImage saves a photo added to the archive itself and fills the time it was added.
-func (r *NewsRepo) AddArchiveImage(ctx context.Context, image *models.ArchiveImage) error {
-	const fc = "newsRepo_AddArchiveImage"
-
-	err := r.pool.QueryRow(ctx, `INSERT INTO archive_images (url, caption, author) VALUES ($1, $2, $3)
-		RETURNING created_at`, image.URL, image.Caption, image.Author).Scan(&image.NewsCreatedAt)
-	if err != nil {
-		return fmt.Errorf("%s: %w", fc, err)
-	}
-
-	return nil
-}
-
 // SlugTaken reports a slug that an article other than excludeID uses now or used before.
 func (r *NewsRepo) SlugTaken(ctx context.Context, slug string, excludeID uuid.UUID) (bool, error) {
 	const fc = "newsRepo_SlugTaken"
@@ -668,15 +603,15 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
 		$21, $22, $23, $24, $25, $26, $27, $28, $29)`
 
-	videoKind, videoURL := videoValues(news.Video)
+	videoKind, videoURL, videoCaption := videoValues(news.Media.Video)
+	imageURLs, imageCaptions, imageAuthors := photoColumns(news.Media.Images)
 	_, err := db.Exec(ctx, query,
 		news.ID, news.Slug, news.Category, news.Title, news.TabTitle, news.Description,
 		news.Text, news.Language, news.Status, news.MainEvent, news.Hero,
-		news.CoverURL, news.Source, news.SourceURL, videoKind, videoURL,
-		textArray(news.ImageURLs), news.PublishAt, news.PublishedAt, news.CreatedAt, news.UpdatedAt,
-		news.MetaDescription, textArray(news.Tags), news.CoverCaption, news.CoverAuthor,
-		alignedArray(news.ImageCaptions, len(news.ImageURLs)), alignedArray(news.ImageAuthors, len(news.ImageURLs)),
-		news.TextFormat, news.VideoCaption,
+		news.Media.Cover.URL, news.Source, news.SourceURL, videoKind, videoURL,
+		imageURLs, news.PublishAt, news.PublishedAt, news.CreatedAt, news.UpdatedAt,
+		news.MetaDescription, textArray(news.Tags), news.Media.Cover.Caption, news.Media.Cover.Author,
+		imageCaptions, imageAuthors, news.TextFormat, videoCaption,
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
@@ -739,25 +674,33 @@ func syncTranslations(ctx context.Context, tx pgx.Tx, newsID uuid.UUID) error {
 
 func scanNews(row scanner) (*models.News, error) {
 	var (
-		news      models.News
-		videoKind *string
-		videoURL  string
-		original  string
+		news                                   models.News
+		imageURLs, imageCaptions, imageAuthors []string
+
+		videoKind    *string
+		videoURL     string
+		videoCaption string
+		original     string
 	)
 
 	err := row.Scan(
 		&news.ID, &news.Slug, &news.Category, &news.Title, &news.TabTitle, &news.Description,
 		&news.Text, &news.Language, &news.Status, &news.Views,
-		&news.MainEvent, &news.Hero, &news.CoverURL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
-		&news.ImageURLs, &news.PublishAt, &news.PublishedAt, &news.CreatedAt, &news.UpdatedAt,
-		&news.MetaDescription, &news.Tags, &news.CoverCaption, &news.CoverAuthor,
-		&news.ImageCaptions, &news.ImageAuthors, &news.TextFormat, &news.VideoCaption, &original,
+		&news.MainEvent, &news.Hero, &news.Media.Cover.URL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
+		&imageURLs, &news.PublishAt, &news.PublishedAt, &news.CreatedAt, &news.UpdatedAt,
+		&news.MetaDescription, &news.Tags, &news.Media.Cover.Caption, &news.Media.Cover.Author,
+		&imageCaptions, &imageAuthors, &news.TextFormat, &videoCaption, &original,
 	)
 	if err != nil {
 		return nil, err
 	}
 	if videoKind != nil {
-		news.Video = &models.Video{Kind: models.VideoKind(*videoKind), URL: videoURL}
+		news.Media.Video = &models.Video{Kind: models.VideoKind(*videoKind), URL: videoURL, Caption: videoCaption}
+	}
+	// The table keeps the three columns of the same length.
+	for i, url := range imageURLs {
+		photo := models.Photo{URL: url, Caption: imageCaptions[i], Author: imageAuthors[i]}
+		news.Media.Images = append(news.Media.Images, photo)
 	}
 	news.Text = richtext.Normalize(news.Text, news.TextFormat)
 	if original != "" {
@@ -804,15 +747,15 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		image_captions = $25, image_authors = $26, text_format = $27, video_caption = $28
 		WHERE id = $1`
 
-	videoKind, videoURL := videoValues(news.Video)
+	videoKind, videoURL, videoCaption := videoValues(news.Media.Video)
+	imageURLs, imageCaptions, imageAuthors := photoColumns(news.Media.Images)
 	tag, err := db.Exec(ctx, query,
 		news.ID, news.Slug, news.Category, news.Title, news.TabTitle, news.Description, news.Text,
-		news.Language, news.Status, news.MainEvent, news.Hero, news.CoverURL,
-		news.Source, news.SourceURL, videoKind, videoURL, textArray(news.ImageURLs),
+		news.Language, news.Status, news.MainEvent, news.Hero, news.Media.Cover.URL,
+		news.Source, news.SourceURL, videoKind, videoURL, imageURLs,
 		news.PublishAt, news.PublishedAt, news.UpdatedAt,
-		news.MetaDescription, textArray(news.Tags), news.CoverCaption, news.CoverAuthor,
-		alignedArray(news.ImageCaptions, len(news.ImageURLs)), alignedArray(news.ImageAuthors, len(news.ImageURLs)),
-		news.TextFormat, news.VideoCaption,
+		news.MetaDescription, textArray(news.Tags), news.Media.Cover.Caption, news.Media.Cover.Author,
+		imageCaptions, imageAuthors, news.TextFormat, videoCaption,
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
@@ -824,14 +767,28 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 	return nil
 }
 
-// videoValues maps an optional video onto its nullable kind and URL columns.
-func videoValues(video *models.Video) (*string, string) {
+// videoValues maps an optional video onto its nullable kind, URL and caption columns.
+func videoValues(video *models.Video) (*string, string, string) {
 	if video == nil {
-		return nil, ""
+		return nil, "", ""
 	}
 	kind := string(video.Kind)
 
-	return &kind, video.URL
+	return &kind, video.URL, video.Caption
+}
+
+// photoColumns splits the article photos into the aligned URL, caption and author columns.
+func photoColumns(photos []models.Photo) ([]string, []string, []string) {
+	urls := make([]string, 0, len(photos))
+	captions := make([]string, 0, len(photos))
+	authors := make([]string, 0, len(photos))
+	for _, photo := range photos {
+		urls = append(urls, photo.URL)
+		captions = append(captions, photo.Caption)
+		authors = append(authors, photo.Author)
+	}
+
+	return urls, captions, authors
 }
 
 // seoKeySQL normalizes a text expression for SEO uniqueness: trimmed, inner whitespace
@@ -847,13 +804,4 @@ func textArray(values []string) []string {
 	}
 
 	return values
-}
-
-// alignedArray returns exactly n values for a column kept aligned with image_urls:
-// missing entries are empty, extra ones are dropped.
-func alignedArray(values []string, n int) []string {
-	result := make([]string, n)
-	copy(result, values)
-
-	return result
 }

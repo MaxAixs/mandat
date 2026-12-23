@@ -17,6 +17,9 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
 	newsrepo "github.com/maxaixs/mandat/backend/internal/repository/postgres"
+	"github.com/maxaixs/mandat/backend/internal/richtext"
+	"github.com/maxaixs/mandat/backend/internal/testsupport"
+	"github.com/maxaixs/mandat/backend/internal/transport/http/site"
 	"github.com/maxaixs/mandat/backend/migrations"
 	pgdb "github.com/maxaixs/mandat/backend/pkg/database/postgres"
 	"github.com/stretchr/testify/assert"
@@ -190,7 +193,7 @@ func insertPublishedMainEventRaw(
 
 	_, err := pool.Exec(ctx, query,
 		news.ID, news.Slug, news.Category, news.Title, news.Description, news.Text,
-		news.Language, news.Status, news.MainEvent, news.CoverURL, news.PublishedAt,
+		news.Language, news.Status, news.MainEvent, news.Media.Cover.URL, news.PublishedAt,
 		news.CreatedAt, news.UpdatedAt,
 	)
 
@@ -202,7 +205,7 @@ func TestNewsRepo_CreateAndGetByID(t *testing.T) {
 	ctx := context.Background()
 
 	news := draftNews("uryad-skhalyv-biudzhet")
-	news.CoverURL = "https://example.com/cover.jpg"
+	news.Media.Cover.URL = "https://example.com/cover.jpg"
 	require.NoError(t, repo.Create(ctx, news))
 
 	assert.NotZero(t, news.ID)
@@ -224,7 +227,7 @@ func TestNewsRepo_CreateAndGetByID(t *testing.T) {
 	assert.Equal(t, "ua", got.Language)
 	assert.Equal(t, models.StatusDraft, got.Status)
 	assert.Equal(t, int64(0), got.Views)
-	assert.Equal(t, "https://example.com/cover.jpg", got.CoverURL)
+	assert.Equal(t, "https://example.com/cover.jpg", got.Media.Cover.URL)
 	assert.Nil(t, got.PublishedAt)
 }
 
@@ -1193,19 +1196,19 @@ func TestNewsRepo_Video_CreateGetBySlug_RoundTrip(t *testing.T) {
 			ctx := context.Background()
 
 			news := draftNews(tt.slug)
-			news.Video = tt.video
+			news.Media.Video = tt.video
 			require.NoError(t, repo.Create(ctx, news))
 
 			got, err := repo.GetBySlug(ctx, tt.slug)
 			require.NoError(t, err)
 			if tt.video == nil {
-				assert.Nil(t, got.Video, "nil Video must stay nil after Create/GetBySlug")
+				assert.Nil(t, got.Media.Video, "nil Video must stay nil after Create/GetBySlug")
 				return
 			}
 
-			require.NotNil(t, got.Video, "Video must survive Create/GetBySlug")
-			assert.Equal(t, tt.video.Kind, got.Video.Kind)
-			assert.Equal(t, tt.video.URL, got.Video.URL)
+			require.NotNil(t, got.Media.Video, "Video must survive Create/GetBySlug")
+			assert.Equal(t, tt.video.Kind, got.Media.Video.Kind)
+			assert.Equal(t, tt.video.URL, got.Media.Video.URL)
 		})
 	}
 }
@@ -1219,35 +1222,35 @@ func TestNewsRepo_Video_Update_SetsReplacesClears(t *testing.T) {
 
 	got, err := repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	assert.Nil(t, got.Video, "fresh article must have no video")
+	assert.Nil(t, got.Media.Video, "fresh article must have no video")
 
-	news.Video = &models.Video{
+	news.Media.Video = &models.Video{
 		Kind: models.VideoKindFile,
 		URL:  "https://example.com/videos/article.mp4",
 	}
 	require.NoError(t, repo.Update(ctx, news))
 	got, err = repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	require.NotNil(t, got.Video, "update must persist setting a file video")
-	assert.Equal(t, models.VideoKindFile, got.Video.Kind)
-	assert.Equal(t, "https://example.com/videos/article.mp4", got.Video.URL)
+	require.NotNil(t, got.Media.Video, "update must persist setting a file video")
+	assert.Equal(t, models.VideoKindFile, got.Media.Video.Kind)
+	assert.Equal(t, "https://example.com/videos/article.mp4", got.Media.Video.URL)
 
-	news.Video = &models.Video{
+	news.Media.Video = &models.Video{
 		Kind: models.VideoKindEmbed,
 		URL:  "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
 	}
 	require.NoError(t, repo.Update(ctx, news))
 	got, err = repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	require.NotNil(t, got.Video, "update must persist replacing the video with an embed")
-	assert.Equal(t, models.VideoKindEmbed, got.Video.Kind)
-	assert.Equal(t, "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", got.Video.URL)
+	require.NotNil(t, got.Media.Video, "update must persist replacing the video with an embed")
+	assert.Equal(t, models.VideoKindEmbed, got.Media.Video.Kind)
+	assert.Equal(t, "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", got.Media.Video.URL)
 
-	news.Video = nil
+	news.Media.Video = nil
 	require.NoError(t, repo.Update(ctx, news))
 	got, err = repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	assert.Nil(t, got.Video, "update must persist clearing the video")
+	assert.Nil(t, got.Media.Video, "update must persist clearing the video")
 }
 
 func TestNewsRepo_Video_ListAndListPublishedCarryVideo(t *testing.T) {
@@ -1256,12 +1259,12 @@ func TestNewsRepo_Video_ListAndListPublishedCarryVideo(t *testing.T) {
 	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
 
 	fileNews := publishedNews("video-list-file", base)
-	fileNews.Video = &models.Video{
+	fileNews.Media.Video = &models.Video{
 		Kind: models.VideoKindFile,
 		URL:  "https://example.com/videos/list-file.mp4",
 	}
 	embedNews := publishedNews("video-list-embed", base.Add(time.Hour))
-	embedNews.Video = &models.Video{
+	embedNews.Media.Video = &models.Video{
 		Kind: models.VideoKindEmbed,
 		URL:  "https://player.vimeo.com/video/123456789",
 	}
@@ -1285,13 +1288,13 @@ func TestNewsRepo_Video_ListAndListPublishedCarryVideo(t *testing.T) {
 	require.Contains(t, listed, fileNews.Slug)
 	require.Contains(t, listed, embedNews.Slug)
 	require.Contains(t, listed, plain.Slug)
-	require.NotNil(t, listed[fileNews.Slug].Video, "List must carry the file video")
-	assert.Equal(t, models.VideoKindFile, listed[fileNews.Slug].Video.Kind)
-	assert.Equal(t, "https://example.com/videos/list-file.mp4", listed[fileNews.Slug].Video.URL)
-	require.NotNil(t, listed[embedNews.Slug].Video, "List must carry the embed video")
-	assert.Equal(t, models.VideoKindEmbed, listed[embedNews.Slug].Video.Kind)
-	assert.Equal(t, "https://player.vimeo.com/video/123456789", listed[embedNews.Slug].Video.URL)
-	assert.Nil(t, listed[plain.Slug].Video, "List must keep nil video nil")
+	require.NotNil(t, listed[fileNews.Slug].Media.Video, "List must carry the file video")
+	assert.Equal(t, models.VideoKindFile, listed[fileNews.Slug].Media.Video.Kind)
+	assert.Equal(t, "https://example.com/videos/list-file.mp4", listed[fileNews.Slug].Media.Video.URL)
+	require.NotNil(t, listed[embedNews.Slug].Media.Video, "List must carry the embed video")
+	assert.Equal(t, models.VideoKindEmbed, listed[embedNews.Slug].Media.Video.Kind)
+	assert.Equal(t, "https://player.vimeo.com/video/123456789", listed[embedNews.Slug].Media.Video.URL)
+	assert.Nil(t, listed[plain.Slug].Media.Video, "List must keep nil video nil")
 
 	published, err := repo.ListPublished(ctx, models.ListFilter{Limit: 20})
 	require.NoError(t, err)
@@ -1299,12 +1302,12 @@ func TestNewsRepo_Video_ListAndListPublishedCarryVideo(t *testing.T) {
 	publishedBySlug := bySlug(published)
 	require.Contains(t, publishedBySlug, fileNews.Slug)
 	require.Contains(t, publishedBySlug, embedNews.Slug)
-	require.NotNil(t, publishedBySlug[fileNews.Slug].Video, "ListPublished must carry the file video")
-	assert.Equal(t, models.VideoKindFile, publishedBySlug[fileNews.Slug].Video.Kind)
-	assert.Equal(t, "https://example.com/videos/list-file.mp4", publishedBySlug[fileNews.Slug].Video.URL)
-	require.NotNil(t, publishedBySlug[embedNews.Slug].Video, "ListPublished must carry the embed video")
-	assert.Equal(t, models.VideoKindEmbed, publishedBySlug[embedNews.Slug].Video.Kind)
-	assert.Equal(t, "https://player.vimeo.com/video/123456789", publishedBySlug[embedNews.Slug].Video.URL)
+	require.NotNil(t, publishedBySlug[fileNews.Slug].Media.Video, "ListPublished must carry the file video")
+	assert.Equal(t, models.VideoKindFile, publishedBySlug[fileNews.Slug].Media.Video.Kind)
+	assert.Equal(t, "https://example.com/videos/list-file.mp4", publishedBySlug[fileNews.Slug].Media.Video.URL)
+	require.NotNil(t, publishedBySlug[embedNews.Slug].Media.Video, "ListPublished must carry the embed video")
+	assert.Equal(t, models.VideoKindEmbed, publishedBySlug[embedNews.Slug].Media.Video.Kind)
+	assert.Equal(t, "https://player.vimeo.com/video/123456789", publishedBySlug[embedNews.Slug].Media.Video.URL)
 }
 
 func TestNewsRepo_Video_CheckConstraintRejectsKindWithoutURL(t *testing.T) {
@@ -1349,7 +1352,7 @@ func TestNewsRepo_Video_CheckConstraintRejectsKindWithoutURL(t *testing.T) {
 
 		got, err := repo.GetBySlug(ctx, news.Slug)
 		require.NoError(t, err)
-		assert.Nil(t, got.Video, "the rejected update must not change the video")
+		assert.Nil(t, got.Media.Video, "the rejected update must not change the video")
 	})
 }
 
@@ -1363,16 +1366,16 @@ func TestNewsRepo_ImageURLs_CreateGetBySlug_RoundTrip(t *testing.T) {
 		"https://example.com/images/03.jpg",
 	}
 	news := draftNews("images-round-trip")
-	news.ImageURLs = want
+	news.Media.Images = testsupport.Photos(want, nil, nil)
 	require.NoError(t, repo.Create(ctx, news))
 
 	bySlug, err := repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	assert.Equal(t, want, bySlug.ImageURLs, "Create/GetBySlug must round-trip image URLs in order")
+	assert.Equal(t, want, testsupport.PhotoURLs(bySlug.Media.Images), "Create/GetBySlug must round-trip image URLs in order")
 
 	byID, err := repo.GetByID(ctx, news.ID)
 	require.NoError(t, err)
-	assert.Equal(t, want, byID.ImageURLs, "Create/GetByID must round-trip image URLs in order")
+	assert.Equal(t, want, testsupport.PhotoURLs(byID.Media.Images), "Create/GetByID must round-trip image URLs in order")
 }
 
 func TestNewsRepo_ImageURLs_EmptyReadsBackEmpty(t *testing.T) {
@@ -1391,13 +1394,13 @@ func TestNewsRepo_ImageURLs_EmptyReadsBackEmpty(t *testing.T) {
 			ctx := context.Background()
 
 			news := draftNews(tt.slug)
-			news.ImageURLs = tt.images
+			news.Media.Images = testsupport.Photos(tt.images, nil, nil)
 			require.NoError(t, repo.Create(ctx, news))
 
 			got, err := repo.GetBySlug(ctx, tt.slug)
 			require.NoError(t, err)
-			assert.Empty(t, got.ImageURLs, "no images must read back as empty")
-			assert.Len(t, got.ImageURLs, 0, "no images must read back as a len-0 slice")
+			assert.Empty(t, testsupport.PhotoURLs(got.Media.Images), "no images must read back as empty")
+			assert.Len(t, testsupport.PhotoURLs(got.Media.Images), 0, "no images must read back as a len-0 slice")
 		})
 	}
 }
@@ -1411,29 +1414,29 @@ func TestNewsRepo_ImageURLs_Update_ReplacesList(t *testing.T) {
 	third := "https://example.com/images/03.jpg"
 
 	news := draftNews("images-update-flow")
-	news.ImageURLs = []string{first, second, third}
+	news.Media.Images = testsupport.Photos([]string{first, second, third}, nil, nil)
 	require.NoError(t, repo.Create(ctx, news))
 
-	news.ImageURLs = []string{third, first, second}
+	news.Media.Images = testsupport.Photos([]string{third, first, second}, nil, nil)
 	require.NoError(t, repo.Update(ctx, news))
 	got, err := repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	assert.Equal(t, []string{third, first, second}, got.ImageURLs,
+	assert.Equal(t, []string{third, first, second}, testsupport.PhotoURLs(got.Media.Images),
 		"update must persist the reordered image list")
 
-	news.ImageURLs = []string{second}
+	news.Media.Images = testsupport.Photos([]string{second}, nil, nil)
 	require.NoError(t, repo.Update(ctx, news))
 	got, err = repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	assert.Equal(t, []string{second}, got.ImageURLs,
+	assert.Equal(t, []string{second}, testsupport.PhotoURLs(got.Media.Images),
 		"update must persist shrinking the image list to one")
 
-	news.ImageURLs = nil
+	news.Media.Images = testsupport.Photos(nil, nil, nil)
 	require.NoError(t, repo.Update(ctx, news))
 	got, err = repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	assert.Empty(t, got.ImageURLs, "update must persist clearing the image list")
-	assert.Len(t, got.ImageURLs, 0)
+	assert.Empty(t, testsupport.PhotoURLs(got.Media.Images), "update must persist clearing the image list")
+	assert.Len(t, testsupport.PhotoURLs(got.Media.Images), 0)
 }
 
 func TestNewsRepo_ImageURLs_ListAndListPublishedCarryImageURLs(t *testing.T) {
@@ -1442,12 +1445,12 @@ func TestNewsRepo_ImageURLs_ListAndListPublishedCarryImageURLs(t *testing.T) {
 	base := time.Date(2026, time.November, 23, 12, 0, 0, 0, time.UTC)
 
 	withImages := publishedNews("images-list-with", base)
-	withImages.ImageURLs = []string{
+	withImages.Media.Images = testsupport.Photos([]string{
 		"https://example.com/images/01.jpg",
 		"https://example.com/images/02.jpg",
-	}
+	}, nil, nil)
 	otherImages := publishedNews("images-list-other", base.Add(time.Hour))
-	otherImages.ImageURLs = []string{"https://example.com/images/09.jpg"}
+	otherImages.Media.Images = testsupport.Photos([]string{"https://example.com/images/09.jpg"}, nil, nil)
 	plain := newsFixture("images-list-plain", models.StatusDraft, base.Add(2*time.Hour))
 
 	require.NoError(t, repo.Create(ctx, withImages))
@@ -1468,11 +1471,11 @@ func TestNewsRepo_ImageURLs_ListAndListPublishedCarryImageURLs(t *testing.T) {
 	require.Contains(t, listed, withImages.Slug)
 	require.Contains(t, listed, otherImages.Slug)
 	require.Contains(t, listed, plain.Slug)
-	assert.Equal(t, withImages.ImageURLs, listed[withImages.Slug].ImageURLs,
+	assert.Equal(t, testsupport.PhotoURLs(withImages.Media.Images), testsupport.PhotoURLs(listed[withImages.Slug].Media.Images),
 		"List must carry image URLs in order")
-	assert.Equal(t, otherImages.ImageURLs, listed[otherImages.Slug].ImageURLs,
+	assert.Equal(t, testsupport.PhotoURLs(otherImages.Media.Images), testsupport.PhotoURLs(listed[otherImages.Slug].Media.Images),
 		"List must carry image URLs in order")
-	assert.Empty(t, listed[plain.Slug].ImageURLs, "List must keep missing images empty")
+	assert.Empty(t, testsupport.PhotoURLs(listed[plain.Slug].Media.Images), "List must keep missing images empty")
 
 	published, err := repo.ListPublished(ctx, models.ListFilter{Limit: 20})
 	require.NoError(t, err)
@@ -1480,9 +1483,9 @@ func TestNewsRepo_ImageURLs_ListAndListPublishedCarryImageURLs(t *testing.T) {
 	publishedBySlug := bySlug(published)
 	require.Contains(t, publishedBySlug, withImages.Slug)
 	require.Contains(t, publishedBySlug, otherImages.Slug)
-	assert.Equal(t, withImages.ImageURLs, publishedBySlug[withImages.Slug].ImageURLs,
+	assert.Equal(t, testsupport.PhotoURLs(withImages.Media.Images), testsupport.PhotoURLs(publishedBySlug[withImages.Slug].Media.Images),
 		"ListPublished must carry image URLs in order")
-	assert.Equal(t, otherImages.ImageURLs, publishedBySlug[otherImages.Slug].ImageURLs,
+	assert.Equal(t, testsupport.PhotoURLs(otherImages.Media.Images), testsupport.PhotoURLs(publishedBySlug[otherImages.Slug].Media.Images),
 		"ListPublished must carry image URLs in order")
 }
 
@@ -1494,7 +1497,8 @@ func TestNewsRepo_ImageURLs_CreateElevenRejectsMaxCheck(t *testing.T) {
 
 	news := draftNews("images-eleven-rejected")
 	for i := 1; i <= 11; i++ {
-		news.ImageURLs = append(news.ImageURLs, fmt.Sprintf("https://example.com/images/%02d.jpg", i))
+		news.Media.Images = append(news.Media.Images,
+			models.Photo{URL: fmt.Sprintf("https://example.com/images/%02d.jpg", i)})
 	}
 
 	err := repo.Create(ctx, news)
@@ -1520,35 +1524,35 @@ func TestNewsRepo_ImageURLs_VideoAndImagesCoexist(t *testing.T) {
 		"https://example.com/images/02.jpg",
 	}
 	news := draftNews("images-video-coexist")
-	news.Video = &models.Video{
+	news.Media.Video = &models.Video{
 		Kind: models.VideoKindFile,
 		URL:  "https://example.com/videos/article.mp4",
 	}
-	news.ImageURLs = images
+	news.Media.Images = testsupport.Photos(images, nil, nil)
 	require.NoError(t, repo.Create(ctx, news))
 
 	got, err := repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	require.NotNil(t, got.Video, "video must survive alongside images")
-	assert.Equal(t, models.VideoKindFile, got.Video.Kind)
-	assert.Equal(t, "https://example.com/videos/article.mp4", got.Video.URL)
-	assert.Equal(t, images, got.ImageURLs, "images must survive alongside video")
+	require.NotNil(t, got.Media.Video, "video must survive alongside images")
+	assert.Equal(t, models.VideoKindFile, got.Media.Video.Kind)
+	assert.Equal(t, "https://example.com/videos/article.mp4", got.Media.Video.URL)
+	assert.Equal(t, images, testsupport.PhotoURLs(got.Media.Images), "images must survive alongside video")
 
-	news.ImageURLs = []string{images[1]}
+	news.Media.Images = testsupport.Photos([]string{images[1]}, nil, nil)
 	require.NoError(t, repo.Update(ctx, news))
 	got, err = repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	require.NotNil(t, got.Video, "updating images must keep the video")
-	assert.Equal(t, models.VideoKindFile, got.Video.Kind)
-	assert.Equal(t, "https://example.com/videos/article.mp4", got.Video.URL)
-	assert.Equal(t, []string{images[1]}, got.ImageURLs)
+	require.NotNil(t, got.Media.Video, "updating images must keep the video")
+	assert.Equal(t, models.VideoKindFile, got.Media.Video.Kind)
+	assert.Equal(t, "https://example.com/videos/article.mp4", got.Media.Video.URL)
+	assert.Equal(t, []string{images[1]}, testsupport.PhotoURLs(got.Media.Images))
 
-	news.Video = nil
+	news.Media.Video = nil
 	require.NoError(t, repo.Update(ctx, news))
 	got, err = repo.GetBySlug(ctx, news.Slug)
 	require.NoError(t, err)
-	assert.Nil(t, got.Video, "clearing the video must be possible with images present")
-	assert.Equal(t, []string{images[1]}, got.ImageURLs,
+	assert.Nil(t, got.Media.Video, "clearing the video must be possible with images present")
+	assert.Equal(t, []string{images[1]}, testsupport.PhotoURLs(got.Media.Images),
 		"clearing the video must keep the images")
 }
 
@@ -2035,87 +2039,1484 @@ func TestViewRepo_RecordView_OldSlugCountsForArticle(t *testing.T) {
 	assert.Equal(t, int64(2), count)
 }
 
-// --- Image archive: stored covers and photos with their article ---
+// --- Search ---
 
-const archiveBase = "https://cdn.example.com/"
-
-// archiveArticle builds a draft with a cover and photos, created at createdAt.
-func archiveArticle(slug string, createdAt time.Time, cover string, images ...[3]string) *models.News {
-	news := draftNews(slug)
-	news.Title = "Новина " + slug
-	news.CreatedAt, news.UpdatedAt = createdAt, createdAt
-	news.CoverURL = cover
-	news.CoverCaption = "Обкладинка " + slug
-	news.CoverAuthor = "Фотограф " + slug
-	for _, image := range images {
-		news.ImageURLs = append(news.ImageURLs, image[0])
-		news.ImageCaptions = append(news.ImageCaptions, image[1])
-		news.ImageAuthors = append(news.ImageAuthors, image[2])
+// searchResultSlugs collects the slugs of search results in returned order.
+func searchResultSlugs(items []*models.News) []string {
+	slugs := make([]string, 0, len(items))
+	for _, item := range items {
+		slugs = append(slugs, item.Slug)
 	}
+
+	return slugs
+}
+
+// TestNewsRepo_SearchPublished pins the public live-search query: published
+// titles only, newest publication first, wildcard characters matched
+// literally, and LIMIT applied. It truncates the news table, so it runs only
+// when DATABASE_URL points at a disposable test database.
+func TestNewsRepo_SearchPublished(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.November, 3, 12, 0, 0, 0, time.UTC)
+
+	// Two published articles share the word "Пошуков"; the draft matches too.
+	older := publishedNews("search-older", base)
+	older.Title = "Пошукова стаття про бюджет"
+	newer := publishedNews("search-newer", base.Add(time.Hour))
+	newer.Title = "Пошуковий огляд бюджету"
+	draft := newsFixture("search-draft", models.StatusDraft, base.Add(2*time.Hour))
+	draft.Title = "Пошукова чернетка про бюджет"
+
+	// Literal wildcard characters in the title.
+	percent := publishedNews("search-percent", base.Add(3*time.Hour))
+	percent.Title = "Зростання на 15% у листопаді"
+	underscored := publishedNews("search-underscore", base.Add(4*time.Hour))
+	underscored.Title = "Файл news_2026 у релізі"
+
+	// A literal backslash must survive the LIKE escape character.
+	backslash := publishedNews("search-backslash", base.Add(5*time.Hour))
+	backslash.Title = "Шлях C:\\новини"
+
+	// Three further published articles for the LIMIT check.
+	limitOldest := publishedNews("search-limit-oldest", base.Add(10*time.Hour))
+	limitOldest.Title = "Ліміт перший"
+	limitMiddle := publishedNews("search-limit-middle", base.Add(11*time.Hour))
+	limitMiddle.Title = "Ліміт другий"
+	limitNewest := publishedNews("search-limit-newest", base.Add(12*time.Hour))
+	limitNewest.Title = "Ліміт третій"
+
+	// Inserted out of publication order on purpose: results must be ordered by
+	// published_at, not by insertion or creation.
+	for _, news := range []*models.News{
+		limitMiddle, newer, percent, older, draft, limitNewest, underscored, backslash, limitOldest,
+	} {
+		require.NoError(t, repo.Create(ctx, news), "seed %s", news.Slug)
+	}
+
+	t.Run("published titles newest first, drafts excluded", func(t *testing.T) {
+		items, err := repo.SearchPublished(ctx, "Пошуков", models.LangUA, 10)
+		require.NoError(t, err)
+		require.Len(t, items, 2, "only published articles may match; the matching draft must stay hidden")
+		assert.Equal(t, []string{"search-newer", "search-older"}, searchResultSlugs(items),
+			"newer publication must come first")
+		for _, item := range items {
+			assert.Equal(t, models.StatusPublished, item.Status)
+		}
+	})
+
+	literalWildcardTests := []struct {
+		name      string
+		query     string
+		wantSlugs []string
+	}{
+		{
+			name:      "percent is matched literally, not as a wildcard",
+			query:     "%",
+			wantSlugs: []string{"search-percent"},
+		},
+		{
+			name:      "underscore is matched literally, not as a wildcard",
+			query:     "_",
+			wantSlugs: []string{"search-underscore"},
+		},
+		{
+			name:      "backslash is matched literally, not as the escape character",
+			query:     "\\",
+			wantSlugs: []string{"search-backslash"},
+		},
+		{
+			name:      "common letter returns only titles containing it",
+			query:     "б",
+			wantSlugs: []string{"search-newer", "search-older"},
+		},
+	}
+
+	for _, tt := range literalWildcardTests {
+		t.Run(tt.name, func(t *testing.T) {
+			items, err := repo.SearchPublished(ctx, tt.query, models.LangUA, 10)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantSlugs, searchResultSlugs(items),
+				"query %q must match titles literally", tt.query)
+			for _, item := range items {
+				assert.True(t, strings.Contains(item.Title, tt.query),
+					"result %q must genuinely contain %q in its title", item.Slug, tt.query)
+			}
+		})
+	}
+
+	t.Run("limit is respected", func(t *testing.T) {
+		items, err := repo.SearchPublished(ctx, "Ліміт", models.LangUA, 2)
+		require.NoError(t, err)
+		require.Len(t, items, 2, "LIMIT 2 must cap three matching published articles")
+		assert.Equal(t, []string{"search-limit-newest", "search-limit-middle"}, searchResultSlugs(items),
+			"the surviving two must be the newest publications")
+	})
+}
+
+// --- Scheduled publication ---
+
+// Scheduled-publication queries against PostgreSQL. These tests only run when
+// DATABASE_URL is set; setupRepo skips otherwise.
+
+// scheduledDraft builds a draft with a planned publication time.
+func scheduledDraft(slug string, planned time.Time) *models.News {
+	news := newsFixture(slug, models.StatusDraft, planned.Add(-time.Hour))
+	news.PublishAt = &planned
 
 	return news
 }
 
-func archiveURLs(images []*models.ArchiveImage) []string {
-	urls := make([]string, 0, len(images))
-	for _, image := range images {
-		urls = append(urls, image.URL)
+// scheduledSlugs collects article slugs in returned order.
+func scheduledSlugs(items []*models.News) []string {
+	slugs := make([]string, 0, len(items))
+	for _, item := range items {
+		slugs = append(slugs, item.Slug)
 	}
 
-	return urls
+	return slugs
 }
 
-func TestNewsRepo_ListArchiveImages(t *testing.T) {
+// requirePublishAtEqual pins the stored planned time.
+func requirePublishAtEqual(t *testing.T, news *models.News, want time.Time) {
+	t.Helper()
+
+	require.NotNil(t, news.PublishAt)
+	assert.True(t, news.PublishAt.Equal(want),
+		"publish_at %v, want %v", news.PublishAt, want)
+}
+
+func TestNewsRepo_ScheduleRoundTrip(t *testing.T) {
 	repo := setupRepo(t)
 	ctx := context.Background()
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	require.NoError(t, repo.Create(ctx, archiveArticle("stara", now.Add(-time.Hour), archiveBase+"covers/stara.webp")))
-	require.NoError(t, repo.Create(ctx, archiveArticle("nova", now, archiveBase+"covers/nova.webp",
-		[3]string{archiveBase + "images/nova-1.webp", "Кіт на даху", "Олена"},
-		[3]string{"https://elsewhere.example/photo.jpg", "Чуже", ""},
-		[3]string{archiveBase + "images/nova-2.webp", "", ""},
-	)))
-	require.NoError(t, repo.Create(ctx, archiveArticle("bez-oblozhky", now.Add(-2*time.Hour), "")))
+	planned := time.Date(2027, time.January, 15, 7, 0, 0, 0, time.UTC)
 
-	t.Run("newest article first, cover before photos, only storage URLs", func(t *testing.T) {
-		images, err := repo.ListArchiveImages(ctx, []string{archiveBase}, "", 10, 0)
+	news := scheduledDraft("schedule-round-trip", planned)
+	require.NoError(t, repo.Create(ctx, news))
 
-		require.NoError(t, err)
-		assert.Equal(t, []string{
-			archiveBase + "covers/nova.webp",
-			archiveBase + "images/nova-1.webp",
-			archiveBase + "images/nova-2.webp",
-			archiveBase + "covers/stara.webp",
-		}, archiveURLs(images))
-		assert.Equal(t, models.ArchiveKindCover, images[0].Kind)
-		assert.Equal(t, "Обкладинка nova", images[0].Caption)
-		assert.Equal(t, "Фотограф nova", images[0].Author)
-		assert.Equal(t, models.ArchiveKindImage, images[1].Kind)
-		assert.Equal(t, "Кіт на даху", images[1].Caption)
-		assert.Equal(t, "Олена", images[1].Author)
-		assert.Equal(t, "nova", images[1].NewsSlug)
-		assert.Equal(t, "Новина nova", images[1].NewsTitle)
-		assert.True(t, now.Equal(images[1].NewsCreatedAt), "got %v", images[1].NewsCreatedAt)
-	})
+	got, err := repo.GetBySlug(ctx, news.Slug)
+	require.NoError(t, err)
+	assert.Equal(t, models.StatusDraft, got.Status)
+	requirePublishAtEqual(t, got, planned)
+	assert.Nil(t, got.PublishedAt)
 
-	t.Run("pages", func(t *testing.T) {
-		images, err := repo.ListArchiveImages(ctx, []string{archiveBase}, "", 2, 2)
+	news.Title = "Оновлений заголовок"
+	require.NoError(t, repo.Update(ctx, news))
 
-		require.NoError(t, err)
-		assert.Equal(t, []string{archiveBase + "images/nova-2.webp", archiveBase + "covers/stara.webp"}, archiveURLs(images))
-	})
+	got, err = repo.GetByID(ctx, news.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Оновлений заголовок", got.Title)
+	assert.Equal(t, models.StatusDraft, got.Status)
+	requirePublishAtEqual(t, got, planned)
+	assert.Nil(t, got.PublishedAt)
+}
 
-	t.Run("search by caption, author and title, case-insensitive", func(t *testing.T) {
-		for query, want := range map[string][]string{
-			"кІт":          {archiveBase + "images/nova-1.webp"},
-			"олена":        {archiveBase + "images/nova-1.webp"},
-			"новина stara": {archiveBase + "covers/stara.webp"},
-			"100%":         {},
-		} {
-			images, err := repo.ListArchiveImages(ctx, []string{archiveBase}, query, 10, 0)
+func TestNewsRepo_ListDueOnlyDraftsWithPastPublishAtEarliestFirst(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	now := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
 
-			require.NoError(t, err, query)
-			assert.Equal(t, want, archiveURLs(images), query)
+	earliest := scheduledDraft("due-earliest", now.Add(-2*time.Hour))
+	later := scheduledDraft("due-later", now.Add(-time.Hour))
+	future := scheduledDraft("due-future", now.Add(time.Hour))
+	plain := draftNews("due-plain")
+	published := publishedNews("due-published", now.Add(-3*time.Hour))
+
+	// Inserted out of time order: ordering must come from publish_at.
+	for _, news := range []*models.News{later, plain, published, earliest, future} {
+		require.NoError(t, repo.Create(ctx, news), "seed %s", news.Slug)
+	}
+
+	due, err := repo.ListDue(ctx, now)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"due-earliest", "due-later"}, scheduledSlugs(due),
+		"only due drafts may be listed, earliest planned time first")
+
+	none, err := repo.ListDue(ctx, now.Add(-3*time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, none, "nothing is due before its planned time")
+}
+
+func TestNewsRepo_PublishScheduledUsesPlannedTimeAndClearsSchedule(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	planned := time.Date(2026, time.December, 7, 7, 0, 0, 0, time.UTC)
+	now := planned.Add(2 * time.Hour)
+
+	news := scheduledDraft("publish-scheduled-planned", planned)
+	require.NoError(t, repo.Create(ctx, news))
+
+	due, err := repo.ListDue(ctx, now)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+
+	ok, err := repo.PublishScheduled(ctx, due[0])
+	require.NoError(t, err)
+	require.True(t, ok, "a fresh due draft must be published")
+
+	got, err := repo.GetByID(ctx, news.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.StatusPublished, got.Status)
+	require.NotNil(t, got.PublishedAt)
+	assert.True(t, got.PublishedAt.Equal(planned),
+		"published_at must be the planned time even when publishing is late")
+	assert.Nil(t, got.PublishAt)
+
+	remaining, err := repo.ListDue(ctx, now)
+	require.NoError(t, err)
+	assert.Empty(t, remaining, "a published article is no longer due")
+}
+
+func TestNewsRepo_ScheduledFlagsTakeEffectOnlyOnPublication(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	planned := time.Date(2026, time.December, 7, 7, 0, 0, 0, time.UTC)
+
+	holder := publishedNews("scheduled-holder", planned.Add(-time.Hour))
+	holder.MainEvent = true
+	holder.Hero = true
+	require.NoError(t, repo.Create(ctx, holder))
+
+	scheduled := scheduledDraft("scheduled-with-flags", planned)
+	scheduled.MainEvent = true
+	scheduled.Hero = true
+	require.NoError(t, repo.Create(ctx, scheduled))
+
+	requireSinglePublishedMainEvent(t, repo, holder.ID)
+	requireSinglePublishedHero(t, repo, holder.ID)
+
+	got, err := repo.GetByID(ctx, scheduled.ID)
+	require.NoError(t, err)
+	requirePublishAtEqual(t, got, planned)
+	assert.True(t, got.MainEvent, "a scheduled draft keeps its main_event flag")
+	assert.True(t, got.Hero, "a scheduled draft keeps its hero flag")
+
+	due, err := repo.ListDue(ctx, planned.Add(time.Hour))
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+
+	ok, err := repo.PublishScheduled(ctx, due[0])
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	requireSinglePublishedMainEvent(t, repo, scheduled.ID)
+	requireSinglePublishedHero(t, repo, scheduled.ID)
+
+	oldHolder, err := repo.GetByID(ctx, holder.ID)
+	require.NoError(t, err)
+	assert.False(t, oldHolder.MainEvent, "publication must clear the previous main event")
+	assert.False(t, oldHolder.Hero, "publication must clear the previous hero")
+}
+
+func TestNewsRepo_PublishScheduledStaleSnapshotChangesNothing(t *testing.T) {
+	tests := []struct {
+		name    string
+		deleted bool
+	}{
+		{name: "article edited after it was read"},
+		{name: "article deleted after it was read", deleted: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := setupRepo(t)
+			ctx := context.Background()
+			planned := time.Date(2026, time.December, 7, 7, 0, 0, 0, time.UTC)
+
+			holder := publishedNews("stale-holder", planned.Add(-time.Hour))
+			holder.MainEvent = true
+			holder.Hero = true
+			require.NoError(t, repo.Create(ctx, holder))
+
+			scheduled := scheduledDraft("stale-scheduled", planned)
+			scheduled.MainEvent = true
+			scheduled.Hero = true
+			require.NoError(t, repo.Create(ctx, scheduled))
+
+			due, err := repo.ListDue(ctx, planned.Add(time.Hour))
+			require.NoError(t, err)
+			require.Len(t, due, 1)
+			snapshot := due[0]
+
+			if tt.deleted {
+				require.NoError(t, repo.Delete(ctx, snapshot.ID))
+			} else {
+				edited := *snapshot
+				edited.Title = "Відредаговано після читання"
+				edited.UpdatedAt = snapshot.UpdatedAt.Add(time.Hour)
+				require.NoError(t, repo.Update(ctx, &edited))
+			}
+
+			ok, err := repo.PublishScheduled(ctx, snapshot)
+
+			require.NoError(t, err)
+			assert.False(t, ok, "a stale snapshot must not be published")
+			requireSinglePublishedMainEvent(t, repo, holder.ID)
+			requireSinglePublishedHero(t, repo, holder.ID)
+
+			oldHolder, err := repo.GetByID(ctx, holder.ID)
+			require.NoError(t, err)
+			assert.True(t, oldHolder.MainEvent, "a stale publication must not clear the current main event")
+			assert.True(t, oldHolder.Hero, "a stale publication must not clear the current hero")
+
+			if tt.deleted {
+				_, err := repo.GetByID(ctx, snapshot.ID)
+				assert.True(t, errors.Is(err, errs.ErrNewsNotFound),
+					"a deleted article must stay deleted, got %v", err)
+
+				return
+			}
+
+			got, err := repo.GetByID(ctx, snapshot.ID)
+			require.NoError(t, err)
+			assert.Equal(t, models.StatusDraft, got.Status)
+			assert.Nil(t, got.PublishedAt)
+			requirePublishAtEqual(t, got, planned)
+			assert.True(t, got.MainEvent, "the edited article must keep its main_event flag")
+			assert.True(t, got.Hero, "the edited article must keep its hero flag")
+		})
+	}
+}
+
+func TestNewsRepo_ScheduledArticleHiddenFromPublicQueries(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
+
+	scheduled := scheduledDraft("hidden-scheduled", base.Add(time.Hour))
+	scheduled.Title = "Запланований заголовок"
+	scheduled.MainEvent = true
+	scheduled.Hero = true
+	require.NoError(t, repo.Create(ctx, scheduled))
+
+	holder := publishedNews("hidden-published-hero", base.Add(-time.Hour))
+	holder.Hero = true
+	require.NoError(t, repo.Create(ctx, holder))
+
+	published, err := repo.ListPublished(ctx, models.ListFilter{Limit: 100})
+	require.NoError(t, err)
+	assert.NotContains(t, scheduledSlugs(published), scheduled.Slug,
+		"a scheduled draft must be absent from the published list")
+
+	found, err := repo.SearchPublished(ctx, "Запланований", models.LangUA, 10)
+	require.NoError(t, err)
+	assert.NotContains(t, scheduledSlugs(found), scheduled.Slug,
+		"a scheduled draft must be absent from published search")
+
+	hero, err := repo.GetHero(ctx, models.LangUA)
+	require.NoError(t, err)
+	require.NotNil(t, hero)
+	assert.NotEqual(t, scheduled.ID, hero.ID,
+		"a scheduled hero must not displace the current one before publication")
+
+	feed, err := repo.ListHomeFeed(ctx, models.ListFilter{Limit: 100})
+	require.NoError(t, err)
+	assert.NotContains(t, scheduledSlugs(feed), scheduled.Slug,
+		"a scheduled draft must be absent from the home feed")
+}
+
+// --- SEO fields, tags and photo credits ---
+
+// These integration tests use setupPool, which truncates the news table. They
+// only run when DATABASE_URL is explicitly set by the caller; never set it here.
+
+// seoTranslationText is a translation text with every translatable new field filled.
+func seoTranslationText(title string) models.TranslationText {
+	return models.TranslationText{
+		Title:           title,
+		Description:     "Перекладений опис",
+		Text:            "<p>Перекладений текст</p>",
+		MetaDescription: "Перекладений SEO-опис",
+		Tags:            []string{"Технології переклад", "Космос переклад"},
+		CoverCaption:    "Перекладений підпис обкладинки",
+		ImageCaptions:   []string{"Перекладений підпис 1", "Перекладений підпис 2"},
+	}
+}
+
+// createSeoArticle seeds an article with two images and aligned captions and authors.
+func createSeoArticle(
+	t *testing.T,
+	repo *newsrepo.NewsRepo,
+	slug string,
+	status models.Status,
+	publishedAt time.Time,
+) *models.News {
+	t.Helper()
+
+	news := newsFixture(slug, status, publishedAt)
+	news.MetaDescription = "Оригінальний SEO-опис"
+	news.Tags = []string{"Технології", "Космос"}
+	news.Media.Cover.Caption = "Оригінальний підпис обкладинки"
+	news.Media.Cover.Author = "Оригінальний автор обкладинки"
+	news.Media.Images = testsupport.Photos([]string{
+		"https://example.com/images/seo-01.jpg",
+		"https://example.com/images/seo-02.jpg",
+	}, []string{"Оригінальний підпис 1", "Оригінальний підпис 2"}, []string{"Оригінальний автор 1", "Оригінальний автор 2"})
+	require.NoError(t, repo.Create(context.Background(), news))
+
+	return news
+}
+
+// saveSeoText saves a hand-edited translation carrying every new field.
+func saveSeoText(
+	t *testing.T,
+	repo *newsrepo.TranslationRepo,
+	newsID uuid.UUID,
+	lang models.Lang,
+	text models.TranslationText,
+) {
+	t.Helper()
+
+	require.NoError(t, repo.SaveTranslation(context.Background(), newsID, lang, text))
+}
+
+// requireNewsBySlug finds one result by slug.
+func requireNewsBySlug(t *testing.T, items []*models.News, slug string) *models.News {
+	t.Helper()
+
+	for _, item := range items {
+		if item.Slug == slug {
+			return item
 		}
+	}
+
+	t.Fatalf("article %q is missing from the results", slug)
+
+	return nil
+}
+
+func TestNewsRepo_SeoFields_CreateUpdateGetBySlugRoundTrip(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+
+	news := publishedNews("seo-round-trip", time.Now().UTC().Add(-time.Hour))
+	news.MetaDescription = "Початковий SEO-опис"
+	news.Tags = []string{"Технології", "Космос"}
+	news.Media.Cover.Caption = "Початковий підпис обкладинки"
+	news.Media.Cover.Author = "Початковий автор обкладинки"
+	news.Media.Images = testsupport.Photos([]string{
+		"https://example.com/images/seo-a.jpg",
+		"https://example.com/images/seo-b.jpg",
+	}, []string{"Перший підпис", "Другий підпис"}, []string{"Перший автор", "Другий автор"})
+	require.NoError(t, repo.Create(ctx, news))
+
+	got, err := repo.GetBySlug(ctx, news.Slug)
+	require.NoError(t, err)
+	assert.Equal(t, "Початковий SEO-опис", got.MetaDescription)
+	assert.Equal(t, []string{"Технології", "Космос"}, got.Tags)
+	assert.Equal(t, "Початковий підпис обкладинки", got.Media.Cover.Caption)
+	assert.Equal(t, "Початковий автор обкладинки", got.Media.Cover.Author)
+	assert.Equal(t, []string{"Перший підпис", "Другий підпис"}, testsupport.PhotoCaptions(got.Media.Images))
+	assert.Equal(t, []string{"Перший автор", "Другий автор"}, testsupport.PhotoAuthors(got.Media.Images))
+
+	news.MetaDescription = "Оновлений SEO-опис"
+	news.Tags = []string{"Політика", "Економіка"}
+	news.Media.Cover.Caption = "Оновлений підпис обкладинки"
+	news.Media.Cover.Author = "Оновлений автор обкладинки"
+	news.Media.Images = testsupport.Photos(testsupport.PhotoURLs(news.Media.Images),
+		[]string{"Оновлений підпис 1", "Оновлений підпис 2"}, []string{"Оновлений автор 1", "Оновлений автор 2"})
+	require.NoError(t, repo.Update(ctx, news))
+
+	got, err = repo.GetBySlug(ctx, news.Slug)
+	require.NoError(t, err)
+	assert.Equal(t, "Оновлений SEO-опис", got.MetaDescription)
+	assert.Equal(t, []string{"Політика", "Економіка"}, got.Tags)
+	assert.Equal(t, "Оновлений підпис обкладинки", got.Media.Cover.Caption)
+	assert.Equal(t, "Оновлений автор обкладинки", got.Media.Cover.Author)
+	assert.Equal(t, []string{"Оновлений підпис 1", "Оновлений підпис 2"}, testsupport.PhotoCaptions(got.Media.Images))
+	assert.Equal(t, []string{"Оновлений автор 1", "Оновлений автор 2"}, testsupport.PhotoAuthors(got.Media.Images))
+}
+
+func TestNewsRepo_SeoFields_EmptySlicesReadBackNonNil(t *testing.T) {
+	tests := []struct {
+		name   string
+		slug   string
+		values []string
+	}{
+		{"nil", "seo-empty-nil", nil},
+		{"empty", "seo-empty-slice", []string{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := setupRepo(t)
+			ctx := context.Background()
+
+			news := draftNews(tt.slug)
+			news.Tags = tt.values
+			require.NoError(t, repo.Create(ctx, news))
+
+			got, err := repo.GetBySlug(ctx, news.Slug)
+			require.NoError(t, err)
+			require.NotNil(t, got.Tags, "Tags must read back as a non-nil slice")
+			assert.Len(t, got.Tags, 0)
+			assert.Empty(t, got.Media.Images)
+		})
+	}
+}
+
+func TestNewsRepo_GetLocalizedBySlug_SeoFieldsTranslatedOrFallback(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+
+	news := createSeoArticle(t, repo, "seo-localized-detail", models.StatusPublished,
+		time.Now().UTC().Add(-time.Hour))
+	text := seoTranslationText("Російський заголовок")
+	saveSeoText(t, translations, news.ID, models.LangRU, text)
+
+	ru, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+	require.NoError(t, err)
+	assert.Equal(t, text.MetaDescription, ru.MetaDescription)
+	assert.Equal(t, text.Tags, ru.Tags)
+	assert.Equal(t, text.CoverCaption, ru.Media.Cover.Caption)
+	assert.Equal(t, text.ImageCaptions, testsupport.PhotoCaptions(ru.Media.Images))
+	assert.Equal(t, news.Media.Cover.Author, ru.Media.Cover.Author, "cover author is never translated")
+	assert.Equal(t, testsupport.PhotoAuthors(news.Media.Images), testsupport.PhotoAuthors(ru.Media.Images), "image authors are never translated")
+
+	en, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangEN)
+	require.NoError(t, err)
+	assert.Equal(t, news.MetaDescription, en.MetaDescription, "no done translation falls back to the original")
+	assert.Equal(t, news.Tags, en.Tags)
+	assert.Equal(t, news.Media.Cover.Caption, en.Media.Cover.Caption)
+	assert.Equal(t, testsupport.PhotoCaptions(news.Media.Images), testsupport.PhotoCaptions(en.Media.Images))
+	assert.Equal(t, news.Media.Cover.Author, en.Media.Cover.Author)
+	assert.Equal(t, testsupport.PhotoAuthors(news.Media.Images), testsupport.PhotoAuthors(en.Media.Images))
+}
+
+func TestNewsRepo_ListPublished_SeoFieldsTranslatedOrFallback(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+
+	news := createSeoArticle(t, repo, "seo-localized-list", models.StatusPublished,
+		time.Now().UTC().Add(-time.Hour))
+	text := seoTranslationText("Російський заголовок списку")
+	saveSeoText(t, translations, news.ID, models.LangRU, text)
+
+	ruItems, err := repo.ListPublished(ctx, models.ListFilter{Limit: 10, Lang: models.LangRU})
+	require.NoError(t, err)
+	ru := requireNewsBySlug(t, ruItems, news.Slug)
+	assert.Equal(t, text.MetaDescription, ru.MetaDescription)
+	assert.Equal(t, text.Tags, ru.Tags)
+	assert.Equal(t, text.CoverCaption, ru.Media.Cover.Caption)
+	assert.Equal(t, text.ImageCaptions, testsupport.PhotoCaptions(ru.Media.Images))
+	assert.Equal(t, news.Media.Cover.Author, ru.Media.Cover.Author, "cover author is never translated")
+	assert.Equal(t, testsupport.PhotoAuthors(news.Media.Images), testsupport.PhotoAuthors(ru.Media.Images), "image authors are never translated")
+
+	enItems, err := repo.ListPublished(ctx, models.ListFilter{Limit: 10, Lang: models.LangEN})
+	require.NoError(t, err)
+	en := requireNewsBySlug(t, enItems, news.Slug)
+	assert.Equal(t, news.MetaDescription, en.MetaDescription, "no done translation falls back to the original")
+	assert.Equal(t, news.Tags, en.Tags)
+	assert.Equal(t, news.Media.Cover.Caption, en.Media.Cover.Caption)
+	assert.Equal(t, testsupport.PhotoCaptions(news.Media.Images), testsupport.PhotoCaptions(en.Media.Images))
+	assert.Equal(t, news.Media.Cover.Author, en.Media.Cover.Author)
+	assert.Equal(t, testsupport.PhotoAuthors(news.Media.Images), testsupport.PhotoAuthors(en.Media.Images))
+}
+
+func TestNewsRepo_GetLocalizedBySlug_ImageCaptionsNeedMatchingLength(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+
+	news := createSeoArticle(t, repo, "seo-caption-length", models.StatusPublished,
+		time.Now().UTC().Add(-time.Hour))
+	text := seoTranslationText("Переклад з підписами")
+
+	t.Run("shorter translation falls back to the original", func(t *testing.T) {
+		mismatch := text
+		mismatch.ImageCaptions = []string{"Лише один перекладений підпис"}
+		saveSeoText(t, translations, news.ID, models.LangRU, mismatch)
+
+		got, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+		require.NoError(t, err)
+		assert.Equal(t, testsupport.PhotoCaptions(news.Media.Images), testsupport.PhotoCaptions(got.Media.Images),
+			"a shorter translated caption list cannot be aligned with the images")
+		assert.Equal(t, text.CoverCaption, got.Media.Cover.Caption,
+			"the cover caption is a scalar and still comes from the translation")
 	})
+
+	t.Run("longer translation falls back to the original", func(t *testing.T) {
+		mismatch := text
+		mismatch.ImageCaptions = []string{"Раз", "Два", "Три"}
+		saveSeoText(t, translations, news.ID, models.LangRU, mismatch)
+
+		got, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+		require.NoError(t, err)
+		assert.Equal(t, testsupport.PhotoCaptions(news.Media.Images), testsupport.PhotoCaptions(got.Media.Images),
+			"a longer translated caption list cannot be aligned with the images")
+	})
+
+	t.Run("matching translation is used", func(t *testing.T) {
+		saveSeoText(t, translations, news.ID, models.LangRU, text)
+
+		got, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+		require.NoError(t, err)
+		assert.Equal(t, text.ImageCaptions, testsupport.PhotoCaptions(got.Media.Images),
+			"an aligned translated caption list replaces the original")
+	})
+}
+
+func TestNewsRepo_SearchPublished_MatchesTagsExactlyIgnoringCase(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	base := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
+
+	tagged := publishedNews("search-tag-exact", base)
+	tagged.Title = "Стаття без ключового слова в заголовку"
+	tagged.Tags = []string{"Технології", "Космос"}
+
+	substring := publishedNews("search-tag-substring", base.Add(time.Hour))
+	substring.Title = "Зовсім інша стаття"
+	substring.Tags = []string{"Космонавтика"}
+
+	draft := newsFixture("search-tag-draft", models.StatusDraft, base.Add(2*time.Hour))
+	draft.Title = "Чернетка без ключового слова"
+	draft.Tags = []string{"Технології"}
+
+	for _, news := range []*models.News{tagged, substring, draft} {
+		require.NoError(t, repo.Create(ctx, news))
+	}
+
+	tests := []struct {
+		name      string
+		query     string
+		wantSlugs []string
+	}{
+		{"exact tag ignoring case", "ТЕХНОЛОГІЇ", []string{"search-tag-exact"}},
+		{"exact tag does not match a longer tag", "Космос", []string{"search-tag-exact"}},
+		{"tag prefix is not a match", "Техн", []string{}},
+		{"longer tag is found by its own exact value", "Космонавтика", []string{"search-tag-substring"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			items, err := repo.SearchPublished(ctx, tt.query, models.LangUA, 10)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantSlugs, searchResultSlugs(items),
+				"query %q must match tags exactly, not as a substring", tt.query)
+		})
+	}
+}
+
+func TestNewsRepo_SearchPublished_UsesTranslatedTagsForLanguage(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+
+	news := createSeoArticle(t, repo, "search-tag-translation", models.StatusPublished,
+		time.Now().UTC().Add(-time.Hour))
+	saveSeoText(t, translations, news.ID, models.LangRU, seoTranslationText("Перекладений заголовок пошуку"))
+
+	tests := []struct {
+		name  string
+		query string
+		lang  models.Lang
+		want  []string
+	}{
+		{"translated tag", "Технології переклад", models.LangRU, []string{news.Slug}},
+		{"translated tag ignoring case", "ТЕХНОЛОГІЇ ПЕРЕКЛАД", models.LangRU, []string{news.Slug}},
+		{"original tag hidden by the done translation", "Технології", models.LangRU, []string{}},
+		{"original tag used without a done translation", "Технології", models.LangEN, []string{news.Slug}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			items, err := repo.SearchPublished(ctx, tt.query, tt.lang, 10)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, searchResultSlugs(items))
+		})
+	}
+}
+
+func TestNewsRepo_Update_SeoTagsAndCaptionsRequeueAutomaticTranslation(t *testing.T) {
+	tests := []struct {
+		name   string
+		slug   string
+		change func(*models.News)
+	}{
+		{"tags", "seo-requeue-tags", func(n *models.News) {
+			n.Tags = []string{"НовийТег"}
+		}},
+		{"cover caption", "seo-requeue-cover-caption", func(n *models.News) {
+			n.Media.Cover.Caption = "Новий підпис обкладинки"
+		}},
+		{"image captions", "seo-requeue-image-captions", func(n *models.News) {
+			n.Media.Images[0].Caption, n.Media.Images[1].Caption = "Новий підпис 1", "Новий підпис 2"
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, translations, pool := setupTranslationRepo(t)
+			ctx := context.Background()
+			news := createSeoArticle(t, repo, tt.slug, models.StatusDraft, time.Now().UTC())
+
+			jobs, err := translations.ClaimTranslations(ctx, 10, time.Minute)
+			require.NoError(t, err)
+			require.Len(t, jobs, 2)
+			for _, job := range jobs {
+				stored, err := translations.CompleteTranslation(ctx, job, seoTranslationText("Автоматичний переклад"))
+				require.NoError(t, err)
+				require.True(t, stored)
+			}
+
+			manualLang := jobs[1].To
+			saveSeoText(t, translations, news.ID, manualLang, seoTranslationText("Вручну виправлений переклад"))
+			autoLang := jobs[0].To
+
+			before := translationRows(t, pool, news.ID)
+			require.Equal(t, models.TranslationDone, before[autoLang].status)
+			require.False(t, before[autoLang].manual)
+			require.Equal(t, models.TranslationDone, before[manualLang].status)
+			require.True(t, before[manualLang].manual)
+
+			changed := *news
+			tt.change(&changed)
+			require.NoError(t, repo.Update(ctx, &changed))
+
+			after := translationRows(t, pool, news.ID)
+			assert.Equal(t, models.TranslationPending, after[autoLang].status,
+				"changing only %s must re-queue the automatic translation", tt.name)
+			assert.Zero(t, after[autoLang].attempts)
+			assert.Equal(t, models.TranslationDone, after[manualLang].status,
+				"a manual translation must stay done")
+		})
+	}
+}
+
+func TestTranslationRepo_SaveTranslationAndListTranslations_CarrySeoFields(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := createSeoArticle(t, repo, "translation-seo-round-trip", models.StatusDraft, time.Now().UTC())
+	text := seoTranslationText("Перекладений заголовок")
+
+	saveSeoText(t, translations, news.ID, models.LangRU, text)
+
+	rows, err := translations.ListTranslations(ctx, []uuid.UUID{news.ID})
+	require.NoError(t, err)
+	require.Contains(t, rows, news.ID)
+	require.Contains(t, rows[news.ID], models.LangRU)
+	got := rows[news.ID][models.LangRU]
+	require.NotNil(t, got)
+	assert.Equal(t, text.MetaDescription, got.MetaDescription)
+	assert.Equal(t, text.Tags, got.Tags)
+	require.NotNil(t, got.Tags, "Tags must read back as a non-nil slice")
+	assert.Equal(t, text.CoverCaption, got.CoverCaption)
+	assert.Equal(t, text.ImageCaptions, got.ImageCaptions)
+	require.NotNil(t, got.ImageCaptions, "ImageCaptions must read back as a non-nil slice")
+}
+
+func TestTranslationRepo_ClaimTranslations_SourceCarriesSeoFields(t *testing.T) {
+	repo, translations, pool := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := createSeoArticle(t, repo, "claim-seo-source", models.StatusDraft, time.Now().UTC())
+	setRowDue(t, pool, news.ID, models.LangEN, time.Now().Add(time.Hour))
+
+	jobs, err := translations.ClaimTranslations(ctx, 1, time.Minute)
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	assert.Equal(t, models.LangRU, jobs[0].To)
+	assert.Equal(t, news.MetaDescription, jobs[0].Source.MetaDescription)
+	assert.Equal(t, news.Tags, jobs[0].Source.Tags)
+	assert.Equal(t, news.Media.Cover.Caption, jobs[0].Source.CoverCaption)
+	assert.Equal(t, testsupport.PhotoCaptions(news.Media.Images), jobs[0].Source.ImageCaptions)
+}
+
+func TestTranslationRepo_CompleteTranslation_StoresSeoFields(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := createSeoArticle(t, repo, "complete-seo-fields", models.StatusDraft, time.Now().UTC())
+
+	jobs, err := translations.ClaimTranslations(ctx, 1, time.Minute)
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+
+	text := seoTranslationText("Готовий переклад")
+	stored, err := translations.CompleteTranslation(ctx, jobs[0], text)
+	require.NoError(t, err)
+	require.True(t, stored)
+
+	rows, err := translations.ListTranslations(ctx, []uuid.UUID{news.ID})
+	require.NoError(t, err)
+	require.Contains(t, rows, news.ID)
+	require.Contains(t, rows[news.ID], jobs[0].To)
+	got := rows[news.ID][jobs[0].To]
+	require.NotNil(t, got)
+	assert.Equal(t, models.TranslationDone, got.Status)
+	assert.False(t, got.Manual)
+	assert.Equal(t, text.MetaDescription, got.MetaDescription)
+	assert.Equal(t, text.Tags, got.Tags)
+	assert.Equal(t, text.CoverCaption, got.CoverCaption)
+	assert.Equal(t, text.ImageCaptions, got.ImageCaptions)
+}
+
+// --- Rich text and the video caption ---
+
+// These integration tests use setupPool, which truncates the news table. They
+// only run when DATABASE_URL is explicitly set by the caller; never set it here.
+
+// legacySourceHashSQL is the source hash as computed before video captions existed.
+const legacySourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.tab_title || chr(31) ||
+	n.description || chr(31) || n.text || chr(31) || n.meta_description || chr(31) ||
+	array_to_string(n.tags, chr(30)) || chr(31) || n.cover_caption || chr(31) ||
+	array_to_string(n.image_captions, chr(30)))`
+
+func captionedNews(slug string) *models.News {
+	news := draftNews(slug)
+	news.Text = "<h2>Розділ</h2><p><strong>Текст</strong></p>"
+	news.TextFormat = models.TextFormatHTML
+	news.Media.Video = &models.Video{Kind: models.VideoKindEmbed, URL: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"}
+	news.Media.Video.Caption = "Підпис відео"
+
+	return news
+}
+
+func storedRichText(t *testing.T, pool *pgxpool.Pool, newsID uuid.UUID) (text, format, caption string) {
+	t.Helper()
+
+	require.NoError(t, pool.QueryRow(context.Background(),
+		`SELECT text, text_format, video_caption FROM news WHERE id = $1`, newsID).Scan(&text, &format, &caption))
+
+	return text, format, caption
+}
+
+func storedTranslationRichText(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	newsID uuid.UUID,
+	lang models.Lang,
+) (format, caption string) {
+	t.Helper()
+
+	require.NoError(t, pool.QueryRow(context.Background(),
+		`SELECT text_format, video_caption FROM news_translations WHERE news_id = $1 AND lang = $2`,
+		newsID, string(lang)).Scan(&format, &caption))
+
+	return format, caption
+}
+
+func TestNewsRepo_RichTextAndVideoCaptionRoundTrip(t *testing.T) {
+	repo, _, pool := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := captionedNews("rich-round-trip")
+	require.NoError(t, repo.Create(ctx, news))
+
+	got, err := repo.GetBySlug(ctx, news.Slug)
+	require.NoError(t, err)
+	assert.Equal(t, news.Text, got.Text)
+	assert.Equal(t, models.TextFormatHTML, got.TextFormat)
+	assert.Equal(t, "Підпис відео", got.Media.Video.Caption)
+
+	got.Media.Video.Caption = "Новий підпис"
+	require.NoError(t, repo.Update(ctx, got))
+	_, format, caption := storedRichText(t, pool, news.ID)
+	assert.Equal(t, "html", format)
+	assert.Equal(t, "Новий підпис", caption)
+}
+
+func TestNewsRepo_LegacyPlainTextIsNormalizedOnReadOnly(t *testing.T) {
+	repo, translations, pool := setupTranslationRepo(t)
+	ctx := context.Background()
+	const raw = "Перший <script>alert(1)</script> & другий\nрядок\n\nАбзац"
+	const want = "<p>Перший &lt;script&gt;alert(1)&lt;/script&gt; &amp; другий<br>рядок</p><p>Абзац</p>"
+	news := draftNews("rich-legacy")
+	news.Text = raw
+	require.NoError(t, repo.Create(ctx, news))
+	saveText(t, translations, news.ID, models.LangRU, "Переклад")
+	_, err := pool.Exec(ctx, `UPDATE news_translations SET manual = FALSE WHERE news_id = $1 AND lang = 'ru'`, news.ID)
+	require.NoError(t, err)
+
+	got, err := repo.GetByID(ctx, news.ID)
+	require.NoError(t, err)
+	assert.Equal(t, want, got.Text)
+	assert.Equal(t, models.TextFormatHTML, got.TextFormat)
+
+	require.NoError(t, repo.Update(ctx, news), "an unchanged original must not requeue translations")
+	row := translationRows(t, pool, news.ID)[models.LangRU]
+	assert.Equal(t, models.TranslationDone, row.status)
+	var wantHash string
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT `+legacySourceHashSQL+` FROM news n WHERE n.id = $1`, news.ID).Scan(&wantHash))
+	assert.Equal(t, wantHash, row.sourceHash, "an empty caption must leave the hash as before")
+	text, format, _ := storedRichText(t, pool, news.ID)
+	assert.Equal(t, raw, text, "the stored legacy text must not be rewritten")
+	assert.Equal(t, "plain", format)
+
+	jobs, err := translations.ClaimTranslations(ctx, 10, time.Minute)
+	require.NoError(t, err)
+	require.NotEmpty(t, jobs)
+	assert.Equal(t, want, jobs[0].Source.Text)
+}
+
+func TestNewsRepo_UpdateKeepsPlainStorageUnlessTheTextChanges(t *testing.T) {
+	const raw = "Перший & другий\nрядок\n\nАбзац"
+	tests := []struct {
+		name       string
+		slug       string
+		stored     string
+		text       string
+		wantText   string
+		wantFormat string
+		wantStatus models.TranslationStatus
+	}{
+		{
+			name:       "normalized form of the stored text",
+			slug:       "rich-plain-kept",
+			stored:     raw,
+			text:       richtext.SanitizeHTML(richtext.PlainToHTML(raw)),
+			wantText:   raw,
+			wantFormat: "plain",
+			wantStatus: models.TranslationDone,
+		},
+		{
+			name:       "paragraph ending in a space",
+			slug:       "rich-plain-trailing-space",
+			stored:     "a \n\nb",
+			text:       richtext.SanitizeHTML(richtext.PlainToHTML("a \n\nb")),
+			wantText:   "a \n\nb",
+			wantFormat: "plain",
+			wantStatus: models.TranslationDone,
+		},
+		{
+			name:       "indented later paragraph",
+			slug:       "rich-plain-indented",
+			stored:     "a\n\n  b",
+			text:       richtext.SanitizeHTML(richtext.PlainToHTML("a\n\n  b")),
+			wantText:   "a\n\n  b",
+			wantFormat: "plain",
+			wantStatus: models.TranslationDone,
+		},
+		{
+			name:       "paragraph ending in a non-breaking space",
+			slug:       "rich-plain-trailing-nbsp",
+			stored:     "a\u00a0\n\nb",
+			text:       richtext.SanitizeHTML(richtext.PlainToHTML("a\u00a0\n\nb")),
+			wantText:   "a\u00a0\n\nb",
+			wantFormat: "plain",
+			wantStatus: models.TranslationDone,
+		},
+		{
+			name:       "edited text",
+			slug:       "rich-plain-edited",
+			stored:     raw,
+			text:       "<p>Новий текст</p>",
+			wantText:   "<p>Новий текст</p>",
+			wantFormat: "html",
+			wantStatus: models.TranslationPending,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, translations, pool := setupTranslationRepo(t)
+			ctx := context.Background()
+			news := draftNews(tt.slug)
+			news.Text = tt.stored
+			require.NoError(t, repo.Create(ctx, news))
+			saveText(t, translations, news.ID, models.LangRU, "Переклад")
+			_, err := pool.Exec(ctx,
+				`UPDATE news_translations SET manual = FALSE WHERE news_id = $1 AND lang = 'ru'`, news.ID)
+			require.NoError(t, err)
+
+			changed := *news
+			changed.Text = tt.text
+			changed.TextFormat = models.TextFormatHTML
+			changed.Hero = true
+			require.NoError(t, repo.Update(ctx, &changed))
+
+			text, format, _ := storedRichText(t, pool, news.ID)
+			assert.Equal(t, tt.wantText, text)
+			assert.Equal(t, tt.wantFormat, format)
+			assert.Equal(t, tt.wantStatus, translationRows(t, pool, news.ID)[models.LangRU].status)
+		})
+	}
+}
+
+func TestNewsRepo_LocalizedTextAndCaptionFallBackToOriginal(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := captionedNews("rich-localized")
+	require.NoError(t, repo.Create(ctx, news))
+
+	fallback, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+	require.NoError(t, err)
+	assert.Equal(t, news.Text, fallback.Text)
+	assert.Equal(t, news.Media.Video.Caption, fallback.Media.Video.Caption)
+
+	require.NoError(t, translations.SaveTranslation(ctx, news.ID, models.LangRU, models.TranslationText{
+		Title: "Заголовок", Text: "<p><em>Перевод</em></p>", VideoCaption: "Подпись",
+	}))
+
+	localized, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+	require.NoError(t, err)
+	assert.Equal(t, "<p><em>Перевод</em></p>", localized.Text)
+	assert.Equal(t, models.TextFormatHTML, localized.TextFormat)
+	assert.Equal(t, "Подпись", localized.Media.Video.Caption)
+}
+
+func TestTranslationRepo_VideoCaptionPipelineAndRemoval(t *testing.T) {
+	repo, translations, pool := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := captionedNews("rich-caption")
+	require.NoError(t, repo.Create(ctx, news))
+
+	jobs, err := translations.ClaimTranslations(ctx, 10, time.Minute)
+	require.NoError(t, err)
+	require.Len(t, jobs, 2)
+	for _, job := range jobs {
+		assert.Equal(t, "Підпис відео", job.Source.VideoCaption)
+		assert.Equal(t, news.Text, job.Source.Text)
+	}
+
+	stored, err := translations.CompleteTranslation(ctx, jobs[0], models.TranslationText{
+		Title: "Auto", Text: "<p>Auto</p>", VideoCaption: "Auto caption",
+	})
+	require.NoError(t, err)
+	require.True(t, stored)
+	require.NoError(t, translations.SaveTranslation(ctx, news.ID, jobs[1].To, models.TranslationText{
+		Title: "Manual", Text: "<p>Manual</p>", VideoCaption: "Manual caption",
+	}))
+
+	rows, err := translations.ListTranslations(ctx, []uuid.UUID{news.ID})
+	require.NoError(t, err)
+	assert.Equal(t, "Auto caption", rows[news.ID][jobs[0].To].VideoCaption)
+	assert.Equal(t, "Manual caption", rows[news.ID][jobs[1].To].VideoCaption)
+	for _, job := range jobs {
+		format, _ := storedTranslationRichText(t, pool, news.ID, job.To)
+		assert.Equal(t, "html", format)
+	}
+
+	removed := *news
+	removed.Media.Video = nil
+	require.NoError(t, repo.Update(ctx, &removed))
+
+	for _, job := range jobs {
+		_, caption := storedTranslationRichText(t, pool, news.ID, job.To)
+		assert.Empty(t, caption, "removing the video must clear the %s caption", job.To)
+	}
+}
+
+func TestTranslationRepo_ChangingVideoCaptionRequeuesAutomaticRows(t *testing.T) {
+	repo, translations, pool := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := captionedNews("rich-caption-hash")
+	require.NoError(t, repo.Create(ctx, news))
+	saveText(t, translations, news.ID, models.LangRU, "Переклад")
+	_, err := pool.Exec(ctx, `UPDATE news_translations SET manual = FALSE WHERE news_id = $1 AND lang = 'ru'`, news.ID)
+	require.NoError(t, err)
+
+	changed := *news
+	changed.Media.Video.Caption = "Інший підпис"
+	require.NoError(t, repo.Update(ctx, &changed))
+
+	assert.Equal(t, models.TranslationPending, translationRows(t, pool, news.ID)[models.LangRU].status)
+}
+
+func TestNewsRepo_VideoCaptionCheckConstraint(t *testing.T) {
+	repo, _, _ := setupTranslationRepo(t)
+	news := captionedNews("rich-caption-long")
+	news.Media.Video.Caption = strings.Repeat("ж", 301)
+
+	require.Error(t, repo.Create(context.Background(), news))
+}
+
+const (
+	photoMarker1 = `<figure data-photo="1"></figure>`
+	photoMarker2 = `<figure data-photo="2"></figure>`
+
+	telegramMarker = `<figure data-telegram="mandat_ua/1969"></figure>`
+)
+
+func TestTranslationRepo_ClaimedSourceHasNoPhotoMarkers(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := draftNews("photo-claim")
+	news.Text = photoMarker1 + "<p>Перший</p>" + photoMarker2 + telegramMarker + "<p>Другий</p>"
+	news.TextFormat = models.TextFormatHTML
+	require.NoError(t, repo.Create(ctx, news))
+
+	jobs, err := translations.ClaimTranslations(ctx, 10, time.Minute)
+
+	require.NoError(t, err)
+	require.Len(t, jobs, 2)
+	for _, job := range jobs {
+		assert.Equal(t, "<p>Перший</p><p>Другий</p>", job.Source.Text)
+	}
+}
+
+func TestNewsRepo_PhotoMarkersDoNotRequeueTranslations(t *testing.T) {
+	const plain = "<p>Перший</p><p>Другий</p>"
+	tests := []struct {
+		name string
+		slug string
+		from string
+		to   string
+		want models.TranslationStatus
+	}{
+		{"added", "photo-add", plain, "<p>Перший</p>" + photoMarker1 + "<p>Другий</p>", models.TranslationDone},
+		{"moved", "photo-move", photoMarker1 + plain, plain + photoMarker1, models.TranslationDone},
+		{"removed", "photo-remove", plain + photoMarker1, plain, models.TranslationDone},
+		{"telegram added", "tg-add", plain, "<p>Перший</p>" + telegramMarker + "<p>Другий</p>", models.TranslationDone},
+		{"telegram moved", "tg-move", telegramMarker + plain, plain + telegramMarker, models.TranslationDone},
+		{"telegram removed", "tg-remove", plain + telegramMarker, plain, models.TranslationDone},
+		{"text changed", "photo-text", photoMarker1 + plain, photoMarker1 + "<p>Новий</p>", models.TranslationPending},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, translations, pool := setupTranslationRepo(t)
+			ctx := context.Background()
+			news := draftNews(tt.slug)
+			news.Text = tt.from
+			news.TextFormat = models.TextFormatHTML
+			require.NoError(t, repo.Create(ctx, news))
+			saveText(t, translations, news.ID, models.LangRU, "Переклад")
+			_, err := pool.Exec(ctx,
+				`UPDATE news_translations SET manual = FALSE WHERE news_id = $1 AND lang = 'ru'`, news.ID)
+			require.NoError(t, err)
+
+			changed := *news
+			changed.Text = tt.to
+			require.NoError(t, repo.Update(ctx, &changed))
+
+			assert.Equal(t, tt.want, translationRows(t, pool, news.ID)[models.LangRU].status)
+			text, _, _ := storedRichText(t, pool, news.ID)
+			assert.Equal(t, tt.to, text, "the original keeps its markers")
+		})
+	}
+}
+
+func TestNewsRepo_TranslatedReadsGetTheOriginalPhotoMarkers(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := publishedNews("photo-localized", time.Now().UTC().Add(-time.Hour))
+	news.Hero = true
+	news.Text = "<p>Перший</p>" + photoMarker1 + telegramMarker + "<p>Другий</p>"
+	news.TextFormat = models.TextFormatHTML
+	require.NoError(t, repo.Create(ctx, news))
+	require.NoError(t, translations.SaveTranslation(ctx, news.ID, models.LangRU, models.TranslationText{
+		Title: "Заголовок", Text: "<p>Первый</p><p>Второй</p>",
+	}))
+	want := "<p>Первый</p>" + photoMarker1 + telegramMarker + "<p>Второй</p>"
+
+	detail, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+	require.NoError(t, err)
+	assert.Equal(t, want, detail.Text)
+
+	list, err := repo.ListPublished(ctx, models.ListFilter{Limit: 10, Lang: models.LangRU})
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, want, list[0].Text)
+
+	hero, err := repo.GetHero(ctx, models.LangRU)
+	require.NoError(t, err)
+	require.NotNil(t, hero)
+	assert.Equal(t, want, hero.Text)
+
+	for _, lang := range []models.Lang{models.LangUA, models.LangEN} {
+		original, err := repo.GetLocalizedBySlug(ctx, news.Slug, lang)
+		require.NoError(t, err)
+		assert.Equal(t, news.Text, original.Text, "%s shows the original with its own markers", lang)
+	}
+}
+
+func TestNewsRepo_PlacingPhotosBetweenLinesDoesNotRequeueTranslations(t *testing.T) {
+	const (
+		legacy      = "Перший\nДругий\nТретій"
+		lines       = "<p>Перший<br>Другий<br>Третій</p>"
+		afterFirst  = "<p>Перший</p>" + photoMarker1 + "<p>Другий<br>Третій</p>"
+		afterSecond = "<p>Перший<br>Другий</p>" + photoMarker1 + "<p>Третій</p>"
+		removed     = "<p>Перший<br>Другий</p><p>Третій</p>"
+		reworded    = "<p>Перший</p>" + photoMarker1 + "<p>Інший<br>Третій</p>"
+		translated  = "<p>Первый<br>Второй<br>Третий</p>"
+		read1       = "<p>Первый</p>" + photoMarker1 + "<p>Второй<br>Третий</p>"
+		read2       = "<p>Первый<br>Второй</p>" + photoMarker1 + "<p>Третий</p>"
+		withPost    = "<p>Перший</p>" + telegramMarker + "<p>Другий<br>Третій</p>"
+		readPost    = "<p>Первый</p>" + telegramMarker + "<p>Второй<br>Третий</p>"
+	)
+	const (
+		done    = models.TranslationDone
+		pending = models.TranslationPending
+	)
+
+	tests := []struct {
+		name     string
+		slug     string
+		from     string
+		format   models.TextFormat
+		to       string
+		newTitle string
+		// The row before the save: its status, and whether it was made from an older original.
+		status models.TranslationStatus
+		stale  bool
+		want   models.TranslationStatus
+		read   string // the localized text, checked for a done translation
+	}{
+		{"legacy plain text", "split-plain", legacy, models.TextFormatPlain, afterFirst, "", done, false, done, read1},
+		{"html line breaks", "split-html", lines, models.TextFormatHTML, afterSecond, "", done, false, done, read2},
+		{"moved", "split-move", afterFirst, models.TextFormatHTML, afterSecond, "", done, false, done, read2},
+		{"removed", "split-remove", afterSecond, models.TextFormatHTML, removed, "", done, false, done, ""},
+		{"telegram post", "split-tg", lines, models.TextFormatHTML, withPost, "", done, false, done, readPost},
+		{"telegram post removed", "split-tg-remove", withPost, models.TextFormatHTML,
+			"<p>Перший</p><p>Другий<br>Третій</p>", "", done, false, done, ""},
+		{"with a new title", "split-title", lines, models.TextFormatHTML, afterFirst, "Новий", done, false, pending, ""},
+		{"with a new word", "split-word", lines, models.TextFormatHTML, reworded, "", done, false, pending, ""},
+		{"already stale", "split-stale", lines, models.TextFormatHTML, afterFirst, "", done, true, pending, ""},
+		{"already pending", "split-pending", lines, models.TextFormatHTML, afterFirst, "", pending, false, pending, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, translations, pool := setupTranslationRepo(t)
+			ctx := context.Background()
+			news := draftNews(tt.slug)
+			news.Text = tt.from
+			news.TextFormat = tt.format
+			require.NoError(t, repo.Create(ctx, news))
+			require.NoError(t, translations.SaveTranslation(ctx, news.ID, models.LangRU, models.TranslationText{
+				Title: "Заголовок", Text: translated,
+			}))
+			_, err := pool.Exec(ctx, `UPDATE news_translations SET manual = FALSE, status = $2,
+				source_hash = CASE WHEN $3 THEN 'stale' ELSE source_hash END
+				WHERE news_id = $1 AND lang = 'ru'`, news.ID, string(tt.status), tt.stale)
+			require.NoError(t, err)
+
+			changed := *news
+			changed.Text = tt.to
+			changed.TextFormat = models.TextFormatHTML
+			if tt.newTitle != "" {
+				changed.Title = tt.newTitle
+			}
+			require.NoError(t, repo.Update(ctx, &changed))
+			assert.Equal(t, tt.want, translationRows(t, pool, news.ID)[models.LangRU].status, "after the save")
+
+			flagged := changed
+			flagged.Hero = true
+			require.NoError(t, repo.Update(ctx, &flagged))
+			assert.Equal(t, tt.want, translationRows(t, pool, news.ID)[models.LangRU].status,
+				"after a later unrelated change")
+
+			if tt.read != "" {
+				got, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+				require.NoError(t, err)
+				assert.Equal(t, tt.read, got.Text)
+			}
+		})
+	}
+}
+
+// --- Browser tab title ---
+
+// These integration tests use setupPool, which truncates the news table. They
+// only run when DATABASE_URL is explicitly set by the caller; never set it here.
+
+func tabTitleOfTranslation(t *testing.T, pool *pgxpool.Pool, newsID uuid.UUID, lang models.Lang) (title, tabTitle string) {
+	t.Helper()
+
+	err := pool.QueryRow(context.Background(), `
+		SELECT title, tab_title FROM news_translations WHERE news_id = $1 AND lang = $2`,
+		newsID, string(lang)).Scan(&title, &tabTitle)
+	require.NoError(t, err)
+
+	return title, tabTitle
+}
+
+func TestNewsRepo_TabTitleRoundTripAndLocalizedFallback(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+
+	news := draftNews("tab-localized")
+	news.TabTitle = "Оригінальна вкладка"
+	require.NoError(t, repo.Create(ctx, news))
+
+	got, err := repo.GetBySlug(ctx, news.Slug)
+	require.NoError(t, err)
+	assert.Equal(t, "Оригінальна вкладка", got.TabTitle)
+
+	updated := *news
+	updated.TabTitle = "Оновлена вкладка"
+	require.NoError(t, repo.Update(ctx, &updated))
+
+	byID, err := repo.GetByID(ctx, news.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Оновлена вкладка", byID.TabTitle)
+
+	require.NoError(t, translations.SaveTranslation(ctx, news.ID, models.LangRU, models.TranslationText{
+		Title:    "Російський заголовок",
+		TabTitle: "Російська вкладка",
+	}))
+	require.NoError(t, translations.SaveTranslation(ctx, news.ID, models.LangEN, models.TranslationText{
+		Title:    "English title",
+		TabTitle: "",
+	}))
+
+	ru, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+	require.NoError(t, err)
+	assert.Equal(t, "Російська вкладка", ru.TabTitle)
+
+	en, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangEN)
+	require.NoError(t, err)
+	assert.Equal(t, "", en.TabTitle, "a done translation with an empty tab_title keeps it empty for its language")
+	assert.Equal(t, "English title", en.Title)
+	assert.Equal(t, "English title — МАНДАТ", site.ArticleMeta("", en, nil).Title,
+		"an empty translated tab_title falls back to that language's own headline")
+
+	ua, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangUA)
+	require.NoError(t, err)
+	assert.Equal(t, "Оновлена вкладка", ua.TabTitle, "without a done translation the original tab_title is used")
+
+	listed, err := repo.ListPublished(ctx, models.ListFilter{Limit: 10, Lang: models.LangRU})
+	require.NoError(t, err)
+	assert.Empty(t, listed, "article is still a draft")
+
+	published := *byID
+	published.Status = models.StatusPublished
+	now := time.Now().UTC()
+	published.PublishedAt = &now
+	published.UpdatedAt = now
+	require.NoError(t, repo.Update(ctx, &published))
+
+	listed, err = repo.ListPublished(ctx, models.ListFilter{Limit: 10, Lang: models.LangRU})
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, "Російська вкладка", listed[0].TabTitle)
+}
+
+func TestTranslationRepo_TabTitleListSaveClaimComplete(t *testing.T) {
+	repo, translations, pool := setupTranslationRepo(t)
+	ctx := context.Background()
+
+	news := draftNews("tab-pipeline")
+	news.TabTitle = "Оригінал вкладки"
+	require.NoError(t, repo.Create(ctx, news))
+
+	jobs, err := translations.ClaimTranslations(ctx, 10, time.Minute)
+	require.NoError(t, err)
+	require.Len(t, jobs, 2)
+	for _, job := range jobs {
+		assert.Equal(t, "Оригінал вкладки", job.Source.TabTitle,
+			"the claimed job must carry the original tab_title")
+		assert.NotEmpty(t, job.SourceHash)
+	}
+
+	target := jobs[0]
+	stored, err := translations.CompleteTranslation(ctx, target, models.TranslationText{
+		Title:    "Перекладений заголовок",
+		TabTitle: "Вкладка перекладу",
+	})
+	require.NoError(t, err)
+	assert.True(t, stored)
+
+	title, tabTitle := tabTitleOfTranslation(t, pool, news.ID, target.To)
+	assert.Equal(t, "Перекладений заголовок", title)
+	assert.Equal(t, "Вкладка перекладу", tabTitle)
+
+	manualLang := jobs[1].To
+	require.NoError(t, translations.SaveTranslation(ctx, news.ID, manualLang, models.TranslationText{
+		Title:    "Ручний переклад",
+		TabTitle: "Ручна вкладка",
+	}))
+	title, tabTitle = tabTitleOfTranslation(t, pool, news.ID, manualLang)
+	assert.Equal(t, "Ручний переклад", title)
+	assert.Equal(t, "Ручна вкладка", tabTitle)
+
+	rows, err := translations.ListTranslations(ctx, []uuid.UUID{news.ID})
+	require.NoError(t, err)
+	require.Contains(t, rows, news.ID)
+	require.Contains(t, rows[news.ID], target.To)
+	assert.Equal(t, "Вкладка перекладу", rows[news.ID][target.To].TabTitle)
+	assert.Equal(t, "Ручна вкладка", rows[news.ID][manualLang].TabTitle)
+}
+
+func TestTranslationRepo_ChangingTabTitleRequeuesAutomaticRowsOnly(t *testing.T) {
+	repo, translations, pool := setupTranslationRepo(t)
+	ctx := context.Background()
+
+	news := draftNews("tab-requeue")
+	news.TabTitle = "Перша вкладка"
+	require.NoError(t, repo.Create(ctx, news))
+
+	require.NoError(t, translations.SaveTranslation(ctx, news.ID, models.LangRU, models.TranslationText{
+		Title:    "Ручний переклад",
+		TabTitle: "Ручна вкладка",
+	}))
+	_, err := pool.Exec(ctx, `
+		UPDATE news_translations SET status = 'done', manual = FALSE,
+			title = 'Автоматичний переклад', tab_title = 'Автоматична вкладка'
+		WHERE news_id = $1 AND lang = 'en'`, news.ID)
+	require.NoError(t, err)
+
+	changed := *news
+	changed.TabTitle = "Друга вкладка"
+	require.NoError(t, repo.Update(ctx, &changed))
+
+	var enStatus models.TranslationStatus
+	var enManual bool
+	var enTitle, enTabTitle string
+	require.NoError(t, pool.QueryRow(ctx, `
+		SELECT status, manual, title, tab_title FROM news_translations
+		WHERE news_id = $1 AND lang = 'en'`, news.ID).Scan(&enStatus, &enManual, &enTitle, &enTabTitle))
+	assert.Equal(t, models.TranslationPending, enStatus,
+		"changing tab_title changes the source hash and requeues automatic translations")
+	assert.False(t, enManual)
+
+	ruTitle, ruTabTitle := tabTitleOfTranslation(t, pool, news.ID, models.LangRU)
+	assert.Equal(t, "Ручний переклад", ruTitle)
+	assert.Equal(t, "Ручна вкладка", ruTabTitle, "a manual translation keeps its text and tab title")
+}
+
+func TestNewsRepo_TabTitleCheckConstraint(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+
+	news := draftNews("tab-too-long")
+	news.TabTitle = strings.Repeat("ж", 121)
+	err := repo.Create(ctx, news)
+	require.Error(t, err, "the database must reject a tab_title longer than 120 characters")
+
+	article := draftNews("tab-translation-too-long")
+	require.NoError(t, repo.Create(ctx, article))
+	err = translations.SaveTranslation(ctx, article.ID, models.LangRU, models.TranslationText{
+		Title:    "Заголовок",
+		TabTitle: strings.Repeat("ж", 121),
+	})
+	require.Error(t, err, "the database must reject a translation tab_title longer than 120 characters")
+}
+
+// --- Sitemap ---
+
+func TestNewsRepo_ListPublishedSitemap_HeadlinesAndDates(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+	published := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+
+	news := publishedNews("sitemap-translated", published)
+	require.NoError(t, repo.Create(ctx, news))
+	saveText(t, translations, news.ID, models.LangEN, "English headline")
+	require.NoError(t, repo.Create(ctx, draftNews("sitemap-draft")))
+
+	entries, err := repo.ListPublishedSitemap(ctx)
+	require.NoError(t, err)
+
+	require.Len(t, entries, 1)
+	entry := entries[0]
+	assert.Equal(t, []models.Lang{models.LangUA, models.LangEN}, entry.Langs)
+	assert.Equal(t, map[models.Lang]string{
+		models.LangUA: news.Title, models.LangEN: "English headline",
+	}, entry.Titles)
+	require.NotNil(t, entry.PublishedAt)
+	assert.True(t, published.Equal(*entry.PublishedAt))
+	assert.True(t, entry.UpdatedAt.After(published), "a later translation moves lastmod")
+}
+
+func TestNewsRepo_ListPublishedSitemap_WithoutTranslations(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	published := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	require.NoError(t, repo.Create(ctx, publishedNews("sitemap-plain", published)))
+
+	entries, err := repo.ListPublishedSitemap(ctx)
+	require.NoError(t, err)
+
+	require.Len(t, entries, 1)
+	assert.Equal(t, []models.Lang{models.LangUA}, entries[0].Langs)
+	assert.True(t, published.Equal(entries[0].UpdatedAt))
 }

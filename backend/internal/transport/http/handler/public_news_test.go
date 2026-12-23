@@ -52,7 +52,7 @@ func setupPublicRouter(t *testing.T) (http.Handler, *testsupport.StubRepo) {
 	t.Helper()
 	repo := testsupport.NewStubRepo()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil, nil)
+	svc := newStorelessNewsService(repo, logger)
 
 	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
 		AllowedOrigins: []string{allowedOrigin},
@@ -559,7 +559,7 @@ func setupPublicRouterWithViewer(t *testing.T) (http.Handler, *testsupport.StubR
 	t.Helper()
 	repo := testsupport.NewStubRepo()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil, nil)
+	svc := newStorelessNewsService(repo, logger)
 
 	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
 		AllowedOrigins: []string{allowedOrigin},
@@ -1181,7 +1181,7 @@ func TestPublicNews_InvalidLangReturnsBadRequest(t *testing.T) {
 		Status: models.StatusPublished, PublishedAt: &now, CreatedAt: now, UpdatedAt: now,
 	}
 	logger := newDiscardLogger()
-	svc := service.NewNewsService(repo, logger, nil, nil, "", nil, nil, nil, nil)
+	svc := newStorelessNewsService(repo, logger)
 	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
 		AllowedOrigins: []string{allowedOrigin},
 	}, nil, handler.NewPublicNewsHandler(svc))

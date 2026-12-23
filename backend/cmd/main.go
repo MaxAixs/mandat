@@ -96,14 +96,14 @@ func run() error {
 	var (
 		mediaStorage service.MediaStorage = r2client
 		mediaStore   *fallback.Store
-		newsOptions  []service.NewsOption
+		mediaOptions []service.MediaOption
 		adOptions    []service.AdFormatOption
 	)
 	if cfg.Site.BaseURL != "" {
 		serverMediaURL := cfg.Site.BaseURL + httptransport.Media
 		mediaStore = fallback.New(r2client, newsrepo.NewMediaFileRepo(pool), log, cfg.Storage.PublicBase(), serverMediaURL)
 		mediaStorage = mediaStore
-		newsOptions = append(newsOptions, service.WithServerMedia(serverMediaURL))
+		mediaOptions = append(mediaOptions, service.WithServerMedia(serverMediaURL))
 		adOptions = append(adOptions, service.WithAdServerMedia(serverMediaURL))
 	}
 
@@ -114,18 +114,16 @@ func run() error {
 	translationRepo := newsrepo.NewTranslationRepo(pool)
 	translationService := service.NewTranslationService(translationRepo, openAI, log, cfg.Translation.Queue)
 
-	newsService := service.NewNewsService(
-		newsRepo,
+	mediaService := service.NewMediaService(
+		newsrepo.NewArchiveRepo(pool),
 		log,
-		mediaStorage,
 		mediaStorage,
 		cfg.Storage.PublicBase(),
 		imgdownloader.NewDownloader(cfg.Download),
-		translationRepo,
-		translationService,
 		imgconverter.Converter{},
-		newsOptions...,
+		mediaOptions...,
 	)
+	newsService := service.NewNewsService(newsRepo, log, mediaService, translationRepo, translationService)
 	authRepo := newsrepo.NewAuthRepo(pool)
 	sessionStore := redisrepo.NewSessionStore(redisClient)
 	rateLimitStore := redisrepo.NewRateLimitStore(redisClient)
@@ -140,6 +138,11 @@ func run() error {
 	)
 	newsHandler := handler.NewNewsHandler(
 		newsService,
+		middleware.RequireAuth(authService),
+		middleware.RequireRoles(models.RoleAdmin, models.RoleModerator),
+	)
+	mediaAdminHandler := handler.NewMediaAdminHandler(
+		mediaService,
 		middleware.RequireAuth(authService),
 		middleware.RequireRoles(models.RoleAdmin, models.RoleModerator),
 	)
@@ -223,6 +226,7 @@ func run() error {
 	registrars := []httptransport.Registrar{
 		authHandler,
 		newsHandler,
+		mediaAdminHandler,
 		publicNewsHandler,
 		adFormatHandler,
 		publicAdFormatHandler,

@@ -12,12 +12,12 @@ type VideoResponse struct {
 }
 
 // VideoToResponse maps an optional article video; nil stays nil (JSON null).
-func VideoToResponse(video *models.Video, caption string) *VideoResponse {
+func VideoToResponse(video *models.Video) *VideoResponse {
 	if video == nil {
 		return nil
 	}
 
-	return &VideoResponse{Kind: string(video.Kind), URL: video.URL, Caption: caption}
+	return &VideoResponse{Kind: string(video.Kind), URL: video.URL, Caption: video.Caption}
 }
 
 // ImageResponse is one article image with its optional caption and author.
@@ -27,19 +27,11 @@ type ImageResponse struct {
 	Author  string `json:"author"`
 }
 
-// ImagesToResponse maps the article images with their captions and authors onto a JSON
-// array; none renders as [].
-func ImagesToResponse(news *models.News) []ImageResponse {
-	images := make([]ImageResponse, 0, len(news.ImageURLs))
-	for i, url := range news.ImageURLs {
-		image := ImageResponse{URL: url}
-		if i < len(news.ImageCaptions) {
-			image.Caption = news.ImageCaptions[i]
-		}
-		if i < len(news.ImageAuthors) {
-			image.Author = news.ImageAuthors[i]
-		}
-		images = append(images, image)
+// ImagesToResponse maps the article photos onto a JSON array; none renders as [].
+func ImagesToResponse(photos []models.Photo) []ImageResponse {
+	images := make([]ImageResponse, 0, len(photos))
+	for _, photo := range photos {
+		images = append(images, ImageResponse(photo))
 	}
 
 	return images

@@ -109,7 +109,7 @@ func sitePages() *fakeSitePages {
 					Description:     "Короткий опис",
 					MetaDescription: "SEO-опис новини",
 					Language:        string(models.LangUA),
-					CoverURL:        "https://cdn.example.com/cover.webp",
+					Media:           models.Media{Cover: models.Photo{URL: "https://cdn.example.com/cover.webp"}},
 					Status:          models.StatusPublished,
 					PublishedAt:     &published,
 					UpdatedAt:       published,

@@ -1,6 +1,8 @@
 package config_test
 
 import (
+	"fmt"
+	"net/netip"
 	"os"
 	"path"
 	"path/filepath"
@@ -677,4 +679,678 @@ http:
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 	assert.Equal(t, []string{"10.0.0.0/8", "203.0.113.9"}, cfg.HTTP.TrustedProxies)
+}
+
+// --- Loopback addresses ---
+
+// Insecure cookies must stay usable for every loopback origin: the whole
+// 127/8 range, bracketed IPv6 loopback and any letter case of localhost.
+func TestLoad_SecureCookiesFalse_LoopbackOriginsAccepted(t *testing.T) {
+	tests := []struct {
+		name    string
+		origins []string
+	}{
+		{"127 of 8 is loopback", []string{"http://127.0.0.2:5173"}},
+		{"bracketed ipv6 loopback", []string{"http://[::1]:3000"}},
+		{"uppercase scheme and host", []string{"HTTP://LOCALHOST:5173"}},
+		{"mixed case host", []string{"http://LocalHost:5173"}},
+		{
+			name: "all loopback spellings together",
+			origins: []string{
+				"http://127.0.0.2:5173",
+				"http://[::1]:3000",
+				"HTTP://LOCALHOST:5173",
+				"http://LocalHost:5173",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var sb strings.Builder
+			sb.WriteString(reviewBaseYAML)
+			sb.WriteString("http:\n  secure_cookies: false\n  allowed_origins:\n")
+			for _, origin := range tt.origins {
+				fmt.Fprintf(&sb, "    - %s\n", origin)
+			}
+
+			cfg, err := config.Load(writeConfig(t, sb.String()), reviewEnv(nil))
+
+			require.NoError(t, err, "loopback origins must not require secure cookies")
+			require.NotNil(t, cfg)
+			assert.Equal(t, tt.origins, cfg.HTTP.AllowedOrigins)
+		})
+	}
+}
+
+// Anything outside loopback still needs secure cookies, even an unroutable
+// private address that merely looks local.
+func TestLoad_SecureCookiesFalse_NonLoopbackOriginsRejected(t *testing.T) {
+	tests := []struct {
+		name    string
+		origins []string
+	}{
+		{"production https", []string{"https://mandat.ua"}},
+		{"private ipv4", []string{"http://10.0.0.5:5173"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var sb strings.Builder
+			sb.WriteString(reviewBaseYAML)
+			sb.WriteString("http:\n  secure_cookies: false\n  allowed_origins:\n")
+			for _, origin := range tt.origins {
+				fmt.Fprintf(&sb, "    - %s\n", origin)
+			}
+
+			cfg, err := config.Load(writeConfig(t, sb.String()), reviewEnv(nil))
+
+			require.Error(t, err, "a non-loopback origin without secure cookies must fail startup")
+			assert.Nil(t, cfg)
+			assert.Contains(t, err.Error(), "secure_cookies")
+		})
+	}
+}
+
+// --- Trusted proxies ---
+
+// In production Caddy reaches the app over a Docker network; unless that network is
+// trusted, every visitor shares Caddy's address and one rate limit.
+func TestShippedConfig_TrustsTheReverseProxyOnDockerNetworks(t *testing.T) {
+	cfg, err := config.Load(shippedConfigPath(t), envMap(map[string]string{"DB_PASSWORD": "secret"}))
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"X-Forwarded-For"}, cfg.HTTP.ClientIPHeaders,
+		"Caddy rewrites X-Forwarded-For but passes a client's CF-Connecting-IP through")
+
+	for _, proxy := range []string{"172.18.0.5", "192.168.48.2", "173.245.48.1"} {
+		addr := netip.MustParseAddr(proxy)
+		trusted := false
+		for _, entry := range cfg.HTTP.TrustedProxies {
+			if prefix, err := netip.ParsePrefix(entry); err == nil && prefix.Contains(addr) {
+				trusted = true
+			}
+		}
+		assert.True(t, trusted, "%s must be a trusted proxy", proxy)
+	}
+}
+
+// --- Value checks ---
+
+// reviewBaseYAML is the smallest valid file: every omitted section must fall
+// back to production-safe defaults.
+const reviewBaseYAML = "db:\n  host: localhost\n  user: mandat\n  database: mandat\n"
+
+func reviewEnv(extra map[string]string) func(string) string {
+	vars := map[string]string{"DB_PASSWORD": "secret"}
+	for k, v := range extra {
+		vars[k] = v
+	}
+
+	return envMap(vars)
+}
+
+// Omitted sections must keep production-safe defaults: a 30s write deadline
+// above the 15s image fetch, daily rate refreshes, a 10s provider timeout and
+// a 5-requests-per-5-minutes login limit.
+func TestLoad_ReviewFixesDefaults(t *testing.T) {
+	cfg, err := config.Load(writeConfig(t, reviewBaseYAML), reviewEnv(nil))
+
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	assert.Equal(t, 30*time.Second, cfg.HTTP.WriteTimeout)
+	assert.Equal(t, 24*time.Hour, cfg.Rates.RefreshInterval)
+	assert.Equal(t, 10*time.Second, cfg.Rates.HTTPTimeout)
+	assert.True(t, cfg.LoginRateLimit.Enabled, "the login limit must be on by default")
+	assert.Equal(t, int64(5), cfg.LoginRateLimit.Requests)
+	assert.Equal(t, 5*time.Minute, cfg.LoginRateLimit.Window)
+}
+
+// The image fetch must fit inside the server write deadline, otherwise the
+// admin upload always times out at the HTTP layer.
+func TestLoad_DownloadTimeoutBelowWriteTimeout(t *testing.T) {
+	tests := []struct {
+		name     string
+		write    string
+		download string
+		wantErr  string
+	}{
+		{
+			name:     "equal timeouts rejected",
+			write:    "  write_timeout: 10s\n",
+			download: "  timeout: 10s\n",
+			wantErr:  "download.timeout",
+		},
+		{
+			name:     "download above write rejected",
+			write:    "  write_timeout: 10s\n",
+			download: "  timeout: 15s\n",
+			wantErr:  "download.timeout",
+		},
+		{
+			name:     "download below write allowed",
+			write:    "  write_timeout: 10s\n",
+			download: "  timeout: 5s\n",
+			wantErr:  "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			content := reviewBaseYAML + "http:\n" + tt.write + "download:\n" + tt.download
+
+			cfg, err := config.Load(writeConfig(t, content), reviewEnv(nil))
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				require.NotNil(t, cfg)
+
+				return
+			}
+
+			require.Error(t, err, "a download that outlasts the write deadline must fail startup")
+			assert.Nil(t, cfg)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+// HTTP_SECURE_COOKIES=true must flip a file that ships false for local dev.
+func TestLoad_SecureCookiesEnvOverride(t *testing.T) {
+	content := reviewBaseYAML + "http:\n  secure_cookies: false\n"
+
+	cfg, err := config.Load(writeConfig(t, content), reviewEnv(map[string]string{"HTTP_SECURE_COOKIES": "true"}))
+
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	assert.True(t, cfg.HTTP.SecureCookies, "HTTP_SECURE_COOKIES=true must override the file value")
+}
+
+// Anything but a bool must fail startup instead of silently staying false.
+func TestLoad_SecureCookiesEnvInvalid(t *testing.T) {
+	cfg, err := config.Load(writeConfig(t, reviewBaseYAML), reviewEnv(map[string]string{"HTTP_SECURE_COOKIES": "nope"}))
+
+	require.Error(t, err, "an invalid HTTP_SECURE_COOKIES value must fail startup")
+	assert.Nil(t, cfg)
+}
+
+// A comma-separated env list replaces the file origins; entries are trimmed.
+func TestLoad_AllowedOriginsEnvOverride(t *testing.T) {
+	cfg, err := config.Load(writeConfig(t, reviewBaseYAML), reviewEnv(map[string]string{
+		"HTTP_SECURE_COOKIES":  "true",
+		"HTTP_ALLOWED_ORIGINS": " https://mandat.ua , https://admin.mandat.ua ",
+	}))
+
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	assert.Equal(t, []string{"https://mandat.ua", "https://admin.mandat.ua"}, cfg.HTTP.AllowedOrigins)
+}
+
+// Insecure cookies may only serve loopback origins, so a production deploy
+// without HTTPS fails fast instead of leaking the session cookie.
+func TestLoad_SecureCookiesOriginGuard(t *testing.T) {
+	tests := []struct {
+		name    string
+		secure  bool
+		origins []string
+		wantErr string
+	}{
+		{
+			name:    "https origin with insecure cookies rejected",
+			secure:  false,
+			origins: []string{"https://mandat.ua"},
+			wantErr: "secure_cookies",
+		},
+		{
+			name:    "loopback origins with insecure cookies allowed",
+			secure:  false,
+			origins: []string{"http://localhost:5173", "http://127.0.0.1:3000", "http://[::1]:5173"},
+			wantErr: "",
+		},
+		{
+			name:    "https origin with secure cookies allowed",
+			secure:  true,
+			origins: []string{"https://mandat.ua"},
+			wantErr: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var sb strings.Builder
+			sb.WriteString(reviewBaseYAML)
+			fmt.Fprintf(&sb, "http:\n  secure_cookies: %v\n  allowed_origins:\n", tt.secure)
+			for _, origin := range tt.origins {
+				fmt.Fprintf(&sb, "    - %s\n", origin)
+			}
+
+			cfg, err := config.Load(writeConfig(t, sb.String()), reviewEnv(nil))
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				require.NotNil(t, cfg)
+				assert.Equal(t, tt.origins, cfg.HTTP.AllowedOrigins)
+
+				return
+			}
+
+			require.Error(t, err, "a non-local origin without secure cookies must fail startup")
+			assert.Nil(t, cfg)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+// Every allowed origin must be an http(s) URL with a host.
+func TestLoad_AllowedOriginURLValidation(t *testing.T) {
+	for _, origin := range []string{"not a url", "ftp://x"} {
+		t.Run(origin, func(t *testing.T) {
+			content := reviewBaseYAML + "http:\n  secure_cookies: true\n  allowed_origins:\n    - " + origin + "\n"
+
+			cfg, err := config.Load(writeConfig(t, content), reviewEnv(nil))
+
+			require.Error(t, err, "an invalid allowed origin must fail startup")
+			assert.Nil(t, cfg)
+		})
+	}
+}
+
+// The refresh ticker must not spin faster than once a minute, and every
+// provider request needs a positive timeout.
+func TestLoad_RatesIntervalsValidation(t *testing.T) {
+	tests := []struct {
+		name    string
+		section string
+		wantErr string
+	}{
+		{
+			name:    "refresh interval below minimum",
+			section: "  refresh_interval: 30s\n",
+			wantErr: "refresh_interval",
+		},
+		{
+			name:    "http timeout zero",
+			section: "  http_timeout: 0s\n",
+			wantErr: "http_timeout",
+		},
+		{
+			name:    "http timeout negative",
+			section: "  http_timeout: -5s\n",
+			wantErr: "http_timeout",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			content := reviewBaseYAML + "rates:\n" + tt.section
+
+			cfg, err := config.Load(writeConfig(t, content), reviewEnv(nil))
+
+			require.Error(t, err, "a broken rates interval must fail startup")
+			assert.Nil(t, cfg)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+// The login limit is tuned like the global one, but disabling it must skip
+// the tuning checks entirely.
+func TestLoad_LoginRateLimitValidation(t *testing.T) {
+	tests := []struct {
+		name    string
+		section string
+		wantErr string
+	}{
+		{
+			name:    "zero requests rejected",
+			section: "  enabled: true\n  requests: 0\n",
+			wantErr: "login_rate_limit",
+		},
+		{
+			name:    "tiny window rejected",
+			section: "  enabled: true\n  window: 500ms\n",
+			wantErr: "login_rate_limit",
+		},
+		{
+			name:    "disabled with zero requests allowed",
+			section: "  enabled: false\n  requests: 0\n",
+			wantErr: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			content := reviewBaseYAML + "login_rate_limit:\n" + tt.section
+
+			cfg, err := config.Load(writeConfig(t, content), reviewEnv(nil))
+
+			if tt.wantErr == "" {
+				require.NoError(t, err, "tuning values must be ignored while disabled")
+				require.NotNil(t, cfg)
+				assert.False(t, cfg.LoginRateLimit.Enabled)
+
+				return
+			}
+
+			require.Error(t, err, "a broken login limit must fail startup")
+			assert.Nil(t, cfg)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+// The shipped file must stay loadable: with the new download/write-timeout
+// rule this pins write_timeout above download.timeout, and with the origin
+// guard it pins loopback-only origins next to secure_cookies: false.
+func TestShippedConfig_LoadsWithPassword(t *testing.T) {
+	cfg, err := config.Load(shippedConfigPath(t), reviewEnv(nil))
+
+	require.NoError(t, err, "the shipped config.yaml must load with DB_PASSWORD set")
+	require.NotNil(t, cfg)
+}
+
+// --- Site ---
+
+func TestLoad_SiteIsOffByDefault(t *testing.T) {
+	cfg, err := config.Load(writeConfig(t, fullYAML), envMap(map[string]string{"DB_PASSWORD": "secret"}))
+
+	require.NoError(t, err)
+	assert.False(t, cfg.Site.Enabled())
+	assert.Empty(t, cfg.Site.BaseURL)
+}
+
+func TestLoad_SiteEnvWiring(t *testing.T) {
+	cfg, err := config.Load(writeConfig(t, fullYAML), envMap(map[string]string{
+		"DB_PASSWORD":   "secret",
+		"SITE_DIR":      "/app/site",
+		"SITE_BASE_URL": "https://mandat.example/",
+	}))
+
+	require.NoError(t, err)
+	assert.True(t, cfg.Site.Enabled())
+	assert.Equal(t, "/app/site", cfg.Site.Dir)
+	assert.Equal(t, "https://mandat.example", cfg.Site.BaseURL, "the trailing slash is dropped")
+}
+
+func TestLoad_SiteBaseURLMustBeAnOrigin(t *testing.T) {
+	for _, raw := range []string{"mandat.example", "ftp://mandat.example", "https://mandat.example/news", "https://"} {
+		t.Run(raw, func(t *testing.T) {
+			_, err := config.Load(writeConfig(t, fullYAML), envMap(map[string]string{
+				"DB_PASSWORD":   "secret",
+				"SITE_BASE_URL": raw,
+			}))
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "site.base_url")
+		})
+	}
+}
+
+// --- Telegram ---
+
+// Omitted telegram settings must fall back to the public channel page and an
+// hourly refresh.
+func TestLoad_TelegramDefaults(t *testing.T) {
+	cfg, err := config.Load(writeConfig(t, reviewBaseYAML), reviewEnv(nil))
+
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	assert.Equal(t, "https://t.me/mandat_ua", cfg.Telegram.ChannelURL,
+		"telegram.channel_url must default to the public channel page")
+	assert.Equal(t, time.Hour, cfg.Telegram.RefreshInterval,
+		"telegram.refresh_interval must default to an hourly refresh")
+}
+
+// Only https://t.me/<name> pages carry a subscriber count, so anything else
+// must fail startup.
+func TestLoad_TelegramChannelURLValidation(t *testing.T) {
+	tests := []struct {
+		name       string
+		channelURL string
+		wantErr    string
+	}{
+		{
+			name:       "public channel accepted",
+			channelURL: "https://t.me/mandat_ua",
+			wantErr:    "",
+		},
+		{
+			name:       "plain http rejected",
+			channelURL: "http://t.me/x",
+			wantErr:    "telegram.channel_url",
+		},
+		{
+			name:       "other host rejected",
+			channelURL: "https://evil.com/mandat_ua",
+			wantErr:    "telegram.channel_url",
+		},
+		{
+			name:       "missing channel name rejected",
+			channelURL: "https://t.me/",
+			wantErr:    "telegram.channel_url",
+		},
+		{
+			name:       "nested path rejected",
+			channelURL: "https://t.me/a/b",
+			wantErr:    "telegram.channel_url",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			content := reviewBaseYAML + "telegram:\n  channel_url: " + tt.channelURL + "\n"
+
+			cfg, err := config.Load(writeConfig(t, content), reviewEnv(nil))
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				require.NotNil(t, cfg)
+				assert.Equal(t, tt.channelURL, cfg.Telegram.ChannelURL)
+
+				return
+			}
+
+			require.Error(t, err, "a non-t.me channel URL must fail startup")
+			assert.Nil(t, cfg)
+			assert.Contains(t, err.Error(), tt.wantErr,
+				"the error must name the offending key")
+		})
+	}
+}
+
+// An explicitly emptied channel_url or a zero refresh_interval must fail
+// startup instead of silently polling a broken cadence.
+func TestLoad_TelegramExplicitEmptyValuesFailStartup(t *testing.T) {
+	tests := []struct {
+		name    string
+		section string
+		wantErr string
+	}{
+		{
+			name:    "empty channel url rejected",
+			section: "telegram:\n  channel_url: \"\"\n",
+			wantErr: "telegram.channel_url",
+		},
+		{
+			name:    "zero refresh interval rejected",
+			section: "telegram:\n  refresh_interval: 0s\n",
+			wantErr: "telegram.refresh_interval",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := config.Load(writeConfig(t, reviewBaseYAML+tt.section), reviewEnv(nil))
+
+			require.Error(t, err, "an explicitly emptied telegram value must fail startup")
+			assert.Nil(t, cfg)
+			assert.Contains(t, err.Error(), tt.wantErr,
+				"the error must name the offending key")
+		})
+	}
+}
+
+// The hourly ticker must not hammer the channel page faster than once a minute.
+func TestLoad_TelegramRefreshIntervalValidation(t *testing.T) {
+	tests := []struct {
+		name     string
+		interval string
+		wantErr  string
+	}{
+		{
+			name:     "thirty seconds rejected",
+			interval: "30s",
+			wantErr:  "telegram.refresh_interval",
+		},
+		{
+			name:     "below one minute rejected",
+			interval: "59s",
+			wantErr:  "telegram.refresh_interval",
+		},
+		{
+			name:     "one minute accepted",
+			interval: "1m",
+			wantErr:  "",
+		},
+		{
+			name:     "one hour accepted",
+			interval: "1h",
+			wantErr:  "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			content := reviewBaseYAML + "telegram:\n  refresh_interval: " + tt.interval + "\n"
+
+			cfg, err := config.Load(writeConfig(t, content), reviewEnv(nil))
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				require.NotNil(t, cfg)
+
+				return
+			}
+
+			require.Error(t, err, "a sub-minute telegram refresh must fail startup")
+			assert.Nil(t, cfg)
+			assert.Contains(t, err.Error(), tt.wantErr,
+				"the error must name the offending key")
+		})
+	}
+}
+
+// --- Translation ---
+
+const translationBaseYAML = `
+db:
+  host: localhost
+  user: mandat
+  database: mandat
+`
+
+func translationEnv(vars map[string]string) func(string) string {
+	return func(key string) string {
+		if key == "DB_PASSWORD" {
+			return "secret"
+		}
+
+		return vars[key]
+	}
+}
+
+func TestLoad_TranslationDefaults(t *testing.T) {
+	cfg, err := config.Load(writeConfig(t, translationBaseYAML), translationEnv(nil))
+
+	require.NoError(t, err)
+	assert.Equal(t, "gpt-5.6-luna", cfg.Translation.OpenAI.Model)
+	assert.Equal(t, 60*time.Second, cfg.Translation.OpenAI.RequestTimeout)
+	assert.Equal(t, 10*time.Second, cfg.Translation.Queue.PollInterval)
+	assert.Equal(t, 4, cfg.Translation.Queue.Batch)
+	assert.Equal(t, 5*time.Minute, cfg.Translation.Queue.Lease)
+}
+
+func TestLoad_OpenAIKeyComesFromEnvOnly(t *testing.T) {
+	const withYAMLKey = translationBaseYAML + `
+translation:
+  api_key: from-yaml
+`
+
+	cfg, err := config.Load(
+		writeConfig(t, withYAMLKey),
+		translationEnv(map[string]string{"OPENAI_API_KEY": "from-env"}),
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, "from-env", cfg.Translation.OpenAI.APIKey,
+		"the YAML api_key must never override the environment")
+	assert.True(t, cfg.Translation.Enabled())
+
+	withoutKey, err := config.Load(writeConfig(t, withYAMLKey), translationEnv(nil))
+	require.NoError(t, err)
+	assert.Empty(t, withoutKey.Translation.OpenAI.APIKey)
+	assert.False(t, withoutKey.Translation.Enabled(),
+		"the YAML api_key must not enable translation")
+
+	blankEnv, err := config.Load(
+		writeConfig(t, withYAMLKey),
+		translationEnv(map[string]string{"OPENAI_API_KEY": "   "}),
+	)
+	require.NoError(t, err)
+	assert.False(t, blankEnv.Translation.Enabled(), "a blank key must not enable translation")
+}
+
+func TestLoad_TranslationValidation(t *testing.T) {
+	tests := []struct {
+		name    string
+		section string
+		key     string
+		withKey bool
+	}{
+		{"poll interval below one second", "  poll_interval: 500ms\n", "poll_interval", false},
+		{"zero batch", "  batch: 0\n", "batch", false},
+		{"batch above maximum", "  batch: 21\n", "batch", false},
+		{"non-positive request timeout", "  request_timeout: 0s\n", "request_timeout", false},
+		{"lease equals request timeout", "  request_timeout: 60s\n  lease: 60s\n", "lease", false},
+		{"lease below request timeout", "  request_timeout: 60s\n  lease: 30s\n", "lease", false},
+		{"model required when key is set", "  model: \"\"\n", "model", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			yaml := translationBaseYAML + "translation:\n" + tt.section
+			env := translationEnv(nil)
+			if tt.withKey {
+				env = translationEnv(map[string]string{"OPENAI_API_KEY": "sk-test"})
+			}
+
+			cfg, err := config.Load(writeConfig(t, yaml), env)
+
+			require.Error(t, err)
+			assert.Nil(t, cfg)
+			assert.Contains(t, err.Error(), tt.key,
+				"the validation error must identify the misconfigured field")
+		})
+	}
+}
+
+func TestLoad_ValidTranslationSectionIsAccepted(t *testing.T) {
+	const yaml = translationBaseYAML + `
+translation:
+  model: gpt-5.6-luna
+  poll_interval: 2s
+  batch: 10
+  request_timeout: 45s
+  lease: 3m
+`
+
+	cfg, err := config.Load(writeConfig(t, yaml), translationEnv(map[string]string{"OPENAI_API_KEY": "sk-test"}))
+
+	require.NoError(t, err)
+	assert.Equal(t, "gpt-5.6-luna", cfg.Translation.OpenAI.Model)
+	assert.Equal(t, 2*time.Second, cfg.Translation.Queue.PollInterval)
+	assert.Equal(t, 10, cfg.Translation.Queue.Batch)
+	assert.Equal(t, 45*time.Second, cfg.Translation.OpenAI.RequestTimeout)
+	assert.Equal(t, 3*time.Minute, cfg.Translation.Queue.Lease)
+	assert.True(t, cfg.Translation.Enabled())
 }
