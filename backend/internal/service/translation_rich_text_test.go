@@ -104,3 +104,29 @@ func TestTranslationService_ProcessBatch_CompletesAnEmptyTextOfAnEmptySource(t *
 	require.Len(t, queue.completes, 1)
 	assert.Empty(t, queue.completes[0].text.Text)
 }
+
+func TestTranslationService_ProcessBatch_StoresNoPhotoMarkers(t *testing.T) {
+	queue := newTranslationQueueFake(translationJob(models.LangRU, 0))
+	translator := &translatorFake{result: models.TranslationText{Title: "Перевод", Text: markedText}}
+	svc := newTranslationTestService(queue, translator, defaultTranslationConfig())
+
+	_, err := svc.ProcessBatch(context.Background())
+
+	require.NoError(t, err)
+	require.Len(t, queue.completes, 1)
+	assert.Equal(t, unmarkedText, queue.completes[0].text.Text)
+}
+
+func TestTranslationService_ProcessBatch_RetriesATranslationOfOnlyPhotoMarkers(t *testing.T) {
+	queue := newTranslationQueueFake(translationJob(models.LangRU, 0))
+	translator := &translatorFake{result: models.TranslationText{
+		Title: "Перевод", Text: `<figure data-photo="1"></figure>`,
+	}}
+	svc := newTranslationTestService(queue, translator, defaultTranslationConfig())
+
+	_, err := svc.ProcessBatch(context.Background())
+
+	require.NoError(t, err)
+	assert.Empty(t, queue.completes, "a body of markers only has no text")
+	assert.Len(t, queue.retries, 1)
+}

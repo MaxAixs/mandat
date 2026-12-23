@@ -133,11 +133,11 @@ func publishing(input NewsInput) bool {
 
 // validateTranslation normalizes a hand-edited translation in place: the same limits as the
 // original, one caption for each of the article's imageCount images, and a video caption only
-// when the article has a video.
+// when the article has a video. Photos are placed as in the original, so its own markers go.
 func validateTranslation(text *models.TranslationText, imageCount int, hasVideo bool) error {
 	text.Title = strings.TrimSpace(text.Title)
 	text.Description = strings.TrimSpace(text.Description)
-	text.Text = richtext.SanitizeHTML(text.Text)
+	text.Text = richtext.StripPhotos(richtext.SanitizeHTML(text.Text))
 	if text.Title == "" {
 		return errs.NewValidationError("title", "title is required")
 	}

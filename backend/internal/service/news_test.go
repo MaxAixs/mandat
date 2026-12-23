@@ -396,23 +396,43 @@ func webPTestService(
 	return NewNewsService(repo, slog.New(&captureHandler{}), storage, media, coverTestPublicBaseURL, fetcher, nil, nil, processor)
 }
 
-// fakeImageProcessor records every input and returns a fixed WebP payload (or err).
+// fakeImageProcessor records every input, in total and per method, and returns a fixed
+// WebP payload (or err); fitOutput, when set, is what FitToWebP returns instead.
 type fakeImageProcessor struct {
-	output []byte
-	err    error
-	inputs [][]byte
+	output      []byte
+	fitOutput   []byte
+	err         error
+	inputs      [][]byte
+	coverInputs [][]byte
+	fitInputs   [][]byte
 }
 
 var _ ImageProcessor = (*fakeImageProcessor)(nil)
 
 // ToWebP records a copy of data and returns the scripted output.
 func (p *fakeImageProcessor) ToWebP(data []byte) ([]byte, error) {
+	p.coverInputs = append(p.coverInputs, append([]byte(nil), data...))
+
+	return p.record(data, p.output)
+}
+
+// FitToWebP records a copy of data and returns the scripted gallery output.
+func (p *fakeImageProcessor) FitToWebP(data []byte) ([]byte, error) {
+	p.fitInputs = append(p.fitInputs, append([]byte(nil), data...))
+	if p.fitOutput != nil {
+		return p.record(data, p.fitOutput)
+	}
+
+	return p.record(data, p.output)
+}
+
+func (p *fakeImageProcessor) record(data []byte, output []byte) ([]byte, error) {
 	p.inputs = append(p.inputs, append([]byte(nil), data...))
 	if p.err != nil {
 		return nil, p.err
 	}
 
-	return p.output, nil
+	return output, nil
 }
 
 // seedSlugArticle stores an article with an explicit slug, bypassing the
@@ -8574,4 +8594,54 @@ func TestFileName_ExternalCoverKeptAsIsIgnoresTheName(t *testing.T) {
 	assert.Empty(t, storage.uploadKeys)
 	assert.Empty(t, media.downloadKeys)
 	assert.Equal(t, external, updated.CoverURL)
+}
+
+// --- Cover is cropped (ToWebP), article photos are fitted whole (FitToWebP) ---
+
+func TestImage_Create_CoverIsCroppedAndGalleryPhotosAreFitted(t *testing.T) {
+	fitted := append(append([]byte(nil), coverTestWEBP...), 'F')
+	pending := imageTestPendingKey("jpg")
+	linked := append([]byte(nil), fetchTestPNG...)
+
+	tests := []struct {
+		name    string
+		image   string
+		wantFit []byte
+	}{
+		{name: "pending upload", image: pending, wantFit: fetchTestJPEG},
+		{name: "pasted link", image: "https://pics.example/shot", wantFit: linked},
+		{name: "archive photo", image: archivePhotoURL, wantFit: fetchTestJPEG},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uploaded := append(append([]byte(nil), fetchTestJPEG...), 'C')
+			storage := &fakeImageStorage{uploadURL: coverTestPublicBaseURL + "/covers/c.webp"}
+			media := &fakeMediaStorage{
+				inspectSize:  int64(len(fetchTestJPEG)),
+				inspectHead:  fetchTestJPEG,
+				downloadData: fetchTestJPEG,
+				uploadURL:    coverTestPublicBaseURL + "/images/p.webp",
+			}
+			fetcher := &fakeFetcher{data: linked, mime: "image/png"}
+			processor := &fakeImageProcessor{output: coverTestWEBP, fitOutput: fitted}
+			svc := webPTestService(testsupport.NewStubRepo(), storage, media, fetcher, processor)
+			input := validInput()
+			input.Cover = &CoverUpload{
+				Body:        bytes.NewReader(uploaded),
+				Filename:    "cover.jpg",
+				ContentType: "image/jpeg",
+				Size:        int64(len(uploaded)),
+			}
+			input.Images = imageInputs(tt.image)
+
+			_, err := svc.Create(context.Background(), input)
+
+			require.NoError(t, err)
+			assert.Equal(t, [][]byte{uploaded}, processor.coverInputs, "only the cover is cropped")
+			assert.Equal(t, [][]byte{tt.wantFit}, processor.fitInputs, "the article photo is fitted, not cropped")
+			assert.Equal(t, coverTestWEBP, storage.uploadBody)
+			assert.Equal(t, fitted, media.uploadBody)
+		})
+	}
 }

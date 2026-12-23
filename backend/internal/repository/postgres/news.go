@@ -22,12 +22,13 @@ const newsColumns = `id, slug, category, title, tab_title, description, text, la
 	status, views, main_event, hero, cover_url, source, source_url, video_kind, video_url,
 	image_urls, publish_at, published_at, created_at, updated_at,
 	meta_description, tags, cover_caption, cover_author, image_captions, image_authors,
-	text_format, video_caption`
+	text_format, video_caption, ''`
 
 // localizedColumns mirror newsColumns for `news n` joined with its done translation `t`:
 // the translated texts when there is one, else the original; language is the texts' language.
 // Translated image captions are used only while they still match the article's images one to
-// one; photo authors are never translated.
+// one; photo authors are never translated. The last column is the original text whose photo
+// markers a translation takes over, empty when there are none.
 const localizedColumns = `n.id, n.slug, n.category, COALESCE(t.title, n.title),
 	COALESCE(t.tab_title, n.tab_title),
 	COALESCE(t.description, n.description), COALESCE(t.text, n.text), COALESCE(t.lang, n.language),
@@ -37,16 +38,19 @@ const localizedColumns = `n.id, n.slug, n.category, COALESCE(t.title, n.title),
 	COALESCE(t.cover_caption, n.cover_caption), n.cover_author,
 	CASE WHEN cardinality(t.image_captions) = cardinality(n.image_captions)
 		THEN t.image_captions ELSE n.image_captions END,
-	n.image_authors, COALESCE(t.text_format, n.text_format), COALESCE(t.video_caption, n.video_caption)`
+	n.image_authors, COALESCE(t.text_format, n.text_format), COALESCE(t.video_caption, n.video_caption),
+	CASE WHEN t.text IS NOT NULL AND n.text_format = 'html' AND n.text LIKE '%<figure data-photo=%' THEN n.text ELSE '' END`
 
 // localizedFrom joins the done translation in the language bound to the given placeholder.
 const localizedFrom = ` FROM news n LEFT JOIN news_translations t
 	ON t.news_id = n.id AND t.lang = $%d AND t.status = 'done'`
 
 // sourceHashSQL identifies the original an automatic translation is made from: every
-// translated field, array elements joined by chr(30). The text is hashed as stored and an empty
-// video caption adds nothing, so rows hashed before those columns existed keep their hash.
-const sourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.tab_title || chr(31) || n.description || chr(31) || n.text ||
+// translated field, array elements joined by chr(30). The text is hashed as stored but without
+// its photo markers, which are not translated, and an empty video caption adds nothing, so rows
+// hashed before those existed keep their hash.
+const sourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.tab_title || chr(31) || n.description ||
+	chr(31) || regexp_replace(n.text, '<figure data-photo="[0-9]+"></figure>', '', 'g') ||
 	chr(31) || n.meta_description || chr(31) || array_to_string(n.tags, chr(30)) ||
 	chr(31) || n.cover_caption || chr(31) || array_to_string(n.image_captions, chr(30)) ||
 	CASE WHEN n.video_caption <> '' THEN chr(31) || n.video_caption ELSE '' END)`
@@ -472,6 +476,11 @@ func (r *NewsRepo) Update(ctx context.Context, news *models.News) error {
 		if format == models.TextFormatPlain && news.Text == richtext.SanitizeHTML(richtext.PlainToHTML(text)) {
 			stored.Text, stored.TextFormat = text, format
 		}
+		if stored.Text != text && richtext.SameWithoutPhotos(news.Text, richtext.Normalize(text, format)) {
+			if err := moveTranslations(ctx, tx, &stored); err != nil {
+				return err
+			}
+		}
 		if previous != news.Slug {
 			if err := claimSlug(ctx, tx, news); err != nil {
 				return err
@@ -660,6 +669,28 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 	return nil
 }
 
+// moveTranslations saves a text whose only change is the places of its photos and keeps the
+// translations of the previous text as made from this one, so they are not queued again.
+func moveTranslations(ctx context.Context, tx pgx.Tx, news *models.News) error {
+	const fc = "newsRepo_moveTranslations"
+
+	var previous string
+	if err := tx.QueryRow(ctx, `SELECT `+sourceHashSQL+` FROM news n WHERE n.id = $1`, news.ID).Scan(&previous); err != nil {
+		return fmt.Errorf("%s: %w", fc, err)
+	}
+	_, err := tx.Exec(ctx, `UPDATE news SET text = $2, text_format = $3 WHERE id = $1`, news.ID, news.Text, news.TextFormat)
+	if err != nil {
+		return fmt.Errorf("%s: %w", fc, err)
+	}
+	_, err = tx.Exec(ctx, `UPDATE news_translations t SET source_hash = `+sourceHashSQL+` FROM news n
+		WHERE n.id = $1 AND t.news_id = n.id AND t.source_hash = $2`, news.ID, previous)
+	if err != nil {
+		return fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return nil
+}
+
 // syncTranslations keeps the translation rows of the article in step with its original inside
 // the save transaction: no video caption without a video, no row for the original language, a
 // row for every other one, and automatic rows made from another original queued again.
@@ -695,6 +726,7 @@ func scanNews(row scanner) (*models.News, error) {
 		news      models.News
 		videoKind *string
 		videoURL  string
+		original  string
 	)
 
 	err := row.Scan(
@@ -703,7 +735,7 @@ func scanNews(row scanner) (*models.News, error) {
 		&news.MainEvent, &news.Hero, &news.CoverURL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
 		&news.ImageURLs, &news.PublishAt, &news.PublishedAt, &news.CreatedAt, &news.UpdatedAt,
 		&news.MetaDescription, &news.Tags, &news.CoverCaption, &news.CoverAuthor,
-		&news.ImageCaptions, &news.ImageAuthors, &news.TextFormat, &news.VideoCaption,
+		&news.ImageCaptions, &news.ImageAuthors, &news.TextFormat, &news.VideoCaption, &original,
 	)
 	if err != nil {
 		return nil, err
@@ -712,6 +744,9 @@ func scanNews(row scanner) (*models.News, error) {
 		news.Video = &models.Video{Kind: models.VideoKind(*videoKind), URL: videoURL}
 	}
 	news.Text = richtext.Normalize(news.Text, news.TextFormat)
+	if original != "" {
+		news.Text = richtext.PlacePhotos(news.Text, richtext.SanitizeHTML(original))
+	}
 	news.TextFormat = models.TextFormatHTML
 
 	return &news, nil

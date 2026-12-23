@@ -290,3 +290,31 @@ func TestSaveTranslation_StoresSanitizedTextAndVideoCaption(t *testing.T) {
 		})
 	}
 }
+
+const markedText = `<figure data-photo="1"></figure><p>Перший</p>` +
+	`<figure data-photo="2"></figure><p>Другий</p>`
+
+const unmarkedText = `<p>Перший</p><p>Другий</p>`
+
+func TestValidateTranslation_StripsPhotoMarkers(t *testing.T) {
+	text := models.TranslationText{Title: "Заголовок", Text: markedText}
+
+	require.NoError(t, validateTranslation(&text, 0, false))
+
+	assert.Equal(t, unmarkedText, text.Text)
+}
+
+func TestSaveTranslation_StoresNoPhotoMarkers(t *testing.T) {
+	repo := testsupport.NewStubRepo()
+	seedTranslatedArticle(repo, "article", string(models.LangUA))
+	store := newFakeNewsTranslationStore()
+	svc := newsTranslationService(repo, store, nil)
+
+	_, err := svc.SaveTranslation(context.Background(), "article", "ru", models.TranslationText{
+		Title: "Заголовок", Text: markedText,
+	})
+
+	require.NoError(t, err)
+	require.Len(t, store.saves, 1)
+	assert.Equal(t, unmarkedText, store.saves[0].text.Text)
+}

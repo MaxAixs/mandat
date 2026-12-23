@@ -248,7 +248,7 @@ func (s *NewsService) prepareImages(ctx context.Context, requested []ImageInput,
 			items[i].image, err = s.downloadArchive(ctx, items[i].archiveKey, imageUploads.field)
 		}
 		if err == nil && items[i].image != nil {
-			items[i].image, err = s.toWebP(items[i].image, imageUploads.field)
+			items[i].image, err = s.toWebP(items[i].image, imageUploads.field, ImageProcessor.FitToWebP)
 			if _, invalid := errors.AsType[*errs.ValidationError](err); invalid && items[i].pendingKey != "" {
 				s.deleteRejectedUpload(ctx, items[i].pendingKey)
 			}

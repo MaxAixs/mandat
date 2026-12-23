@@ -243,3 +243,14 @@ func TestArticleMeta_JSONLDEscapesMarkup(t *testing.T) {
 
 	assert.Equal(t, news.Title, data["headline"])
 }
+
+func TestArticleMeta_BodyHasNoPhotoMarkers(t *testing.T) {
+	article := testArticle()
+	article.Text = `<figure data-photo="1"></figure><p>Перший</p>` +
+		`<figure data-photo="2"></figure><p>Другий</p><figure data-photo="3"></figure>`
+
+	body := ArticleMeta(testBaseURL, article, []models.Lang{models.LangUA}).Body
+
+	assert.NotContains(t, body, "<figure")
+	assert.Contains(t, body, "<p>Перший</p><p>Другий</p>")
+}

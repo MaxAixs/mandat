@@ -164,7 +164,7 @@ func articleBody(news *models.News) string {
 	var b strings.Builder
 	b.WriteString(`<article style="max-width:810px;margin:0 auto;padding:24px;line-height:2">`)
 	b.WriteString("<h1>" + html.EscapeString(news.Title) + "</h1>")
-	b.WriteString(richtext.SanitizeHTML(news.Text))
+	b.WriteString(richtext.StripPhotos(richtext.SanitizeHTML(news.Text)))
 	b.WriteString("</article>")
 
 	return b.String()

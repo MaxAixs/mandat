@@ -144,7 +144,7 @@ func (s *TranslationService) translateOne(ctx context.Context, job *models.Trans
 	text, err := s.translator.Translate(ctx, job.From, job.To, job.Source)
 	// The translator rejects an empty text itself; markup without any text shows only here.
 	translated := text.Text
-	text.Text = richtext.SanitizeHTML(translated)
+	text.Text = richtext.StripPhotos(richtext.SanitizeHTML(translated))
 	if translated != "" && text.Text == "" && richtext.VisibleText(job.Source.Text) != "" {
 		err = errors.New("the translated markup has no text")
 	}

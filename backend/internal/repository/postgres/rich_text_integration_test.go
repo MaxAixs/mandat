@@ -282,3 +282,178 @@ func TestNewsRepo_VideoCaptionCheckConstraint(t *testing.T) {
 
 	require.Error(t, repo.Create(context.Background(), news))
 }
+
+const (
+	photoMarker1 = `<figure data-photo="1"></figure>`
+	photoMarker2 = `<figure data-photo="2"></figure>`
+)
+
+func TestTranslationRepo_ClaimedSourceHasNoPhotoMarkers(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := draftNews("photo-claim")
+	news.Text = photoMarker1 + "<p>Перший</p>" + photoMarker2 + "<p>Другий</p>"
+	news.TextFormat = models.TextFormatHTML
+	require.NoError(t, repo.Create(ctx, news))
+
+	jobs, err := translations.ClaimTranslations(ctx, 10, time.Minute)
+
+	require.NoError(t, err)
+	require.Len(t, jobs, 2)
+	for _, job := range jobs {
+		assert.Equal(t, "<p>Перший</p><p>Другий</p>", job.Source.Text)
+	}
+}
+
+func TestNewsRepo_PhotoMarkersDoNotRequeueTranslations(t *testing.T) {
+	const plain = "<p>Перший</p><p>Другий</p>"
+	tests := []struct {
+		name string
+		slug string
+		from string
+		to   string
+		want models.TranslationStatus
+	}{
+		{"added", "photo-add", plain, "<p>Перший</p>" + photoMarker1 + "<p>Другий</p>", models.TranslationDone},
+		{"moved", "photo-move", photoMarker1 + plain, plain + photoMarker1, models.TranslationDone},
+		{"removed", "photo-remove", plain + photoMarker1, plain, models.TranslationDone},
+		{"text changed", "photo-text", photoMarker1 + plain, photoMarker1 + "<p>Новий</p>", models.TranslationPending},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, translations, pool := setupTranslationRepo(t)
+			ctx := context.Background()
+			news := draftNews(tt.slug)
+			news.Text = tt.from
+			news.TextFormat = models.TextFormatHTML
+			require.NoError(t, repo.Create(ctx, news))
+			saveText(t, translations, news.ID, models.LangRU, "Переклад")
+			_, err := pool.Exec(ctx,
+				`UPDATE news_translations SET manual = FALSE WHERE news_id = $1 AND lang = 'ru'`, news.ID)
+			require.NoError(t, err)
+
+			changed := *news
+			changed.Text = tt.to
+			require.NoError(t, repo.Update(ctx, &changed))
+
+			assert.Equal(t, tt.want, translationRows(t, pool, news.ID)[models.LangRU].status)
+			text, _, _ := storedRichText(t, pool, news.ID)
+			assert.Equal(t, tt.to, text, "the original keeps its markers")
+		})
+	}
+}
+
+func TestNewsRepo_TranslatedReadsGetTheOriginalPhotoMarkers(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := publishedNews("photo-localized", time.Now().UTC().Add(-time.Hour))
+	news.Hero = true
+	news.Text = "<p>Перший</p>" + photoMarker1 + "<p>Другий</p>"
+	news.TextFormat = models.TextFormatHTML
+	require.NoError(t, repo.Create(ctx, news))
+	require.NoError(t, translations.SaveTranslation(ctx, news.ID, models.LangRU, models.TranslationText{
+		Title: "Заголовок", Text: "<p>Первый</p><p>Второй</p>",
+	}))
+	want := "<p>Первый</p>" + photoMarker1 + "<p>Второй</p>"
+
+	detail, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+	require.NoError(t, err)
+	assert.Equal(t, want, detail.Text)
+
+	list, err := repo.ListPublished(ctx, models.ListFilter{Limit: 10, Lang: models.LangRU})
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, want, list[0].Text)
+
+	hero, err := repo.GetHero(ctx, models.LangRU)
+	require.NoError(t, err)
+	require.NotNil(t, hero)
+	assert.Equal(t, want, hero.Text)
+
+	for _, lang := range []models.Lang{models.LangUA, models.LangEN} {
+		original, err := repo.GetLocalizedBySlug(ctx, news.Slug, lang)
+		require.NoError(t, err)
+		assert.Equal(t, news.Text, original.Text, "%s shows the original with its own markers", lang)
+	}
+}
+
+func TestNewsRepo_PlacingPhotosBetweenLinesDoesNotRequeueTranslations(t *testing.T) {
+	const (
+		legacy      = "Перший\nДругий\nТретій"
+		lines       = "<p>Перший<br>Другий<br>Третій</p>"
+		afterFirst  = "<p>Перший</p>" + photoMarker1 + "<p>Другий<br>Третій</p>"
+		afterSecond = "<p>Перший<br>Другий</p>" + photoMarker1 + "<p>Третій</p>"
+		removed     = "<p>Перший<br>Другий</p><p>Третій</p>"
+		reworded    = "<p>Перший</p>" + photoMarker1 + "<p>Інший<br>Третій</p>"
+		translated  = "<p>Первый<br>Второй<br>Третий</p>"
+		read1       = "<p>Первый</p>" + photoMarker1 + "<p>Второй<br>Третий</p>"
+		read2       = "<p>Первый<br>Второй</p>" + photoMarker1 + "<p>Третий</p>"
+	)
+	const (
+		done    = models.TranslationDone
+		pending = models.TranslationPending
+	)
+
+	tests := []struct {
+		name     string
+		slug     string
+		from     string
+		format   models.TextFormat
+		to       string
+		newTitle string
+		// The row before the save: its status, and whether it was made from an older original.
+		status models.TranslationStatus
+		stale  bool
+		want   models.TranslationStatus
+		read   string // the localized text, checked for a done translation
+	}{
+		{"legacy plain text", "split-plain", legacy, models.TextFormatPlain, afterFirst, "", done, false, done, read1},
+		{"html line breaks", "split-html", lines, models.TextFormatHTML, afterSecond, "", done, false, done, read2},
+		{"moved", "split-move", afterFirst, models.TextFormatHTML, afterSecond, "", done, false, done, read2},
+		{"removed", "split-remove", afterSecond, models.TextFormatHTML, removed, "", done, false, done, ""},
+		{"with a new title", "split-title", lines, models.TextFormatHTML, afterFirst, "Новий", done, false, pending, ""},
+		{"with a new word", "split-word", lines, models.TextFormatHTML, reworded, "", done, false, pending, ""},
+		{"already stale", "split-stale", lines, models.TextFormatHTML, afterFirst, "", done, true, pending, ""},
+		{"already pending", "split-pending", lines, models.TextFormatHTML, afterFirst, "", pending, false, pending, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, translations, pool := setupTranslationRepo(t)
+			ctx := context.Background()
+			news := draftNews(tt.slug)
+			news.Text = tt.from
+			news.TextFormat = tt.format
+			require.NoError(t, repo.Create(ctx, news))
+			require.NoError(t, translations.SaveTranslation(ctx, news.ID, models.LangRU, models.TranslationText{
+				Title: "Заголовок", Text: translated,
+			}))
+			_, err := pool.Exec(ctx, `UPDATE news_translations SET manual = FALSE, status = $2,
+				source_hash = CASE WHEN $3 THEN 'stale' ELSE source_hash END
+				WHERE news_id = $1 AND lang = 'ru'`, news.ID, string(tt.status), tt.stale)
+			require.NoError(t, err)
+
+			changed := *news
+			changed.Text = tt.to
+			changed.TextFormat = models.TextFormatHTML
+			if tt.newTitle != "" {
+				changed.Title = tt.newTitle
+			}
+			require.NoError(t, repo.Update(ctx, &changed))
+			assert.Equal(t, tt.want, translationRows(t, pool, news.ID)[models.LangRU].status, "after the save")
+
+			flagged := changed
+			flagged.Hero = true
+			require.NoError(t, repo.Update(ctx, &flagged))
+			assert.Equal(t, tt.want, translationRows(t, pool, news.ID)[models.LangRU].status,
+				"after a later unrelated change")
+
+			if tt.read != "" {
+				got, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangRU)
+				require.NoError(t, err)
+				assert.Equal(t, tt.read, got.Text)
+			}
+		})
+	}
+}

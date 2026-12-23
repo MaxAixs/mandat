@@ -405,3 +405,222 @@ func TestToWebP_OtherWebPIsConverted(t *testing.T) {
 	assert.NotEqual(t, webpOfOtherSize, out)
 	decodeResult(t, out)
 }
+
+// decodeFitted asserts the WebP container and the exact fitted geometry.
+func decodeFitted(t *testing.T, data []byte, w, h int) image.Image {
+	t.Helper()
+
+	require.GreaterOrEqual(t, len(data), 16)
+	require.True(t, bytes.HasPrefix(data, []byte("RIFF")), "output must start with RIFF")
+	require.Equal(t, []byte("WEBP"), data[8:12])
+
+	img, err := webp.Decode(bytes.NewReader(data))
+	require.NoError(t, err)
+	require.Equal(t, image.Pt(w, h), img.Bounds().Size())
+
+	return img
+}
+
+func TestFitToWebP_ScalesDownWithoutCropping(t *testing.T) {
+	assert.Equal(t, 1280, imgconverter.FitWidth)
+	assert.Equal(t, 1600, imgconverter.FitHeight)
+
+	tests := []struct {
+		name         string
+		w, h         int
+		vertical     bool // bands run along x
+		wantW, wantH int
+	}{
+		{name: "portrait", w: 3000, h: 4000, wantW: 1200, wantH: 1600},
+		{name: "landscape", w: 4000, h: 3000, vertical: true, wantW: 1280, wantH: 960},
+		{name: "wide", w: 3200, h: 1000, vertical: true, wantW: 1280, wantH: 400},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Thin red and blue bands at the two ends of the long side: any crop loses them.
+			long := tt.h
+			if tt.vertical {
+				long = tt.w
+			}
+			src := bandedImage(tt.w, tt.h, tt.vertical,
+				[]int{long / 10, long - long/10, long}, []color.RGBA{red, green, blue})
+
+			out, err := imgconverter.FitToWebP(encodePNG(t, src))
+			require.NoError(t, err)
+
+			img := decodeFitted(t, out, tt.wantW, tt.wantH)
+			first, last := image.Pt(tt.wantW/2, 8), image.Pt(tt.wantW/2, tt.wantH-9)
+			if tt.vertical {
+				first, last = image.Pt(8, tt.wantH/2), image.Pt(tt.wantW-9, tt.wantH/2)
+			}
+			assertDominant(t, img, first.X, first.Y, redChannel)
+			assertDominant(t, img, tt.wantW/2, tt.wantH/2, greenChannel)
+			assertDominant(t, img, last.X, last.Y, blueChannel)
+		})
+	}
+}
+
+func TestFitToWebP_NeverUpscales(t *testing.T) {
+	src := encodePNG(t, solidImage(300, 500, red))
+
+	out, err := imgconverter.FitToWebP(src)
+	require.NoError(t, err)
+
+	assertDominant(t, decodeFitted(t, out, 300, 500), 150, 250, redChannel)
+}
+
+func TestFitToWebP_JPEGEXIFOrientation(t *testing.T) {
+	tests := []struct {
+		name         string
+		w, h         int
+		wantW, wantH int
+	}{
+		{name: "small stays its size", w: 400, h: 200, wantW: 200, wantH: 400},
+		{name: "the oriented size is fitted", w: 2000, h: 1600, wantW: 1280, wantH: 1600},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := insertExifOrientation(t, encodeJPEG(t, quadrantImage(tt.w, tt.h)), 6)
+
+			out, err := imgconverter.FitToWebP(data)
+			require.NoError(t, err)
+
+			img := decodeFitted(t, out, tt.wantW, tt.wantH)
+			x, y := tt.wantW/4, tt.wantH/4
+			assertDominant(t, img, x, y, blueChannel)
+			assertDominant(t, img, 3*x, y, redChannel)
+			assertDominant(t, img, x, 3*y, darkChannel)
+			assertDominant(t, img, 3*x, 3*y, greenChannel)
+		})
+	}
+}
+
+func TestFitToWebP_FittingWebPPassesThrough(t *testing.T) {
+	var lossless bytes.Buffer
+	require.NoError(t, webp.Encode(&lossless, solidImage(64, 80, red), webp.Options{Lossless: true}))
+
+	tests := []struct {
+		name  string
+		chunk string
+		data  []byte
+	}{
+		{name: "lossy", chunk: "VP8 ", data: encodeWebP(t, solidImage(300, 500, red))},
+		{name: "lossless", chunk: "VP8L", data: lossless.Bytes()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.chunk, string(tt.data[12:16]), "the fixture must be a simple WebP")
+
+			out, err := imgconverter.FitToWebP(tt.data)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.data, out)
+		})
+	}
+}
+
+func TestFitToWebP_LargerWebPIsConverted(t *testing.T) {
+	out, err := imgconverter.FitToWebP(encodeWebP(t, solidImage(1600, 400, red)))
+
+	require.NoError(t, err)
+	decodeFitted(t, out, 1280, 320)
+}
+
+func TestFitToWebP_WebPWithMetadataIsConverted(t *testing.T) {
+	data := withExifChunk(t, encodeWebP(t, solidImage(64, 80, red)), 64, 80)
+
+	out, err := imgconverter.FitToWebP(data)
+
+	require.NoError(t, err)
+	decodeFitted(t, out, 64, 80)
+	assert.NotContains(t, string(out), "private-exif", "metadata must not be published")
+}
+
+// withExifChunk rewraps a simple WebP into the extended (VP8X) form with an EXIF chunk.
+func withExifChunk(t *testing.T, simple []byte, w, h int) []byte {
+	t.Helper()
+
+	header := []byte{0x08, 0, 0, 0, byte(w - 1), byte((w - 1) >> 8), 0, byte(h - 1), byte((h - 1) >> 8), 0}
+	exif := []byte("private-exif")
+
+	body := []byte("WEBPVP8X")
+	body = binary.LittleEndian.AppendUint32(body, uint32(len(header)))
+	body = append(body, header...)
+	body = append(body, simple[12:]...)
+	body = append(body, "EXIF"...)
+	body = binary.LittleEndian.AppendUint32(body, uint32(len(exif)))
+	body = append(body, exif...)
+
+	out := binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(body)))
+	out = append(out, body...)
+
+	_, err := webp.Decode(bytes.NewReader(out))
+	require.NoError(t, err, "the fixture must be a decodable WebP")
+
+	return out
+}
+
+func TestFitToWebP_RejectsBadInput(t *testing.T) {
+	stored := encodeWebP(t, solidImage(300, 500, red))
+
+	tests := []struct {
+		name string
+		data []byte
+		want error
+	}{
+		{name: "empty input", data: nil, want: imgconverter.ErrUnsupportedImage},
+		{name: "garbage bytes", data: []byte("this is not an image"), want: imgconverter.ErrUnsupportedImage},
+		{name: "no pixel data", data: pngHeaderOnly(t, 100, 100), want: imgconverter.ErrUnsupportedImage},
+		{name: "truncated fitting webp", data: stored[:len(stored)/2], want: imgconverter.ErrUnsupportedImage},
+		{name: "too many pixels", data: pngHeaderOnly(t, 10000, 10000), want: imgconverter.ErrImageTooLarge},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := imgconverter.FitToWebP(tt.data)
+
+			assert.ErrorIs(t, err, tt.want)
+			assert.Empty(t, out)
+		})
+	}
+}
+
+func TestConverter_FitToWebP(t *testing.T) {
+	out, err := imgconverter.Converter{}.FitToWebP(encodePNG(t, solidImage(30, 50, red)))
+
+	require.NoError(t, err)
+	decodeFitted(t, out, 30, 50)
+}
+
+func TestFitToWebP_LongSideLimit(t *testing.T) {
+	t.Run("a side over 20000 is too large", func(t *testing.T) {
+		// Header only: a full decode of these bytes fails differently.
+		for _, size := range []image.Point{{X: 1, Y: 20001}, {X: 20001, Y: 1}} {
+			out, err := imgconverter.FitToWebP(pngHeaderOnly(t, uint32(size.X), uint32(size.Y)))
+
+			assert.ErrorIs(t, err, imgconverter.ErrImageTooLarge, "size %v", size)
+			assert.Empty(t, out)
+		}
+	})
+
+	tests := []struct {
+		name         string
+		w, h         int
+		wantW, wantH int
+	}{
+		{name: "height of 20000 is accepted", w: 1, h: 20000, wantW: 1, wantH: 1600},
+		{name: "width of 20000 is accepted", w: 20000, h: 1, wantW: 1280, wantH: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := imgconverter.FitToWebP(encodePNG(t, solidImage(tt.w, tt.h, red)))
+
+			require.NoError(t, err)
+			decodeFitted(t, out, tt.wantW, tt.wantH)
+		})
+	}
+}

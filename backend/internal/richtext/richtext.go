@@ -3,6 +3,8 @@ package richtext
 
 import (
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -13,6 +15,16 @@ import (
 
 // paragraphTag is the block of text without a heading.
 const paragraphTag = "p"
+
+var (
+	// photoMarker is the place of an article photo in a sanitized text; the number is the
+	// photo's 1-based position in the article's list.
+	photoMarker = regexp.MustCompile(`<figure data-photo="(\d+)"></figure>`)
+	photoNumber = regexp.MustCompile(`^[1-9]\d?$`)
+	textBlock   = regexp.MustCompile(`(?s)<p>.*?</p>|<h2>.*?</h2>|<h3>.*?</h3>`)
+	lineBreak   = regexp.MustCompile(`(?:\s*<br>)+\s*`)
+	anyBreak    = regexp.MustCompile(`\s*</p>(?:<figure data-photo="\d+"></figure>)*<p>\s*|(?:\s*<br>)+\s*`)
+)
 
 // PlainToHTML converts legacy plain text into escaped paragraphs and line breaks.
 func PlainToHTML(raw string) string {
@@ -81,6 +93,65 @@ func Normalize(raw string, format models.TextFormat) string {
 	return PlainToHTML(raw)
 }
 
+// StripPhotos removes the photo markers of a sanitized text.
+func StripPhotos(sanitized string) string {
+	return photoMarker.ReplaceAllString(sanitized, "")
+}
+
+// PlacePhotos gives a sanitized text the photo markers of another one, the original it was
+// translated from: each after the same line, or at the same share of the lines, but not between
+// a heading and its text, when the numbers of lines differ. A <p> is split to let a photo in.
+func PlacePhotos(text, original string) string {
+	text = StripPhotos(text)
+	from, to := linePlaces(original), linePlaces(text)
+	last, lastTo := len(from)-1, len(to)-1
+
+	var out strings.Builder
+	written, current := 0, -1
+	for _, marker := range photoMarker.FindAllStringIndex(original, -1) {
+		place := 0
+		for place < last && from[place+1].end <= marker[0] {
+			place++
+		}
+		if last != lastTo && last > 0 {
+			atEnd := place == last
+			place = (2*place*lastTo + last) / (2 * last)
+			for !atEnd && to[place].afterHeading {
+				place--
+			}
+		}
+		if place != current {
+			if current >= 0 && to[current].splits {
+				out.WriteString("<p>")
+			}
+			out.WriteString(text[written:to[place].start])
+			if to[place].splits {
+				out.WriteString("</p>")
+			}
+			written, current = to[place].end, place
+		}
+		out.WriteString(original[marker[0]:marker[1]])
+	}
+	if current >= 0 && to[current].splits {
+		out.WriteString("<p>")
+	}
+	out.WriteString(text[written:])
+
+	return out.String()
+}
+
+// SameWithoutPhotos reports whether two sanitized texts differ only by photo markers, or by a
+// line break that is a paragraph break in the other text at a marker: a photo between two lines
+// splits their paragraph.
+func SameWithoutPhotos(a, b string) bool {
+	linesA, breaksA := splitLines(a)
+	linesB, breaksB := splitLines(b)
+
+	return slices.Equal(linesA, linesB) && slices.EqualFunc(breaksA, breaksB, func(x, y string) bool {
+		return x == y || photoMarker.MatchString(x) || photoMarker.MatchString(y)
+	})
+}
+
 // VisibleText returns the collapsed visible text of an HTML fragment.
 func VisibleText(rawHTML string) string {
 	if strings.TrimSpace(rawHTML) == "" {
@@ -117,10 +188,59 @@ func looksLikeHTML(raw string) bool {
 	return false
 }
 
+// linePlace is a place between two lines of a sanitized text: a block boundary, or the line
+// break text[start:end] where a <p> has to be split.
+type linePlace struct {
+	start, end   int
+	splits       bool
+	afterHeading bool
+}
+
+// linePlaces returns the places for photos: the start of the text and the end of every line. A
+// <br> inside an inline tag, before any text of its line or after the last one ends no line.
+func linePlaces(text string) []linePlace {
+	places := []linePlace{{}}
+	for _, block := range textBlock.FindAllStringIndex(text, -1) {
+		if strings.HasPrefix(text[block[0]:], "<p>") {
+			content := block[0] + len("<p>")
+			line := content
+			for _, br := range lineBreak.FindAllStringIndex(text[content:block[1]], -1) {
+				start, end := content+br[0], content+br[1]
+				before := text[content:start]
+				open := strings.Count(before, "<") - strings.Count(before, "<br>") - 2*strings.Count(before, "</")
+				if open != 0 || VisibleText(text[line:start]) == "" || VisibleText(text[end:block[1]]) == "" {
+					continue
+				}
+				places = append(places, linePlace{start: start, end: end, splits: true})
+				line = end
+			}
+		}
+		heading := !strings.HasPrefix(text[block[0]:], "<p>")
+		places = append(places, linePlace{start: block[1], end: block[1], afterHeading: heading})
+	}
+
+	return places
+}
+
+// splitLines cuts a sanitized text at its line and paragraph breaks and returns the lines
+// without photo markers and the breaks between them.
+func splitLines(text string) ([]string, []string) {
+	var lines, breaks []string
+	start := 0
+	for _, found := range anyBreak.FindAllStringIndex(text, -1) {
+		lines = append(lines, StripPhotos(text[start:found[0]]))
+		breaks = append(breaks, strings.Join(strings.Fields(text[found[0]:found[1]]), " "))
+		start = found[1]
+	}
+
+	return append(lines, StripPhotos(text[start:])), breaks
+}
+
 // blockWriter collects inline markup and writes it out block by block.
 type blockWriter struct {
 	out    strings.Builder
 	inline strings.Builder
+	photos []string
 }
 
 // visit renders nodes as content of a tag block; a nested block element ends the current
@@ -129,6 +249,9 @@ func (w *blockWriter) visit(nodes []*html.Node, tag string) {
 	for _, node := range nodes {
 		switch {
 		case node.Type == html.ElementNode && droppedElement(node.Data):
+		case photoOf(node) != "":
+			w.flush(tag)
+			w.writePhoto(photoOf(node))
 		case node.Type == html.ElementNode && blockTag(node.Data) != "":
 			nested := blockTag(node.Data)
 			w.flush(tag)
@@ -142,6 +265,15 @@ func (w *blockWriter) visit(nodes []*html.Node, tag string) {
 	}
 }
 
+// writePhoto writes a photo marker; a photo has one place, the first.
+func (w *blockWriter) writePhoto(number string) {
+	if slices.Contains(w.photos, number) {
+		return
+	}
+	w.photos = append(w.photos, number)
+	w.out.WriteString(`<figure data-photo="` + number + `"></figure>`)
+}
+
 // flush writes the collected inline markup as a tag block unless it shows no text; line breaks
 // at its end are dropped, as in the editor.
 func (w *blockWriter) flush(tag string) {
@@ -153,6 +285,19 @@ func (w *blockWriter) flush(tag string) {
 	if VisibleText(content) != "" {
 		w.out.WriteString("<" + tag + ">" + content + "</" + tag + ">")
 	}
+}
+
+// photoOf returns the photo number of a marker element, or "" for any other node.
+func photoOf(node *html.Node) string {
+	if node.Type != html.ElementNode || node.Data != "figure" {
+		return ""
+	}
+	number, _ := attributeValue(node, "data-photo")
+	if !photoNumber.MatchString(number) {
+		return ""
+	}
+
+	return number
 }
 
 func childNodes(parent *html.Node) []*html.Node {

@@ -133,10 +133,12 @@ type ImageFetcher interface {
 	Fetch(ctx context.Context, url string) ([]byte, string, error)
 }
 
-// ImageProcessor turns an accepted article photo into the stored WebP 1280×800.
+// ImageProcessor turns an accepted photo into the stored WebP: ToWebP crops a cover to
+// 1280×800, FitToWebP keeps an article photo whole.
 // The service owns this contract; internal/image/imgconverter implements it.
 type ImageProcessor interface {
 	ToWebP(data []byte) ([]byte, error)
+	FitToWebP(data []byte) ([]byte, error)
 }
 
 // NewsService implements the business rules for news articles.
@@ -1030,7 +1032,7 @@ func (s *NewsService) prepareCover(ctx context.Context, input *NewsInput, curren
 		return nil, fmt.Errorf("%s: %w: cover storage is not configured", fc, errs.ErrServiceUnavailable)
 	}
 
-	if cover, err = s.toWebP(cover, field); err != nil {
+	if cover, err = s.toWebP(cover, field, ImageProcessor.ToWebP); err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 	cover.name = name
@@ -1058,19 +1060,25 @@ func (s *NewsService) fetchCover(ctx context.Context, url string) (*coverImage, 
 	return &coverImage{data: data, ext: ext, contentType: mime}, nil
 }
 
-// toWebP converts an accepted photo into the stored WebP 1280×800; without a processor
-// the photo is kept as it came. A photo that cannot be decoded is a validation error on field.
-func (s *NewsService) toWebP(photo *coverImage, field string) (*coverImage, error) {
+// toWebP converts an accepted photo into the stored WebP with one of the processor's methods;
+// without a processor the photo is kept as it came. A photo that cannot be decoded is a
+// validation error on field.
+func (s *NewsService) toWebP(
+	photo *coverImage,
+	field string,
+	convert func(ImageProcessor, []byte) ([]byte, error),
+) (*coverImage, error) {
 	const fc = "newsService_toWebP"
 
 	if s.processor == nil {
 		return photo, nil
 	}
 
-	data, err := s.processor.ToWebP(photo.data)
+	data, err := convert(s.processor, photo.data)
 	switch {
 	case errors.Is(err, imgconverter.ErrUnsupportedImage), errors.Is(err, imgconverter.ErrImageTooLarge):
-		reason := fmt.Sprintf("image cannot be read or exceeds %d megapixels", imgconverter.MaxPixels/1_000_000)
+		reason := fmt.Sprintf("image cannot be read, exceeds %d megapixels or has a side over %d pixels",
+			imgconverter.MaxPixels/1_000_000, imgconverter.MaxSide)
 
 		return nil, fmt.Errorf("%s: %w: %w", fc, errs.NewValidationError(field, reason), err)
 	case err != nil:

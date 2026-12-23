@@ -6,6 +6,7 @@ import (
 
 	"github.com/maxaixs/mandat/backend/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestTextFormat(t *testing.T) {
@@ -417,6 +418,305 @@ func TestSanitizeHTML_DropsTrailingBreaks(t *testing.T) {
 
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, got, SanitizeHTML(got), "sanitizing must be idempotent")
+		})
+	}
+}
+
+// marker is the stored form of the place of the n-th article photo.
+func marker(n string) string {
+	return `<figure data-photo="` + n + `"></figure>`
+}
+
+func TestSanitizeHTML_PhotoMarkers(t *testing.T) {
+	m1, m2, m3 := marker("1"), marker("2"), marker("3")
+
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"between blocks", "<p>a</p>" + m1 + "<h2>b</h2>" + m2 + "<h3>c</h3>",
+			"<p>a</p>" + m1 + "<h2>b</h2>" + m2 + "<h3>c</h3>"},
+		{"only markers", m1 + m2, m1 + m2},
+		{"largest number", marker("99"), marker("99")},
+		{
+			"extra attributes and content are dropped",
+			`<figure class="x" data-photo="3" style="color:red" onclick="x()"><img src="a.jpg"><p>Підпис</p>текст</figure>`,
+			m3,
+		},
+		{"inside a paragraph", "<p>a" + m1 + "b</p>", "<p>a</p>" + m1 + "<p>b</p>"},
+		{"inside strong", "<p><strong>a" + m1 + "b</strong></p>",
+			"<p><strong>a</strong></p>" + m1 + "<p><strong>b</strong></p>"},
+		{"inside a heading", "<h2>a" + m1 + "b</h2>", "<h2>a</h2>" + m1 + "<h2>b</h2>"},
+		{"inside a wrapper", "<div>a" + m2 + "b</div>", "<p>a</p>" + m2 + "<p>b</p>"},
+		{
+			"repeated number is dropped",
+			m1 + "<p>a</p>" + m1 + "<p>b</p>" + m2 + m1,
+			m1 + "<p>a</p><p>b</p>" + m2,
+		},
+		{"zero is not a marker", marker("0") + "<p>a</p>", "<p>a</p>"},
+		{"a hundred is not a marker", marker("100") + "<p>a</p>", "<p>a</p>"},
+		{"a letter is not a marker", marker("x") + "<p>a</p>", "<p>a</p>"},
+		{"an empty value is not a marker", marker("") + "<p>a</p>", "<p>a</p>"},
+		{"a value with more than a number is not a marker", marker("1 onclick") + "<p>a</p>", "<p>a</p>"},
+		{"not a marker keeps its text", `<figure data-photo="0"><p>a</p></figure>`, "<p>a</p>"},
+		{"ordinary figure is a block wrapper", "a<figure><p>b</p></figure>c", "<p>a</p><p>b</p><p>c</p>"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := SanitizeHTML(tt.raw)
+
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, got, SanitizeHTML(got), "sanitizing must be idempotent")
+		})
+	}
+}
+
+func TestVisibleText_PhotoMarkersHaveNoText(t *testing.T) {
+	assert.Empty(t, VisibleText(marker("1")+marker("2")))
+}
+
+func TestStripPhotos(t *testing.T) {
+	tests := []struct {
+		name string
+		html string
+		want string
+	}{
+		{"empty", "", ""},
+		{"no markers", "<p>a<br>b</p><h2>c</h2>", "<p>a<br>b</p><h2>c</h2>"},
+		{"between blocks", marker("1") + "<p>a</p>" + marker("2") + marker("99") + "<p>b</p>" + marker("3"),
+			"<p>a</p><p>b</p>"},
+		{"only markers", marker("1") + marker("2"), ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, StripPhotos(tt.html))
+		})
+	}
+}
+
+func TestPlacePhotos(t *testing.T) {
+	m1, m2 := marker("1"), marker("2")
+
+	tests := []struct {
+		name     string
+		text     string
+		original string
+		want     string
+	}{
+		{
+			name:     "equal block counts",
+			text:     "<p>a</p><h2>b</h2><p>c</p>",
+			original: "<p>x</p>" + m1 + "<h2>y</h2><p>z</p>",
+			want:     "<p>a</p>" + m1 + "<h2>b</h2><p>c</p>",
+		},
+		{
+			name:     "first and last",
+			text:     "<p>a</p><p>b</p>",
+			original: m1 + "<p>x</p><p>y</p>" + m2,
+			want:     m1 + "<p>a</p><p>b</p>" + m2,
+		},
+		{
+			name:     "two markers in a row keep their order",
+			text:     "<p>a</p><p>b</p>",
+			original: "<p>x</p>" + m2 + m1 + "<p>y</p>",
+			want:     "<p>a</p>" + m2 + m1 + "<p>b</p>",
+		},
+		{
+			name:     "more blocks in the translation",
+			text:     "<p>1</p><p>2</p><p>3</p><p>4</p><p>5</p><p>6</p>",
+			original: "<p>x</p>" + m1 + "<h3>y</h3>" + m2 + "<p>z</p>",
+			want:     "<p>1</p><p>2</p>" + m1 + "<p>3</p><p>4</p>" + m2 + "<p>5</p><p>6</p>",
+		},
+		{
+			name:     "fewer blocks in the translation rounds to the nearest gap",
+			text:     "<p>a</p><p>b</p>",
+			original: "<p>1</p>" + m1 + "<p>2</p><p>3</p><p>4</p>" + m2 + "<p>5</p>",
+			want:     m1 + "<p>a</p><p>b</p>" + m2,
+		},
+		{
+			name:     "markers of the translation are replaced",
+			text:     marker("3") + "<p>a</p><p>b</p>" + m1,
+			original: "<p>x</p>" + m1 + "<p>y</p>",
+			want:     "<p>a</p>" + m1 + "<p>b</p>",
+		},
+		{
+			name:     "original without markers",
+			text:     m1 + "<p>a</p>" + m2,
+			original: "<p>x</p>",
+			want:     "<p>a</p>",
+		},
+		{
+			name:     "original of markers only",
+			text:     "<p>a</p><p>b</p>",
+			original: m1 + m2,
+			want:     m1 + m2 + "<p>a</p><p>b</p>",
+		},
+		{name: "empty text", text: "", original: "<p>x</p>" + m1 + "<p>y</p>", want: m1},
+		{name: "both empty", text: "", original: "", want: ""},
+		{
+			name:     "line breaks of the translation are lines",
+			text:     "<p>раз<br>два<br>три</p>",
+			original: "<p>one<br>two</p>" + m1 + "<p>three</p>",
+			want:     "<p>раз<br>два</p>" + m1 + "<p>три</p>",
+		},
+		{
+			name:     "two markers in one paragraph with line breaks",
+			text:     "<p>1<br>2<br>3</p>",
+			original: "<p>a</p>" + m1 + "<p>b</p>" + m2 + "<p>c</p>",
+			want:     "<p>1</p>" + m1 + "<p>2</p>" + m2 + "<p>3</p>",
+		},
+		{
+			name:     "a break inside strong is no line break in either text",
+			text:     "<p><strong>x<br>y</strong><br>z</p>",
+			original: "<p><strong>a<br>b</strong></p>" + m1 + "<p>c</p>",
+			want:     "<p><strong>x<br>y</strong></p>" + m1 + "<p>z</p>",
+		},
+		{
+			name:     "a break inside a link is no line break in either text",
+			text:     `<p><a href="/x">x<br>y</a><br>z</p>`,
+			original: `<p><a href="/a">a<br>b</a></p>` + m1 + "<p>c</p>",
+			want:     `<p><a href="/x">x<br>y</a></p>` + m1 + "<p>z</p>",
+		},
+		{
+			name:     "a double break in the translation is one break",
+			text:     "<p>1<br><br>2</p>",
+			original: "<p>a</p>" + m1 + "<p>b</p>",
+			want:     "<p>1</p>" + m1 + "<p>2</p>",
+		},
+		{
+			name:     "a double break in the original is one break",
+			text:     "<p>1</p><p>2</p><p>3</p>",
+			original: "<p>a<br><br>b</p>" + m1 + "<p>c</p>",
+			want:     "<p>1</p><p>2</p>" + m1 + "<p>3</p>",
+		},
+		{
+			name:     "equal line counts, the translation has fewer blocks",
+			text:     "<p>1<br>2</p><p>3</p>",
+			original: "<p>a</p><p>b</p>" + m1 + "<p>c</p>",
+			want:     "<p>1<br>2</p>" + m1 + "<p>3</p>",
+		},
+		{
+			name:     "equal line counts, the translation has more blocks",
+			text:     "<p>1</p><p>2</p><p>3</p>",
+			original: "<p>a<br>b</p>" + m1 + "<p>c</p>",
+			want:     "<p>1</p><p>2</p>" + m1 + "<p>3</p>",
+		},
+		{
+			name:     "different line counts place by the share of the lines",
+			text:     "<p>1<br>2<br>3<br>4</p>",
+			original: "<p>a</p>" + m1 + "<p>b</p>",
+			want:     "<p>1<br>2</p>" + m1 + "<p>3<br>4</p>",
+		},
+		{
+			name:     "not between an h2 and its text",
+			text:     "<p>1</p><h2>t</h2><p>2</p><p>3</p>",
+			original: "<p>a</p>" + m1 + "<p>b</p>",
+			want:     "<p>1</p>" + m1 + "<h2>t</h2><p>2</p><p>3</p>",
+		},
+		{
+			name:     "not between an h3 and its text with line breaks",
+			text:     "<p>1</p><h3>t</h3><p>2<br>3</p>",
+			original: "<p>a</p>" + m1 + "<p>b</p>",
+			want:     "<p>1</p>" + m1 + "<h3>t</h3><p>2<br>3</p>",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, PlacePhotos(tt.text, tt.original))
+		})
+	}
+}
+
+func TestSameWithoutPhotos(t *testing.T) {
+	m1, m2 := marker("1"), marker("2")
+
+	tests := []struct {
+		name string
+		a    string
+		b    string
+		want bool
+	}{
+		{"both empty", "", "", true},
+		{"equal texts", "<h2>t</h2><p>a<br>b</p>", "<h2>t</h2><p>a<br>b</p>", true},
+		{"only markers and nothing", m1, "", true},
+		{"markers first and last", "<p>a</p>", m1 + "<p>a</p>" + m2, true},
+		{"line break split by a marker", "<p>a<br>b<br>c</p>", "<p>a<br>b</p>" + m1 + "<p>c</p>", true},
+		{"marker added at a paragraph break", "<p>a</p><p>b</p>", "<p>a</p>" + m1 + "<p>b</p>", true},
+		{"marker removed, the split stays", "<p>a</p>" + m1 + "<p>b</p>", "<p>a</p><p>b</p>", true},
+		{"marker moved between line breaks", "<p>a</p>" + m1 + "<p>b<br>c</p>", "<p>a<br>b</p>" + m1 + "<p>c</p>", true},
+		{"several line breaks split by a marker", "<p>a<br><br>b</p>", "<p>a</p>" + m1 + "<p>b</p>", true},
+		{"spaces around the line break", "<p>a <br> b</p>", "<p>a</p>" + m1 + "<p>b</p>", true},
+		{
+			"a marker at a split and another at a paragraph break",
+			"<p>a<br>b</p><p>c</p>",
+			"<p>a</p>" + m1 + "<p>b</p>" + m2 + "<p>c</p>",
+			true,
+		},
+		{"markers beside a heading", "<h2>t</h2><p>a<br>b</p>", "<h2>t</h2>" + m2 + "<p>a</p>" + m1 + "<p>b</p>", true},
+
+		{"different words", "<p>a</p><p>b</p>", "<p>a</p><p>c</p>", false},
+		{"different words beside a marker", "<p>a<br>b</p>", "<p>a</p>" + m1 + "<p>c</p>", false},
+		{"line break became a paragraph break without a marker", "<p>a<br>b</p>", "<p>a</p><p>b</p>", false},
+		{"paragraph became a heading", "<p>a</p><p>b</p>", "<h2>a</h2>" + m1 + "<p>b</p>", false},
+		{"strong added", "<p>a</p><p>b</p>", "<p><strong>a</strong></p>" + m1 + "<p>b</p>", false},
+		{"a word cut without a line break", "<p>ab</p>", "<p>a</p>" + m1 + "<p>b</p>", false},
+		{
+			"paragraph break changed away from the marker",
+			"<p>a<br>b</p><p>c</p>",
+			"<p>a</p><p>b</p>" + m1 + "<p>c</p>",
+			false,
+		},
+		{
+			"paragraph break added after the marker's place",
+			"<p>a</p><p>b<br>c</p>",
+			"<p>a</p>" + m1 + "<p>b</p><p>c</p>",
+			false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, SameWithoutPhotos(tt.a, tt.b))
+			assert.Equal(t, tt.want, SameWithoutPhotos(tt.b, tt.a), "the order of the texts must not matter")
+		})
+	}
+}
+
+func TestPlacePhotos_BreakBeforeNothingVisibleIsNoLineEnd(t *testing.T) {
+	m1 := marker("1")
+
+	// A one-line text keeps its only paragraph whole: the marker goes after it.
+	oneLine := "<p>x</p>" + m1 + "<p>y</p>"
+	tests := []struct {
+		name     string
+		text     string
+		original string
+		want     string
+	}{
+		{"empty strong", "<p>a<br><strong></strong></p>", oneLine, "<p>a<br><strong></strong></p>" + m1},
+		{"empty em nested in strong", "<p>a<br><strong><em></em></strong></p>", oneLine, "<p>a<br><strong><em></em></strong></p>" + m1},
+		{"empty quote", "<p>a<br><q></q></p>", oneLine, "<p>a<br><q></q></p>" + m1},
+		{"strong of spaces", "<p>a<br><strong> </strong></p>", oneLine, "<p>a<br><strong> </strong></p>" + m1},
+		{
+			"empty strong after the last of two lines",
+			"<p>a<br>b<br><strong></strong></p>",
+			"<p>x</p><p>y</p>" + m1 + "<p>z</p>",
+			"<p>a</p>" + m1 + "<p>b<br><strong></strong></p>",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.text, SanitizeHTML(tt.text), "the input must be sanitized")
+
+			got := PlacePhotos(tt.text, tt.original)
+
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, got, SanitizeHTML(got))
 		})
 	}
 }

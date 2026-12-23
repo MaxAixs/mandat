@@ -1,4 +1,5 @@
-// Package imgconverter turns article photos into the one stored shape: WebP, Width×Height.
+// Package imgconverter turns photos into the stored WebP: covers cropped to Width×Height,
+// article photos whole, within FitWidth×FitHeight.
 package imgconverter
 
 import (
@@ -15,18 +16,23 @@ import (
 	"golang.org/x/image/draw"
 )
 
-// Output size and quality of every stored photo, and the largest accepted source.
+// Output size of a cover, the largest size of an article photo, the quality of both and the
+// largest accepted source.
 const (
 	Width     = 1280
 	Height    = 800
+	FitWidth  = 1280
+	FitHeight = 1600
 	Quality   = 82
 	MaxPixels = 50_000_000
+	// MaxSide keeps the memory for scaling a very long image in bounds.
+	MaxSide = 20_000
 )
 
 var (
 	// ErrUnsupportedImage marks input that is not a decodable jpeg, png, gif or webp image.
 	ErrUnsupportedImage = errors.New("unsupported or corrupt image")
-	// ErrImageTooLarge marks a source with more than MaxPixels pixels.
+	// ErrImageTooLarge marks a source with more than MaxPixels pixels or a side over MaxSide.
 	ErrImageTooLarge = errors.New("image has too many pixels")
 )
 
@@ -42,12 +48,17 @@ const (
 	orientRotate270  = 8
 )
 
-// Converter offers ToWebP to callers that depend on an interface.
+// Converter offers the conversions to callers that depend on an interface.
 type Converter struct{}
 
 // ToWebP converts data with the package-level ToWebP.
 func (Converter) ToWebP(data []byte) ([]byte, error) {
 	return ToWebP(data)
+}
+
+// FitToWebP converts data with the package-level FitToWebP.
+func (Converter) FitToWebP(data []byte) ([]byte, error) {
+	return FitToWebP(data)
 }
 
 // ToWebP decodes data, applies JPEG EXIF orientation, crops the largest centered
@@ -57,25 +68,14 @@ func ToWebP(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnsupportedImage, err)
 	}
-	// A photo the site already stored is copied as is: encoding it again only loses quality.
+	// A cover the site already stored is copied as is: encoding it again only loses quality.
 	if format == "webp" && cfg.Width == Width && cfg.Height == Height {
 		return bytes.Clone(data), nil
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 {
-		return nil, fmt.Errorf("%w: empty %dx%d image", ErrUnsupportedImage, cfg.Width, cfg.Height)
-	}
-	if int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
-		return nil, fmt.Errorf("%w: %dx%d", ErrImageTooLarge, cfg.Width, cfg.Height)
-	}
 
-	src, format, err := image.Decode(bytes.NewReader(data))
+	src, _, orientation, err := decode(data)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnsupportedImage, err)
-	}
-
-	orientation := orientNormal
-	if format == "jpeg" {
-		orientation = jpegOrientation(data)
+		return nil, err
 	}
 
 	// The crop is centered, so it stays centered under any EXIF transform: scale the
@@ -85,8 +85,70 @@ func ToWebP(data []byte) ([]byte, error) {
 	if swap {
 		scaledW, scaledH = Height, Width
 	}
-	scaled := image.NewNRGBA(image.Rect(0, 0, scaledW, scaledH))
-	draw.CatmullRom.Scale(scaled, scaled.Bounds(), src, centerCrop(src.Bounds(), scaledW, scaledH), draw.Src, nil)
+
+	return encode(src, centerCrop(src.Bounds(), scaledW, scaledH), scaledW, scaledH, orientation)
+}
+
+// FitToWebP decodes data, applies JPEG EXIF orientation, scales the whole image down to fit
+// FitWidth×FitHeight and encodes it as WebP. A smaller image keeps its size.
+func FitToWebP(data []byte) ([]byte, error) {
+	src, format, orientation, err := decode(data)
+	if err != nil {
+		return nil, err
+	}
+
+	srcW, srcH := src.Bounds().Dx(), src.Bounds().Dy()
+	limitW, limitH := FitWidth, FitHeight
+	if orientation >= orientTranspose {
+		limitW, limitH = FitHeight, FitWidth
+	}
+	fits := srcW <= limitW && srcH <= limitH
+	// A photo the site already stored is copied as is; one with metadata or animation is not.
+	if format == "webp" && fits && (bytes.Equal(data[12:16], []byte("VP8 ")) || bytes.Equal(data[12:16], []byte("VP8L"))) {
+		return bytes.Clone(data), nil
+	}
+
+	scaledW, scaledH := srcW, srcH
+	switch {
+	case fits:
+	case srcW*limitH > srcH*limitW:
+		scaledW, scaledH = limitW, max((srcH*limitW+srcW/2)/srcW, 1)
+	default:
+		scaledW, scaledH = max((srcW*limitH+srcH/2)/srcH, 1), limitH
+	}
+
+	return encode(src, src.Bounds(), scaledW, scaledH, orientation)
+}
+
+// decode reads an accepted image with its format and EXIF orientation.
+func decode(data []byte) (image.Image, string, int, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, "", 0, fmt.Errorf("%w: %w", ErrUnsupportedImage, err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil, "", 0, fmt.Errorf("%w: empty %dx%d image", ErrUnsupportedImage, cfg.Width, cfg.Height)
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > MaxPixels || max(cfg.Width, cfg.Height) > MaxSide {
+		return nil, "", 0, fmt.Errorf("%w: %dx%d", ErrImageTooLarge, cfg.Width, cfg.Height)
+	}
+
+	src, format, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, "", 0, fmt.Errorf("%w: %w", ErrUnsupportedImage, err)
+	}
+	orientation := orientNormal
+	if format == "jpeg" {
+		orientation = jpegOrientation(data)
+	}
+
+	return src, format, orientation, nil
+}
+
+// encode scales area of src to w×h, applies the EXIF orientation and encodes the result as WebP.
+func encode(src image.Image, area image.Rectangle, w, h, orientation int) ([]byte, error) {
+	scaled := image.NewNRGBA(image.Rect(0, 0, w, h))
+	draw.CatmullRom.Scale(scaled, scaled.Bounds(), src, area, draw.Src, nil)
 
 	var buf bytes.Buffer
 	options := webp.Options{Quality: Quality, Method: webp.DefaultMethod}
