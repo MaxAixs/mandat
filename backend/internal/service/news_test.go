@@ -4456,3 +4456,56 @@ func TestSaveTranslation_NormalizesAndValidatesTabTitle(t *testing.T) {
 		assert.Empty(t, store.saves, "an invalid translation must not reach the store")
 	})
 }
+
+// --- Sitemap ---
+
+// sitemapFakeRepo overrides only the sitemap read; other repository methods are unused here.
+type sitemapFakeRepo struct {
+	NewsRepository
+	entries []models.SitemapArticle
+	err     error
+}
+
+func (r *sitemapFakeRepo) ListPublishedSitemap(_ context.Context) ([]models.SitemapArticle, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+
+	return r.entries, nil
+}
+
+func newSitemapTestService(repo NewsRepository) *NewsService {
+	return NewNewsService(repo, slog.New(&captureHandler{}), nil, nil, nil)
+}
+
+func TestNewsService_ListPublishedSitemapReturnsSlugsAndLanguages(t *testing.T) {
+	want := []models.SitemapArticle{
+		{Slug: "kyiv-news", Langs: []models.Lang{models.LangUA, models.LangRU}},
+		{Slug: "english-story", Langs: []models.Lang{models.LangEN}},
+	}
+	svc := newSitemapTestService(&sitemapFakeRepo{entries: want})
+
+	got, err := svc.ListPublishedSitemap(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestNewsService_ListPublishedSitemapEmpty(t *testing.T) {
+	svc := newSitemapTestService(&sitemapFakeRepo{})
+
+	got, err := svc.ListPublishedSitemap(context.Background())
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestNewsService_ListPublishedSitemapPropagatesRepositoryError(t *testing.T) {
+	wantErr := errors.New("db down")
+	svc := newSitemapTestService(&sitemapFakeRepo{err: wantErr})
+
+	got, err := svc.ListPublishedSitemap(context.Background())
+
+	require.ErrorIs(t, err, wantErr)
+	assert.Empty(t, got)
+}
