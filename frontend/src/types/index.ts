@@ -161,16 +161,21 @@ export interface NewsFormValues {
   publish_at?: string | null
 }
 
-/** A photo kept in the storage: an article cover or one of its photos. */
+/** A photo kept in the storage: an article cover, one of its photos, or one added to the archive itself. */
 export interface ArchiveImage {
   url: string
-  kind: 'cover' | 'image'
+  kind: 'cover' | 'image' | 'upload'
   caption: string
   author: string
-  /** The article that uses the photo. */
+  /** The article that uses the photo; empty for an upload, whose date is the time it was added. */
   news_slug: string
   news_title: string
   news_created_at: string
+}
+
+/** A photo just added to the archive; 'server' while the cloud storage is unavailable. */
+export interface AddedArchiveImage extends ArchiveImage {
+  stored_on: 'cloud' | 'server'
 }
 
 /** One page of the admin image archive. */

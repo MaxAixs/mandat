@@ -15,6 +15,8 @@ export default function useImageArchive(query: string) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState(query.trim())
+  // Bumped to load the first page again although the search is the same.
+  const [version, setVersion] = useState(0)
   const controller = useRef<AbortController | null>(null)
   // The page asked for last, so a retry repeats exactly the request that failed.
   const requested = useRef(1)
@@ -54,7 +56,7 @@ export default function useImageArchive(query: string) {
   useEffect(() => {
     void load(1)
     return () => controller.current?.abort()
-  }, [load])
+  }, [load, version])
 
   return {
     items,
@@ -63,5 +65,10 @@ export default function useImageArchive(query: string) {
     error,
     loadMore: () => void load(page + 1),
     retry: () => void load(requested.current),
+    /** Loads the first page without a search; the caller clears its query as well. */
+    startOver: () => {
+      setSearch('')
+      setVersion((current) => current + 1)
+    },
   }
 }

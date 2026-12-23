@@ -1,5 +1,6 @@
 import type { Lang } from '@/i18n/langs'
 import type {
+  AddedArchiveImage,
   AdminNews,
   ArchiveImagesPage,
   Category,
@@ -251,23 +252,49 @@ export async function uploadFile(
 
 // uploadImageToServer sends a photo through the site's server, for when the browser cannot
 // reach the storage itself; stored_on tells where the server put it.
-export async function uploadImageToServer(
+export function uploadImageToServer(
   file: Blob,
   onProgress?: (fraction: number) => void,
   signal?: AbortSignal,
 ): Promise<ServerImageUpload> {
   const form = new FormData()
   form.append('file', file)
+
+  return postPhoto<ServerImageUpload>(`${NEWS_API_URL}/image-uploads/file`, form, onProgress, signal)
+}
+
+// addArchiveImage adds a photo to the image archive itself; the server puts it into the storage.
+export function addArchiveImage(
+  file: File,
+  credits: { caption: string; author: string },
+  onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<AddedArchiveImage> {
+  const form = new FormData()
+  form.append('caption', credits.caption)
+  form.append('author', credits.author)
+  form.append('file', file)
+
+  return postPhoto<AddedArchiveImage>(ARCHIVE_API_URL, form, onProgress, signal)
+}
+
+// postPhoto sends a form with a photo to the site's server and returns its answer.
+async function postPhoto<T>(
+  url: string,
+  form: FormData,
+  onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<T> {
   const xhr = await sendUpload(
     'POST',
-    `${NEWS_API_URL}/image-uploads/file`,
+    url,
     form,
     (request) => {
       request.withCredentials = true
     },
     { onProgress, signal },
   )
-  if (isSuccess(xhr)) return JSON.parse(xhr.responseText) as ServerImageUpload
+  if (isSuccess(xhr)) return JSON.parse(xhr.responseText) as T
 
   if (xhr.status === 401) window.dispatchEvent(new Event('mandat:unauthorized'))
   let message: string | undefined
@@ -284,7 +311,7 @@ export function getAdminNews(slug: string): Promise<AdminNews> {
   return request<AdminNews>(NEWS_API_URL, `/${encodeURIComponent(slug)}`)
 }
 
-// listArchiveImages loads a page of the photos kept in the storage, newest article first;
+// listArchiveImages loads a page of the photos kept in the storage, newest first;
 // q searches the article title, the caption and the photographer.
 export function listArchiveImages(
   params: { page: number; limit?: number; q?: string },

@@ -3,6 +3,10 @@ import type { AdminNews } from '@/types'
 /** The path under which the server shows the photos it keeps while the cloud storage is unavailable. */
 const SERVER_MEDIA_PATH = '/media/'
 
+/** Tells the editor that a photo waits on the server for the cloud storage. */
+export const KEPT_ON_SERVER =
+  'Хмарне сховище недоступне. Фото збережено на сервері сайту, у хмару воно перейде автоматично.'
+
 // savedOnServer reports that the save left a new cover or photo on the site's server.
 export function savedOnServer(before: AdminNews | null, after: AdminNews): boolean {
   const known = before ? mediaUrls(before) : []

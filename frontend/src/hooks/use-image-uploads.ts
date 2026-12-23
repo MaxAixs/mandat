@@ -9,6 +9,7 @@ import {
 } from '@/api/news'
 import { fileNameFromUrl, normalizeFileName } from '@/lib/file-name'
 import { validateImageFile, validateImageLink } from '@/lib/news-validation'
+import { KEPT_ON_SERVER } from '@/lib/server-media'
 import type { NewsImage } from '@/types'
 
 // A direct upload without progress for this long goes through the server instead.
@@ -16,7 +17,7 @@ const DIRECT_STALL_MS = 20_000
 
 // Shown beside a photo that reached the storage in a roundabout way.
 const FALLBACK_WARNINGS = {
-  server: 'Хмарне сховище недоступне. Фото збережено на сервері сайту, у хмару воно перейде автоматично.',
+  server: KEPT_ON_SERVER,
   cloud: 'Напряму в хмару завантажити не вдалося, тому фото завантажено через сервер сайту.',
 }
 

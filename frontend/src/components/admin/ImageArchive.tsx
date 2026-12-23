@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check, Copy, LoaderCircle, RefreshCw, Search } from 'lucide-react'
 
+import ArchiveUpload from '@/components/admin/ArchiveUpload'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -14,21 +15,29 @@ import useImageArchive from '@/hooks/use-image-archive'
 import type { ArchiveImage } from '@/types'
 
 interface ImageArchiveProps {
-  /** Turns the archive into a picker: every photo gets «Вибрати». Without it the archive only shows and copies. */
+  /** Turns the archive into a picker: every photo gets «Вибрати». Without it the archive only shows, copies and adds. */
   onPick?: (image: ArchiveImage) => void
 }
 
 const dateFormatter = new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: 'short', year: 'numeric' })
 
+const KIND_LABELS: Record<ArchiveImage['kind'], string> = { cover: 'Обкладинка', image: 'Фото', upload: 'Завантажено' }
+
 const actionClassName =
   'h-8 rounded-none border border-mandat-line px-2 text-xs text-mandat-text hover:bg-mandat-surface-2'
 
-/** The stored covers and article photos: search, preview, copy a link, or pick one. */
+/** The stored covers, article photos and archive uploads: add, search, preview, copy a link, or pick one. */
 export default function ImageArchive({ onPick }: ImageArchiveProps) {
   const [query, setQuery] = useState('')
   const archive = useImageArchive(query)
   const [preview, setPreview] = useState<ArchiveImage | null>(null)
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null)
+
+  // The new photos come first in the archive, once no search hides them.
+  const showUploaded = () => {
+    setQuery('')
+    archive.startOver()
+  }
 
   const copy = async (url: string) => {
     try {
@@ -60,6 +69,8 @@ export default function ImageArchive({ onPick }: ImageArchiveProps) {
 
   return (
     <div className="space-y-4">
+      <ArchiveUpload onUploaded={showUploaded} />
+
       <div className="relative">
         <Search className="absolute left-3 top-3.5 size-4 text-mandat-muted" />
         <Input
@@ -80,24 +91,24 @@ export default function ImageArchive({ onPick }: ImageArchiveProps) {
               <button
                 type="button"
                 onClick={() => setPreview(image)}
-                aria-label={`Переглянути: ${image.caption || image.news_title}`}
+                aria-label={`Переглянути: ${imageName(image)}`}
                 className="block aspect-[16/10] overflow-hidden bg-mandat-bg"
               >
                 <img
                   src={image.url}
-                  alt={image.caption || image.news_title}
+                  alt={imageName(image)}
                   loading="lazy"
                   className="size-full object-cover transition-transform hover:scale-105"
                 />
               </button>
               <div className="flex flex-1 flex-col gap-1 p-3 text-xs">
                 <span className="font-semibold uppercase tracking-[0.15em] text-mandat-red-bright">
-                  {image.kind === 'cover' ? 'Обкладинка' : 'Фото'}
+                  {KIND_LABELS[image.kind]}
                 </span>
                 {image.caption && <p className="text-sm text-mandat-text">{image.caption}</p>}
                 {image.author && <p className="text-mandat-muted">Автор: {image.author}</p>}
                 <p className="text-mandat-muted">
-                  {image.news_title} · {formatDate(image.news_created_at)}
+                  {[image.news_title, formatDate(image.news_created_at)].filter(Boolean).join(' · ')}
                 </p>
                 <div className="mt-auto flex flex-wrap gap-2 pt-2">{actions(image)}</div>
               </div>
@@ -136,13 +147,14 @@ export default function ImageArchive({ onPick }: ImageArchiveProps) {
           {preview && (
             <>
               <DialogHeader>
-                <DialogTitle>{preview.caption || preview.news_title}</DialogTitle>
+                <DialogTitle>{imageName(preview)}</DialogTitle>
                 <DialogDescription className="text-mandat-muted">
-                  {preview.author ? `Автор: ${preview.author} · ` : ''}
-                  {preview.news_title}
+                  {[preview.author && `Автор: ${preview.author}`, preview.news_title || KIND_LABELS[preview.kind]]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </DialogDescription>
               </DialogHeader>
-              <img src={preview.url} alt={preview.caption || preview.news_title} className="w-full bg-mandat-bg" />
+              <img src={preview.url} alt={imageName(preview)} className="w-full bg-mandat-bg" />
               <p className="break-all text-xs text-mandat-muted">{preview.url}</p>
               <div className="flex flex-wrap gap-2">{actions(preview)}</div>
             </>
@@ -151,6 +163,10 @@ export default function ImageArchive({ onPick }: ImageArchiveProps) {
       </Dialog>
     </div>
   )
+}
+
+function imageName(image: ArchiveImage): string {
+  return image.caption || image.news_title || 'Зображення з архіву'
 }
 
 function formatDate(value: string): string {
