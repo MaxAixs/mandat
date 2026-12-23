@@ -19,10 +19,13 @@ http:
     - http://localhost:5173
     - http://localhost:3000
     - http://localhost:3001
-  # CF-Connecting-IP is trusted only on requests coming from these addresses:
-  # Cloudflare's published ranges (https://www.cloudflare.com/ips/, 2026-11-16).
-  # Add any reverse proxy that sits between Cloudflare and the API.
+  # X-Forwarded-For is trusted only on requests coming from these addresses:
+  # Docker's private networks (Caddy reaches the app over one) and Cloudflare's
+  # published ranges (https://www.cloudflare.com/ips/, 2026-11-16), which
+  # deploy/Caddyfile must list too.
   trusted_proxies:
+    - 172.16.0.0/12
+    - 192.168.0.0/16
     - 173.245.48.0/20
     - 103.21.244.0/22
     - 103.22.200.0/22
@@ -46,7 +49,7 @@ http:
     - 2a06:98c0::/29
     - 2c0f:f248::/32
   client_ip_headers:
-    - CF-Connecting-IP
+    - X-Forwarded-For
 
 db:
   host: db
