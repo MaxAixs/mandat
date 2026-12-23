@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-article-telegram-post-tests"
+  },
+  "include": ["../article-telegram-post.test.tsx", "../../src/components/ArticleTelegramPost.tsx", "assets.d.ts"]
+}

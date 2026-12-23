@@ -66,6 +66,10 @@ export const en: Dictionary = {
     tags: 'Tags',
     close: 'Close',
     video: (title) => `Video: ${title}`,
+    telegramPost: 'Telegram post',
+    telegramOpen: 'Open the post in Telegram',
+    telegramSubscribe: 'Subscribe to',
+    telegramChannel: 'the Mandat channel on Telegram',
   },
   home: {
     currencies: 'Exchange rates',

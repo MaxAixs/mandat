@@ -56,6 +56,13 @@ export interface Dictionary {
     tags: string
     close: string
     video: (title: string) => string
+    /** Accessible name of an embedded Telegram post. */
+    telegramPost: string
+    /** Link shown until the post loads. */
+    telegramOpen: string
+    /** The line below the post: «Підписуйтеся на» and the link to our channel. */
+    telegramSubscribe: string
+    telegramChannel: string
   }
   home: {
     currencies: string

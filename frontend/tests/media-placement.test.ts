@@ -6,7 +6,11 @@ interface MediaModule {
   splitTopLevelBlocks: (html: string) => string[]
 }
 
-type MediaSegment = { type: 'text'; html: string } | { type: 'video' } | { type: 'image'; index: number }
+type MediaSegment =
+  | { type: 'text'; html: string }
+  | { type: 'video' }
+  | { type: 'image'; index: number }
+  | { type: 'telegram'; post: string }
 
 // splitTopLevelBlocks is new: a variable path keeps RED a runtime failure.
 const modulePath: string = '../src/lib/media-placement'
@@ -219,6 +223,58 @@ const markerCases: typeof cases = [
 ]
 
 for (const { name, html, video: hasVideo, images, expected } of markerCases) {
+  test(`placeMedia: ${name}`, async () => {
+    const { placeMedia } = await load()
+
+    assert.deepEqual(placeMedia(html, { hasVideo, imageCount: images }), expected)
+  })
+}
+
+const T = (post: string) => `<figure data-telegram="${post}"></figure>`
+const post = (value = 'mandat_ua/1969'): MediaSegment => ({ type: 'telegram', post: value })
+
+const telegramCases: typeof cases = [
+  { name: 'a Telegram post first', html: T('mandat_ua/1969') + P('A', 'B'), video: false, images: 0, expected: [post(), text('A', 'B')] },
+  { name: 'a Telegram post last', html: P('A', 'B') + T('mandat_ua/1969'), video: false, images: 0, expected: [text('A', 'B'), post()] },
+  {
+    name: 'two Telegram posts in the middle',
+    html: P('A') + T('mandat_ua/1969') + P('B') + T('durov/5') + P('C'),
+    video: false,
+    images: 0,
+    expected: [text('A'), post(), text('B'), post('durov/5'), text('C')],
+  },
+  {
+    name: 'a Telegram post before a marked photo',
+    html: P('A') + T('mandat_ua/1969') + M(1) + P('B'),
+    video: false,
+    images: 1,
+    expected: [text('A'), post(), image(0), text('B')],
+  },
+  {
+    name: 'a Telegram post after a marked photo',
+    html: P('A') + M(1) + T('mandat_ua/1969') + P('B'),
+    video: false,
+    images: 1,
+    expected: [text('A'), image(0), post(), text('B')],
+  },
+  {
+    name: 'a Telegram post is no line for the video and the unmarked photos',
+    html: P('P1') + T('mandat_ua/1969') + P('P2', 'P3', 'P4'),
+    video: true,
+    images: 2,
+    expected: [text('P1'), post(), image(0), text('P2'), video(), text('P3'), image(1), text('P4')],
+  },
+  {
+    name: 'a Telegram post stays right after a heading',
+    html: `${P('A')}<h2>T</h2>${T('mandat_ua/1969')}${P('B')}`,
+    video: false,
+    images: 0,
+    expected: [{ type: 'text', html: '<p>A</p><h2>T</h2>' }, post(), text('B')],
+  },
+  { name: 'only a Telegram post', html: T('mandat_ua/1969'), video: false, images: 0, expected: [post()] },
+]
+
+for (const { name, html, video: hasVideo, images, expected } of telegramCases) {
   test(`placeMedia: ${name}`, async () => {
     const { placeMedia } = await load()
 

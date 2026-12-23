@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
-import { Bold, Heading2, Heading3, ImagePlus, Italic, Link2, Minus, Quote } from 'lucide-react'
+import { Bold, Heading2, Heading3, ImagePlus, Italic, Link2, Minus, Quote, Send } from 'lucide-react'
 
+import MarkerActions, { MarkerButton } from '@/components/admin/MarkerActions'
+import TelegramPostPanel from '@/components/admin/TelegramPostPanel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -17,20 +19,31 @@ import {
 import {
   blockBeside,
   caretNextTo,
-  decoratePhotos,
-  findPhoto,
+  decorateMarkers,
+  findMarker,
   forgetSplits,
-  insertPhoto,
-  movePhoto,
+  insertMarker,
+  markerKey,
+  moveMarker,
   photosChange,
   placeAtCaret,
   placeAtHeight,
-  removePhoto,
+  removeMarker,
   selectedMarker,
   takeOut,
   type EditorPhoto,
+  type MarkerKey,
 } from '@/lib/editor-photos'
-import { escapeHtml, normalizeLinkUrl, photoMarker, renumberPhotos, sanitizeEditorHtml } from '@/lib/rich-text'
+import {
+  escapeHtml,
+  markerHtml,
+  normalizeLinkUrl,
+  photoMarker,
+  renumberPhotos,
+  sanitizeEditorHtml,
+  telegramMarker,
+  telegramPosts,
+} from '@/lib/rich-text'
 import { cn } from '@/lib/utils'
 
 const EMPTY_BODY = '<p><br></p>'
@@ -53,7 +66,7 @@ interface RichTextEditorProps {
   onChange: (html: string) => void
   placeholder?: string
   invalid?: boolean
-  /** The article's photos in order; with them the author can place each one in the text. */
+  /** The article's photos in order; with them the author can place photos and Telegram posts in the text. */
   photos?: EditorPhoto[]
 }
 
@@ -69,7 +82,7 @@ const noFormat: FormatState = { bold: false, italic: false, heading: '', quote: 
 
 /**
  * RichTextEditor edits the article body: bold, italic, links, H2/H3, «…» quotes, an em dash and
- * the places of the article's photos.
+ * the places of the article's photos and Telegram posts.
  * Commands go through document.execCommand, so the browser's typing state keeps working; undo has
  * its own history. Whatever the browser makes of the markup, onChange gets only allowlisted HTML.
  */
@@ -93,9 +106,9 @@ export default function RichTextEditor({
   const [linkUrl, setLinkUrl] = useState<string | null>(null)
   const [linkError, setLinkError] = useState(false)
   const photosRef = useRef(photos)
-  const [photosOpen, setPhotosOpen] = useState(false)
-  // The number of the marker being dragged, and the height of the line showing where it lands.
-  const draggedRef = useRef<number | null>(null)
+  const [mediaPanel, setMediaPanel] = useState<MarkerKey['kind'] | null>(null)
+  // The marker being dragged, and the height of the line showing where it lands.
+  const draggedRef = useRef<MarkerKey | null>(null)
   const [dropTop, setDropTop] = useState<number | null>(null)
 
   useLayoutEffect(() => {
@@ -115,13 +128,13 @@ export default function RichTextEditor({
       shownRef.current = renumberPhotos(shownRef.current, next)
     }
     if (shownRef.current === value) {
-      decoratePhotos(editor, photos ?? NO_PHOTOS)
+      decorateMarkers(editor, photos ?? NO_PHOTOS)
       if (historyRef.current) refreshState(historyRef.current, editor)
 
       return
     }
     editor.innerHTML = sanitizeEditorHtml(value) || EMPTY_BODY
-    decoratePhotos(editor, photos ?? NO_PHOTOS)
+    decorateMarkers(editor, photos ?? NO_PHOTOS)
     shownRef.current = value
     rangeRef.current = null
     historyRef.current = startHistory(editor)
@@ -160,7 +173,7 @@ export default function RichTextEditor({
     (direction: 'undo' | 'redo') => {
       const editor = editorRef.current
       if (!editor || !historyRef.current || !travel(historyRef.current, editor, direction)) return
-      decoratePhotos(editor, photos ?? NO_PHOTOS)
+      decorateMarkers(editor, photos ?? NO_PHOTOS)
       emit(editor)
     },
     [emit, photos],
@@ -180,7 +193,7 @@ export default function RichTextEditor({
       const range = window.getSelection()?.rangeCount ? window.getSelection()?.getRangeAt(0) : undefined
       if (!range) return
       const { heading, quote } = readFormat(editor, range)
-      // Typing must not replace a selected photo.
+      // Typing must not replace a selected photo or post.
       const blocked =
         selectedMarker(editor, range) !== null ||
         (event.inputType.startsWith('format') &&
@@ -202,7 +215,7 @@ export default function RichTextEditor({
     const editor = event.currentTarget
     const inputType = (event.nativeEvent as InputEvent).inputType
     tidyEditor(editor, inputType)
-    decoratePhotos(editor, photos ?? NO_PHOTOS)
+    decorateMarkers(editor, photos ?? NO_PHOTOS)
     if (historyRef.current) recordEdit(historyRef.current, editor, editor.innerHTML.replace(MARKERS, ''), inputType)
     emit(editor)
   }
@@ -236,7 +249,7 @@ export default function RichTextEditor({
   // A click on a marker selects it: browsers would leave the caret inside, where nothing works.
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Element)) return
-    const figure = event.target.closest('figure[data-photo]')
+    const figure = event.target.closest('figure')
     const range = document.createRange()
     if (figure) {
       range.selectNode(figure)
@@ -346,19 +359,32 @@ export default function RichTextEditor({
     takeMarker(target.editor, QUOTE_END)
   }
 
-  // changePhotos runs a change of the markers as one edit and shows the marker it was about.
-  const changePhotos = (photo: number, change: (editor: HTMLDivElement, range: Range) => void) => {
+  // changeMarker runs a change of the markers as one edit and shows the marker it was about.
+  const changeMarker = (key: MarkerKey, change: (editor: HTMLDivElement, range: Range) => void) => {
     const target = focusEditor()
     if (!target) return
     keepSelection(target.editor, () => change(target.editor, target.range))
     target.editor.dispatchEvent(new Event('input', { bubbles: true }))
-    findPhoto(target.editor, photo)?.scrollIntoView({ block: 'nearest' })
+    findMarker(target.editor, key)?.scrollIntoView({ block: 'nearest' })
   }
 
+  const placeHere = (key: MarkerKey) =>
+    changeMarker(key, (editor, range) => insertMarker(editor, key, placeAtCaret(editor, range)))
+
+  const markerActions = (key: MarkerKey, marker: string, target: string) => (
+    <MarkerActions
+      target={target}
+      first={value.startsWith(marker)}
+      last={value.endsWith(marker)}
+      onMove={(direction) => changeMarker(key, (editor) => moveMarker(editor, key, direction))}
+      onRemove={() => changeMarker(key, (editor) => removeMarker(editor, key))}
+    />
+  )
+
   const handleDragStart = (event: DragEvent<HTMLDivElement>) => {
-    const figure = event.target instanceof Element ? event.target.closest<HTMLElement>('figure[data-photo]') : null
-    draggedRef.current = figure ? Number(figure.dataset.photo) : null
-    if (!figure) return
+    const figure = event.target instanceof Element ? event.target.closest<HTMLElement>('figure') : null
+    draggedRef.current = markerKey(figure)
+    if (!draggedRef.current) return
     // Firefox starts a drag only with some data.
     event.dataTransfer.setData('text/plain', '')
     event.dataTransfer.effectAllowed = 'move'
@@ -373,11 +399,11 @@ export default function RichTextEditor({
   }
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    const photo = draggedRef.current
-    if (photo === null) return
+    const dragged = draggedRef.current
+    if (dragged === null) return
     event.preventDefault()
     const { place } = placeAtHeight(event.currentTarget, event.clientY)
-    changePhotos(photo, (editor) => insertPhoto(editor, photo, place))
+    changeMarker(dragged, (editor) => insertMarker(editor, dragged, place))
     endDrag()
   }
 
@@ -386,11 +412,13 @@ export default function RichTextEditor({
     setDropTop(null)
   }
 
-  const handlePhotosKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const toggleMediaPanel = (kind: MarkerKey['kind']) => setMediaPanel((open) => (open === kind ? null : kind))
+
+  const handleMediaPanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Escape') return
     event.preventDefault()
     event.stopPropagation()
-    setPhotosOpen(false)
+    setMediaPanel(null)
     focusEditor()
   }
 
@@ -475,16 +503,28 @@ export default function RichTextEditor({
         <ToolButton label="Цитата" icon={<Quote />} onPress={toggleQuote} pressed={format.quote} />
         <ToolButton label="Тире" icon={<Minus />} onPress={() => insertText(EM_DASH)} />
         {photos && (
-          <ToolButton label="Фото" icon={<ImagePlus />} onPress={() => setPhotosOpen((open) => !open)} expanded={photosOpen} />
+          <>
+            <ToolButton label="Фото" icon={<ImagePlus />} onPress={() => toggleMediaPanel('photo')} expanded={mediaPanel === 'photo'} />
+            <ToolButton label="Telegram" icon={<Send />} onPress={() => toggleMediaPanel('telegram')} expanded={mediaPanel === 'telegram'} />
+          </>
         )}
       </div>
 
-      {photos && photosOpen && (
+      {photos && mediaPanel === 'telegram' && (
+        <TelegramPostPanel
+          posts={telegramPosts(value)}
+          onInsert={(post) => placeHere({ kind: 'telegram', value: post })}
+          onKeyDown={handleMediaPanelKeyDown}
+          renderActions={(post) => markerActions({ kind: 'telegram', value: post }, telegramMarker(post), `допис ${post}`)}
+        />
+      )}
+
+      {photos && mediaPanel === 'photo' && (
         <div
           role="group"
           aria-label="Фото в тексті"
           data-editor-panel=""
-          onKeyDown={handlePhotosKeyDown}
+          onKeyDown={handleMediaPanelKeyDown}
           className="space-y-2 border-b border-mandat-line p-2 text-xs"
         >
           {photos.length === 0 ? (
@@ -498,6 +538,7 @@ export default function RichTextEditor({
                 {photos.map((photo, index) => {
                   const number = index + 1
                   const placed = value.includes(photoMarker(number))
+                  const key: MarkerKey = { kind: 'photo', value: String(number) }
 
                   return (
                     <li key={number} className="flex flex-wrap items-center gap-2 bg-mandat-surface p-1.5">
@@ -511,34 +552,8 @@ export default function RichTextEditor({
                         </div>
                         {photo.caption && <div className="line-clamp-1 text-mandat-muted">{photo.caption}</div>}
                       </div>
-                      <PhotoButton
-                        label="Поставити тут"
-                        photo={number}
-                        onPress={() =>
-                          changePhotos(number, (editor, range) => insertPhoto(editor, number, placeAtCaret(editor, range)))
-                        }
-                      />
-                      {placed && (
-                        <>
-                          <PhotoButton
-                            label="Вище"
-                            photo={number}
-                            disabled={value.startsWith(photoMarker(number))}
-                            onPress={() => changePhotos(number, (editor) => movePhoto(editor, number, 'up'))}
-                          />
-                          <PhotoButton
-                            label="Нижче"
-                            photo={number}
-                            disabled={value.endsWith(photoMarker(number))}
-                            onPress={() => changePhotos(number, (editor) => movePhoto(editor, number, 'down'))}
-                          />
-                          <PhotoButton
-                            label="Прибрати з тексту"
-                            photo={number}
-                            onPress={() => changePhotos(number, (editor) => removePhoto(editor, number))}
-                          />
-                        </>
-                      )}
+                      <MarkerButton label="Поставити тут" target={`фото ${number}`} onPress={() => placeHere(key)} />
+                      {placed && markerActions(key, photoMarker(number), `фото ${number}`)}
                     </li>
                   )
                 })}
@@ -662,28 +677,6 @@ function ToolButton({ label, icon, onPress, pressed, expanded, disabled = false 
   )
 }
 
-interface PhotoButtonProps {
-  label: string
-  photo: number
-  onPress: () => void
-  disabled?: boolean
-}
-
-function PhotoButton({ label, photo, onPress, disabled }: PhotoButtonProps) {
-  return (
-    <button
-      type="button"
-      aria-label={`${label}: фото ${photo}`}
-      disabled={disabled}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onPress}
-      className="border border-mandat-line px-2 py-1 text-mandat-text transition-colors hover:bg-mandat-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
-    >
-      {label}
-    </button>
-  )
-}
-
 // setUpCommands makes Enter start a <p> and formatting use tags rather than styles.
 function setUpCommands() {
   document.execCommand('defaultParagraphSeparator', false, 'p')
@@ -750,7 +743,7 @@ function quoteHtml(range: Range): string | null {
     content.append(wrapper)
   }
   content.querySelectorAll('q').forEach(unwrap)
-  // The label of a photo marker is not text.
+  // The label of a marker is not text.
   content.querySelectorAll('figure').forEach((figure) => figure.replaceChildren())
   const text = content.textContent ?? ''
   if (!text.trim()) return null
@@ -765,7 +758,7 @@ function quoteHtml(range: Range): string | null {
 
   return Array.from(content.children)
     .map((block) => {
-      if (block.matches('figure')) return photoMarker(Number(block.getAttribute('data-photo')))
+      if (block.matches('figure')) return markerHtml(block)
       const index = blocks.indexOf(block)
       if (index < 0) return ''
       const tag = block.tagName.toLowerCase()

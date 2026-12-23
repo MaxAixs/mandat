@@ -9,6 +9,8 @@ interface RichText {
   normalizeLinkUrl: (raw: string) => string | null
   sanitizeEditorHtml: (html: string) => string
   renumberPhotos: (html: string, next: (photo: number) => number | null) => string
+  telegramMarker: (post: string) => string
+  parseTelegramPost: (raw: string) => string | null
 }
 
 // src/lib/rich-text.ts does not exist yet; the variable path keeps RED a runtime failure.
@@ -209,4 +211,110 @@ describe('sanitizeEditorHtml', () => {
       assert.equal(sanitizeEditorHtml(input), expected)
     })
   }
+})
+
+const telegram = (post: string) => `<figure data-telegram="${post}"></figure>`
+const POST = 'mandat_ua/1969'
+
+test('telegramMarker is the figure block of a post', async () => {
+  const { telegramMarker } = await load()
+
+  assert.equal(telegramMarker(POST), telegram(POST))
+})
+
+describe('parseTelegramPost', () => {
+  const longest = `a${'b'.repeat(31)}`
+  const accepted: Array<[string, string]> = [
+    ['https://t.me/mandat_ua/1969', POST],
+    ['http://t.me/mandat_ua/1969', POST],
+    ['t.me/mandat_ua/1969', POST],
+    ['www.t.me/mandat_ua/1969', POST],
+    ['https://www.telegram.me/mandat_ua/1969', POST],
+    ['telegram.me/mandat_ua/1969', POST],
+    ['https://t.me/s/mandat_ua/1969', POST],
+    ['https://t.me/mandat_ua/1969/', POST],
+    ['https://t.me/mandat_ua/1969?single', POST],
+    ['https://t.me/mandat_ua/1969#top', POST],
+    ['  https://t.me/mandat_ua/1969\n', POST],
+    ['t.me/Abcd/1', 'abcd/1'],
+    [`t.me/${longest}/9999999999`, `${longest}/9999999999`],
+  ]
+  const refused = [
+    '',
+    'mandat_ua/1969',
+    'https://t.me/mandat_ua',
+    'https://t.me/s/mandat_ua',
+    'https://t.me/c/1234567890/12',
+    'https://t.me/mandat_ua/12/34',
+    'https://t.me/+AbCdEfGh12',
+    'https://t.me/joinchat/AbCdEfGh12',
+    'https://example.com/mandat_ua/1969',
+    'https://t.me.evil.example/mandat_ua/1969',
+    'https://evil.example/t.me/mandat_ua/1969',
+    'ftp://t.me/mandat_ua/1969',
+    't.me/abc/1',
+    `t.me/a${'b'.repeat(32)}/1`,
+    't.me/1mandat/1',
+    't.me/man-dat/1',
+    't.me/mandat_ua/0',
+    't.me/mandat_ua/0012',
+    't.me/mandat_ua/12345678901',
+    't.me/mandat_ua/12a',
+  ]
+
+  for (const [input, expected] of [...accepted, ...refused.map((link) => [link, null] as const)]) {
+    test(`${expected ? 'accepts' : 'refuses'} ${JSON.stringify(input)}`, async () => {
+      const { parseTelegramPost } = await load()
+
+      assert.equal(parseTelegramPost(input), expected)
+    })
+  }
+})
+
+describe('sanitizeEditorHtml with Telegram markers', () => {
+  const invalid = ['', 'mandat_ua', 'abc/1', 'mandat_ua/0', 'c/123/4', 'https://t.me/mandat_ua/1', 'mandat_ua/1?x']
+  const cases = [
+    {
+      name: 'keeps a marker as a block and drops the attributes and label of the editor',
+      input: `<p>a</p><figure data-telegram="${POST}" contenteditable="false" draggable="true"><figcaption>Telegram · t.me/${POST}</figcaption></figure><p>b</p>`,
+      expected: `<p>a</p>${telegram(POST)}<p>b</p>`,
+    },
+    {
+      name: 'splits a paragraph around a nested marker',
+      input: `<p>a${telegram(POST)}b</p>`,
+      expected: `<p>a</p>${telegram(POST)}<p>b</p>`,
+    },
+    {
+      name: 'drops figures with any other value',
+      input: `<p>a</p>${invalid.map(telegram).join('')}`,
+      expected: '<p>a</p>',
+    },
+    {
+      name: 'keeps only the first marker of a post',
+      input: `${telegram(POST)}<p>a</p>${telegram(POST)}${telegram('durov/5')}`,
+      expected: `${telegram(POST)}<p>a</p>${telegram('durov/5')}`,
+    },
+    {
+      name: 'keeps Telegram and photo markers together',
+      input: `${marker(1)}${telegram(POST)}<p>a</p>${telegram('mandat_ua/1')}${marker(2)}${telegram(POST)}${marker(1)}`,
+      expected: `${marker(1)}${telegram(POST)}<p>a</p>${telegram('mandat_ua/1')}${marker(2)}`,
+    },
+  ]
+
+  for (const { name, input, expected } of cases) {
+    test(name, async () => {
+      const { sanitizeEditorHtml } = await load()
+
+      assert.equal(sanitizeEditorHtml(input), expected)
+    })
+  }
+})
+
+test('renumberPhotos leaves Telegram markers alone', async () => {
+  const { renumberPhotos } = await load()
+
+  assert.equal(
+    renumberPhotos(`${telegram(POST)}${marker(1)}<p>a</p>${telegram('mandat_ua/1')}`, () => null),
+    `${telegram(POST)}<p>a</p>${telegram('mandat_ua/1')}`,
+  )
 })

@@ -1,9 +1,13 @@
 // A relative import keeps this module loadable by the node:test suites without the alias.
 import { hasVisibleText } from './rich-text'
 
-export type MediaSegment = { type: 'text'; html: string } | { type: 'video' } | { type: 'image'; index: number }
+export type MediaSegment =
+  | { type: 'text'; html: string }
+  | { type: 'video' }
+  | { type: 'image'; index: number }
+  | { type: 'telegram'; post: string }
 
-const PHOTO_MARKER = /<figure data-photo="(\d+)"><\/figure>/
+const MARKER = /<figure data-(photo|telegram)="([^"]+)"><\/figure>/
 
 // splitTopLevelBlocks cuts sanitized article HTML into its p, h2 and h3 blocks, which never
 // nest. Text outside a block is kept as a block of its own; blocks without text are dropped.
@@ -19,9 +23,10 @@ interface Line {
   breaks: string
 }
 
-// placeMedia lays the article HTML out with its media: a marked image where the author put its
-// marker, the video after the middle line, and the k unmarked images evenly, the i-th after line
-// round(i * n / (k + 1)). At one gap marked images come first, then the video. Lines are the blocks and the parts of a <p> between <br>s: older articles have one <br> per
+// placeMedia lays the article HTML out with its media: a marked image or Telegram post where the
+// author put its marker, the video after the middle line, and the k unmarked images evenly, the
+// i-th after line round(i * n / (k + 1)). At one gap marked media come first, then the video.
+// Lines are the blocks and the parts of a <p> between <br>s: older articles have one <br> per
 // paragraph. Media inside such a <p> splits it in two; media never parts a heading from its text.
 export function placeMedia(html: string, media: { hasVideo: boolean; imageCount: number }): MediaSegment[] {
   const lines: Line[] = []
@@ -30,14 +35,18 @@ export function placeMedia(html: string, media: { hasVideo: boolean; imageCount:
     mediaAtGap.set(gap, [...(mediaAtGap.get(gap) ?? []), segment])
   }
 
-  // Splitting by the marker puts the photo numbers at the odd places.
+  // Splitting by the marker gives a text, the kind and the value of the next marker, a text, and so on.
   const unmarked = new Set(Array.from({ length: media.imageCount }, (_, index) => index))
   let blocks = 0
-  html.split(PHOTO_MARKER).forEach((part, position) => {
-    if (position % 2 === 0) {
+  html.split(MARKER).forEach((part, position, parts) => {
+    if (position % 3 === 0) {
       const texts = splitTopLevelBlocks(part)
       lines.push(...texts.flatMap((text, index) => splitLines(text, blocks + index)))
       blocks += texts.length
+    } else if (position % 3 === 1) {
+      return
+    } else if (parts[position - 1] === 'telegram') {
+      addAt(lines.length, { type: 'telegram', post: part })
     } else if (unmarked.delete(Number(part) - 1)) {
       addAt(lines.length, { type: 'image', index: Number(part) - 1 })
     }

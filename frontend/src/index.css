@@ -366,8 +366,9 @@
     font-style: italic;
   }
 
-  /* The place of a photo in the editor; the public page shows the photo itself instead. */
-  .article-body figure[data-photo] {
+  /* The place of a photo or a Telegram post in the editor; the public page shows the media itself instead. */
+  .article-body figure[data-photo],
+  .article-body figure[data-telegram] {
     display: flex;
     align-items: center;
     gap: 0.75rem;

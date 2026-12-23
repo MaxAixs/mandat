@@ -1,6 +1,7 @@
 // The article body is HTML with a small allowlist: p, h2, h3 blocks holding strong, em, q, a
 // and br. A <figure data-photo="N"></figure> block marks the place of the article's photo N,
-// counted from 1. The backend (internal/richtext) sanitizes every save and stays authoritative.
+// counted from 1, and <figure data-telegram="channel/id"></figure> a Telegram post. The backend
+// (internal/richtext) sanitizes every save and stays authoritative.
 
 /** Attributes of a link that leaves the site; they mirror the backend. */
 const EXTERNAL_ATTRIBUTES = ' target="_blank" rel="noopener noreferrer"'
@@ -23,6 +24,38 @@ export function htmlToText(html: string): string {
 /** photoMarker is the block that marks the place of an article photo. */
 export function photoMarker(photo: number): string {
   return `<figure data-photo="${photo}"></figure>`
+}
+
+const TELEGRAM_POST = /^[a-z][a-z\d_]{3,31}\/[1-9]\d{0,9}$/i
+
+/** telegramMarker is the block that marks the place of a Telegram post, named channel/id. */
+export function telegramMarker(post: string): string {
+  return `<figure data-telegram="${post}"></figure>`
+}
+
+/** telegramPosts lists the posts marked in the article text, in order. */
+export function telegramPosts(html: string): string[] {
+  return Array.from(html.matchAll(/<figure data-telegram="([^"]+)"><\/figure>/g), (match) => match[1])
+}
+
+/**
+ * parseTelegramPost returns channel/id of a link to a post of a public channel; anything else is
+ * null. Telegram ignores the case of channel names, so they are kept in lower case.
+ */
+export function parseTelegramPost(raw: string): string | null {
+  const path = /^(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.me\/(?:s\/)?([^?#]*?)\/?(?:[?#].*)?$/i.exec(raw.trim())?.[1]
+
+  return path && TELEGRAM_POST.test(path) ? path.toLowerCase() : null
+}
+
+/** markerHtml returns the clean marker of a photo or Telegram block, or '' for any other element. */
+export function markerHtml(element: Element): string {
+  if (element.tagName !== 'FIGURE') return ''
+  const photo = element.getAttribute('data-photo') ?? ''
+  const post = element.getAttribute('data-telegram') ?? ''
+  if (PHOTO_NUMBER.test(photo)) return photoMarker(Number(photo))
+
+  return TELEGRAM_POST.test(post) ? telegramMarker(post.toLowerCase()) : ''
 }
 
 /**
@@ -78,7 +111,7 @@ export function sanitizeEditorHtml(html: string): string {
 
   let result = ''
   let inline = ''
-  const photos = new Set<string>()
+  const markers = new Set<string>()
   const flush = (tag: string) => {
     // A browser keeps a trailing <br> as the caret placeholder of a block.
     const content = inline.replace(/(?:\s*<br>)+\s*$/, '')
@@ -89,11 +122,11 @@ export function sanitizeEditorHtml(html: string): string {
     for (const node of Array.from(parent.childNodes)) {
       if (!isElement(node) || (!node.matches(BLOCK_SELECTOR) && !node.querySelector(BLOCK_SELECTOR))) {
         inline += renderInline(node)
-      } else if (node.tagName === 'FIGURE' && PHOTO_NUMBER.test(node.getAttribute('data-photo') ?? '')) {
-        const photo = node.getAttribute('data-photo') as string
+      } else if (markerHtml(node)) {
+        const marker = markerHtml(node)
         flush(tag)
-        if (!photos.has(photo)) result += photoMarker(Number(photo))
-        photos.add(photo)
+        if (!markers.has(marker)) result += marker
+        markers.add(marker)
       } else if (node.matches(BLOCK_SELECTOR)) {
         flush(tag)
         const blockTag = HEADING_TAGS[node.tagName] ?? 'p'

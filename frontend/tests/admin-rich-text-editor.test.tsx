@@ -1866,3 +1866,280 @@ test('a triple click keeps a selection that is not collapsed', async () => {
 
   assert.equal(window.getSelection()!.toString(), 'two')
 })
+
+// --- Telegram posts ---
+
+const POST = 'mandat_ua/1969'
+const POST_LINK = `https://t.me/${POST}`
+const tg = (post: string) => `<figure data-telegram="${post}"></figure>`
+
+const telegramPanel = () => document.querySelector<HTMLElement>('[role="group"][aria-label="Допис Telegram"]')
+
+function telegramInput(): HTMLInputElement {
+  if (!telegramPanel()) press('Telegram')
+  const input = telegramPanel()?.querySelector<HTMLInputElement>('input[aria-label="Посилання на допис Telegram"]')
+  assert.ok(input, `expected the post link input in:\n${document.body.innerHTML}`)
+  return input
+}
+
+// typePostLink fills the input and drops the document selection, as a browser does on focus moving there.
+function typePostLink(link: string): HTMLInputElement {
+  const input = telegramInput()
+  act(() => {
+    input.focus()
+    window.getSelection()!.removeAllRanges()
+    document.dispatchEvent(new window.Event('selectionchange'))
+  })
+  changeInput(input, link)
+  return input
+}
+
+function insertPost(link: string): void {
+  typePostLink(link)
+  click(buttonByText('Вставити'))
+}
+
+function postButton(label: string): HTMLButtonElement {
+  if (!telegramPanel()) press('Telegram')
+  const button = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+  assert.ok(button, `expected the «${label}» button in:\n${telegramPanel()?.outerHTML}`)
+  return button
+}
+
+function postFigure(editor: HTMLElement, post = POST): HTMLElement {
+  const figure = editor.querySelector<HTMLElement>(`figure[data-telegram="${post}"]`)
+  assert.ok(figure, `expected the marker of ${post} in ${editor.innerHTML}`)
+  return figure
+}
+
+test('RichTextEditor without photos has no «Telegram» button', async () => {
+  await mountEditor('<p>a</p>')
+  assert.equal(document.querySelector('[role="toolbar"] button[aria-label="Telegram"]'), null)
+  await unmount()
+
+  await mountEditor('<p>a</p>', { photos: [] })
+  assert.equal(tool('Telegram').type, 'button')
+})
+
+test('«Telegram» opens and closes the panel and tells so, and Escape closes it', async () => {
+  const { changes } = await mountEditor('<p>a</p>', { photos: PHOTOS })
+  assert.equal(tool('Telegram').getAttribute('aria-expanded'), 'false')
+  assert.equal(telegramPanel(), null)
+
+  press('Telegram')
+  assert.equal(tool('Telegram').getAttribute('aria-expanded'), 'true')
+  assert.ok(telegramPanel(), 'the panel is open')
+
+  press('Telegram')
+  assert.equal(tool('Telegram').getAttribute('aria-expanded'), 'false')
+  assert.equal(telegramPanel(), null)
+
+  pressKey(telegramInput(), 'Escape')
+  assert.equal(telegramPanel(), null)
+  assert.deepEqual(changes, [])
+})
+
+for (const [name, initial, caret, expected] of [
+  ['after the block with the caret', '<p>a</p><p>b</p>', 'a', `<p>a</p>${tg(POST)}<p>b</p>`],
+  ['after the line with the caret', '<p>one<br>two</p>', 'one', `<p>one</p>${tg(POST)}<p>two</p>`],
+] as const) {
+  for (const way of ['«Вставити»', 'Enter'] as const) {
+    test(`${way} puts the post ${name}, empties the input and keeps the panel open`, async () => {
+      const { editor, last, changes } = await mountEditor(initial, { photos: PHOTOS })
+      caretAfter(editor, caret)
+
+      if (way === 'Enter') {
+        const event = pressKey(typePostLink(POST_LINK), 'Enter')
+        assert.equal(event.defaultPrevented, true, 'Enter must not submit the form')
+      } else {
+        insertPost(POST_LINK)
+      }
+
+      assert.equal(last(), expected)
+      assert.equal(changes.length, 1)
+      postFigure(editor)
+      assert.equal(telegramInput().value, '')
+      assert.equal(telegramPanel()?.querySelector('[role="alert"]') ?? null, null)
+    })
+  }
+}
+
+test('removing a post put between two lines joins their paragraph again', async () => {
+  const { editor, last } = await mountEditor('<p>one<br>two</p>', { photos: PHOTOS })
+  caretAfter(editor, 'one')
+  insertPost(`t.me/Mandat_UA/1969`)
+  assert.equal(last(), `<p>one</p>${tg(POST)}<p>two</p>`)
+
+  click(postButton(`Прибрати з тексту: допис ${POST}`))
+
+  assert.equal(last(), '<p>one<br>two</p>')
+})
+
+test('a wrong link shows an alert and changes nothing', async () => {
+  const { editor, changes } = await mountEditor('<p>a</p>', { photos: PHOTOS })
+  const before = editor.innerHTML
+
+  insertPost('https://t.me/mandat_ua')
+
+  assert.ok(telegramPanel()?.querySelector('[role="alert"]'), `expected an alert in:\n${document.body.innerHTML}`)
+  assert.equal(editor.innerHTML, before)
+  assert.deepEqual(changes, [])
+})
+
+test('inserting a post that is already in the text moves it, as one undo step', async () => {
+  const initial = `${tg(POST)}<p>a</p><p>b</p>`
+  const { editor, last } = await mountEditor(initial, { photos: PHOTOS })
+  caretAfter(editor, 'b')
+
+  insertPost(`t.me/s/${POST}`)
+
+  assert.equal(last(), `<p>a</p><p>b</p>${tg(POST)}`)
+  assert.equal(editor.querySelectorAll('figure[data-telegram]').length, 1)
+  undo(editor)
+  assert.equal(last(), initial)
+})
+
+test('an insertion is undone and redone', async () => {
+  const { editor, last } = await mountEditor('<p>a</p><p>b</p>', { photos: PHOTOS })
+  caretAfter(editor, 'a')
+  insertPost(POST_LINK)
+
+  undo(editor)
+  assert.equal(last(), '<p>a</p><p>b</p>')
+  assert.equal(editor.querySelector('figure'), null)
+
+  redo(editor)
+  assert.equal(last(), `<p>a</p>${tg(POST)}<p>b</p>`)
+  assert.equal(postFigure(editor).querySelector('figcaption')?.textContent, `Telegram · t.me/${POST}`)
+})
+
+test('a Telegram marker is a labelled block that is not editable', async () => {
+  const { editor } = await mountEditor(`<p>a</p>${tg(POST)}<p>b</p>`, { photos: PHOTOS })
+  const figure = postFigure(editor)
+
+  assert.equal(figure.getAttribute('contenteditable'), 'false')
+  assert.equal(figure.getAttribute('draggable'), 'true')
+  assert.equal(figure.querySelector('figcaption')?.textContent, `Telegram · t.me/${POST}`)
+})
+
+for (const [action, expected] of [
+  ['Вище', `${tg(POST)}<p>a</p><p>b</p>`],
+  ['Нижче', `<p>a</p><p>b</p>${tg(POST)}`],
+  ['Прибрати з тексту', '<p>a</p><p>b</p>'],
+] as const) {
+  test(`«${action}» changes the place of the post as one undo step`, async () => {
+    const initial = `<p>a</p>${tg(POST)}<p>b</p>`
+    const { editor, last } = await mountEditor(initial, { photos: PHOTOS })
+
+    click(postButton(`${action}: допис ${POST}`))
+
+    assert.equal(last(), expected)
+    undo(editor)
+    assert.equal(last(), initial)
+  })
+}
+
+test('dragging a post drops it between the nearest blocks, as one undo step', async () => {
+  const initial = `<p>a</p>${tg(POST)}<p>b</p><p>c</p>`
+  const { editor, changes, last } = await mountEditor(initial, { photos: PHOTOS })
+  const figure = postFigure(editor)
+  stubRect(editor, 0, 400)
+  let top = 0
+  for (const [index, height] of [100, 30, 200, 40].entries()) {
+    stubRect(editor.children[index], top, height)
+    top += height
+  }
+
+  dragEvent(figure, 'dragstart')
+  assert.equal(dragEvent(editor, 'dragover', 500).defaultPrevented, true, 'the editor must accept the drop')
+  dragEvent(editor, 'drop', 500)
+
+  assert.equal(last(), `<p>a</p><p>b</p><p>c</p>${tg(POST)}`)
+  assert.equal(changes.length, 1)
+  undo(editor)
+  assert.equal(last(), initial)
+})
+
+for (const [name, remove] of [
+  ['Backspace at the start of the next paragraph', (editor: HTMLElement) => {
+    caretBefore(editor, 'two')
+    pressKey(editor, 'Backspace')
+  }],
+  ['Delete at the end of the previous paragraph', (editor: HTMLElement) => {
+    caretAfter(editor, 'one')
+    pressKey(editor, 'Delete')
+  }],
+  ['Delete after a click on the post', (editor: HTMLElement) => {
+    click(postFigure(editor))
+    pressKey(editor, 'Delete')
+  }],
+] as const) {
+  test(`${name} removes only the post, as one undo step`, async () => {
+    const initial = `<p>one</p>${tg(POST)}<p>two</p>`
+    const { editor, last } = await mountEditor(initial, { photos: PHOTOS })
+    postFigure(editor)
+
+    remove(editor)
+
+    assert.equal(last(), '<p>one</p><p>two</p>')
+    undo(editor)
+    assert.equal(last(), initial)
+  })
+}
+
+test('a photo and a post side by side are moved and removed each on its own', async () => {
+  const { editor, last } = await mountEditor(`<p>a</p>${marker(1)}${tg(POST)}<p>b</p>`, { photos: PHOTOS })
+  assert.match(editor.querySelector('figure[data-photo="1"] figcaption')?.textContent ?? '', /^Фото 1/)
+  assert.equal(postFigure(editor).querySelector('figcaption')?.textContent, `Telegram · t.me/${POST}`)
+  assert.equal(postFigure(editor).querySelector('img'), null)
+
+  pressPhoto('Нижче: фото 1')
+  assert.equal(last(), `<p>a</p>${tg(POST)}${marker(1)}<p>b</p>`)
+
+  click(postButton(`Нижче: допис ${POST}`))
+  assert.equal(last(), `<p>a</p>${marker(1)}${tg(POST)}<p>b</p>`)
+
+  click(postButton(`Прибрати з тексту: допис ${POST}`))
+  assert.equal(last(), `<p>a</p>${marker(1)}<p>b</p>`)
+})
+
+test('«Цитата» around a post keeps it between the two quote parts', async () => {
+  const { editor, last } = await mountEditor(`<p>a</p>${tg(POST)}<p>b</p>`, { photos: PHOTOS })
+  const [first, second] = Array.from(editor.querySelectorAll('p'), (p) => p.firstChild!)
+  selectAcross(editor, first, second)
+  press('Цитата')
+
+  assert.equal(last(), `<p><q>«a</q></p>${tg(POST)}<p><q>b»</q></p>`)
+})
+
+test('NewsEditorDialog inserts a post without saving or closing, and not into a translation', async () => {
+  const Dialog = await loadDialog()
+  const saved: NewsFormValues[] = []
+  let closed = 0
+  render(
+    <Dialog
+      article={makeArticle({ text: '<p>a</p>' })}
+      onClose={() => (closed += 1)}
+      onSave={(values) => saved.push(values)}
+    />,
+  )
+  await settle()
+  caretAfter(byId('news-text'), 'a')
+
+  const input = typePostLink(POST_LINK)
+  assert.equal(pressKey(input, 'Enter').defaultPrevented, true)
+  assert.equal(saved.length, 0)
+  pressKey(telegramInput(), 'Escape')
+  assert.equal(telegramPanel(), null)
+  assert.equal(closed, 0, 'Escape in the panel must not close the dialog')
+
+  submitForm()
+  assert.equal(saved[0].text, `<p>a</p>${tg(POST)}`)
+
+  const tab = Array.from(document.querySelectorAll('[role="tab"]')).find((t) => t.textContent?.trim() === LANG_LABELS.ru)
+  assert.ok(tab, `expected the ${LANG_LABELS.ru} tab in:\n${document.body.innerHTML}`)
+  click(tab)
+  await settle()
+  byId('translation-ru-text')
+  assert.equal(document.querySelector('[role="toolbar"] button[aria-label="Telegram"]'), null)
+})

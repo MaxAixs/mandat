@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router'
 
 import ArticleImage from '@/components/ArticleImage'
 import ArticleTags from '@/components/ArticleTags'
+import ArticleTelegramPost from '@/components/ArticleTelegramPost'
 import ArticleVideo from '@/components/ArticleVideo'
 import PhotoCaption from '@/components/PhotoCaption'
 import useDocumentMeta from '@/hooks/use-document-meta'
@@ -119,6 +120,8 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
                 return article.video ? (
                   <ArticleVideo key="video" video={article.video} title={article.title} poster={article.coverUrl} />
                 ) : null
+              case 'telegram':
+                return <ArticleTelegramPost key={`telegram-${segment.post}`} post={segment.post} />
               case 'image':
                 return (
                   <ArticleImage

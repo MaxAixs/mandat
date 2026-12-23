@@ -66,6 +66,10 @@ export const uk: Dictionary = {
     tags: 'Теги',
     close: 'Закрити',
     video: (title) => `Відео: ${title}`,
+    telegramPost: 'Допис у Telegram',
+    telegramOpen: 'Відкрити допис у Telegram',
+    telegramSubscribe: 'Підписуйтеся на',
+    telegramChannel: 'канал «Мандат» у Telegram',
   },
   home: {
     currencies: 'Курс валют',

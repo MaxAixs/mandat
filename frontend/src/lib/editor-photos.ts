@@ -1,33 +1,51 @@
-// Photo markers inside the rich-text editor: <figure data-photo="N"> blocks the author puts
-// between the lines of the text. Only the marker is saved; its thumbnail and label are added here.
+// Photo and Telegram markers inside the rich-text editor: <figure data-photo="N"> and
+// <figure data-telegram="channel/id"> blocks the author puts between the lines of the text. Only
+// the marker is saved; its thumbnail and label are added here.
 
 export interface EditorPhoto {
   preview: string
   caption: string
 }
 
+/** What a marker stands for: a photo by its number, or a Telegram post by its channel/id. */
+export interface MarkerKey {
+  kind: 'photo' | 'telegram'
+  value: string
+}
+
 /** A place for a marker: before a block (null is the end), or at a <br> that then splits its block. */
-export interface PhotoPlace {
+export interface MarkerPlace {
   before: Element | null
   br?: Element
 }
 
-/** findPhoto returns the marker of the photo in the editor. */
-export function findPhoto(editor: Element, photo: number): HTMLElement | null {
-  return editor.querySelector<HTMLElement>(`figure[data-photo="${photo}"]`)
+/** findMarker returns the block of the marker in the editor. */
+export function findMarker(editor: Element, { kind, value }: MarkerKey): HTMLElement | null {
+  return editor.querySelector<HTMLElement>(`figure[data-${kind}="${value}"]`)
+}
+
+/** markerKey tells what a block of the editor stands for; null for a block that is no marker. */
+export function markerKey(figure: HTMLElement | null): MarkerKey | null {
+  const { photo, telegram } = figure?.dataset ?? {}
+  if (photo) return { kind: 'photo', value: photo }
+
+  return telegram ? { kind: 'telegram', value: telegram } : null
 }
 
 /**
- * decoratePhotos shows every marker as its photo with a label. A marker at an edge of the text gets
+ * decorateMarkers shows every marker as its photo or post with a label. A marker at an edge of the text gets
  * an empty paragraph beyond it, because the caret cannot stand next to it otherwise.
  */
-export function decoratePhotos(editor: Element, photos: EditorPhoto[]) {
-  const figures = Array.from(editor.querySelectorAll<HTMLElement>('figure[data-photo]'))
+export function decorateMarkers(editor: Element, photos: EditorPhoto[]) {
+  const figures = Array.from(editor.querySelectorAll<HTMLElement>('figure[data-photo],figure[data-telegram]'))
   for (const figure of figures) {
+    const { telegram } = figure.dataset
     const number = Number(figure.dataset.photo)
     const photo = photos[number - 1] as EditorPhoto | undefined
     const label = document.createElement('figcaption')
-    label.textContent = `Фото ${number}${photo ? photo.caption && ` · ${photo.caption}` : ' — немає у списку'}`
+    label.textContent = telegram
+      ? `Telegram · t.me/${telegram}`
+      : `Фото ${number}${photo ? photo.caption && ` · ${photo.caption}` : ' — немає у списку'}`
     const content: Element[] = [label]
     if (photo) {
       const image = document.createElement('img')
@@ -47,44 +65,44 @@ export function decoratePhotos(editor: Element, photos: EditorPhoto[]) {
   if (editor.lastElementChild?.matches('figure')) editor.append(emptyParagraph())
 }
 
-/** insertPhoto puts the marker of the photo at the place; a photo already in the text moves. */
-export function insertPhoto(editor: Element, photo: number, place: PhotoPlace) {
-  let figure = findPhoto(editor, photo)
+/** insertMarker puts the marker at the place; one already in the text moves. */
+export function insertMarker(editor: Element, key: MarkerKey, place: MarkerPlace) {
+  let figure = findMarker(editor, key)
   const stays = figure && !place.br && (place.before === figure || place.before === figure.nextElementSibling)
   if (!stays) {
     if (figure) takeOut(figure)
     figure ??= document.createElement('figure')
-    figure.dataset.photo = String(photo)
+    figure.dataset[key.kind] = key.value
     editor.insertBefore(figure, place.br ? splitBlock(place.br) : place.before)
   }
   trimEdges(editor)
 }
 
-/** movePhoto swaps the marker with the block above or below it. */
-export function movePhoto(editor: Element, photo: number, direction: 'up' | 'down') {
-  const figure = findPhoto(editor, photo)
+/** moveMarker swaps the marker with the block above or below it. */
+export function moveMarker(editor: Element, key: MarkerKey, direction: 'up' | 'down') {
+  const figure = findMarker(editor, key)
   const next = (element: Element) => (direction === 'up' ? element.previousElementSibling : element.nextElementSibling)
   let neighbour = figure && next(figure)
   while (neighbour && isEmptyBlock(neighbour)) neighbour = next(neighbour)
   if (!figure || !neighbour) return
   const previous = figure.previousElementSibling
   takeOut(figure)
-  // The neighbour is gone when it was the second part of a paragraph split for this photo.
+  // The neighbour is gone when it was the second part of a paragraph split for this marker.
   if (!neighbour.isConnected && previous) neighbour = previous
   if (direction === 'up') neighbour.before(figure)
   else neighbour.after(figure)
   trimEdges(editor)
 }
 
-/** removePhoto takes the marker out of the text. */
-export function removePhoto(editor: Element, photo: number) {
-  const figure = findPhoto(editor, photo)
+/** removeMarker takes the marker out of the text. */
+export function removeMarker(editor: Element, key: MarkerKey) {
+  const figure = findMarker(editor, key)
   if (figure) takeOut(figure)
   trimEdges(editor)
 }
 
 /**
- * takeOut removes a marker, and joins the paragraph that was split to let its photo in. So a photo
+ * takeOut removes a marker, and joins the paragraph that was split to let it in. So a marker
  * tried at several places leaves the text, and with it the translations, as they were.
  */
 export function takeOut(figure: Element) {
@@ -97,7 +115,7 @@ export function takeOut(figure: Element) {
 }
 
 /**
- * forgetSplits makes the paragraphs split for a photo ordinary ones. It is due before the author
+ * forgetSplits makes the paragraphs split for a marker ordinary ones. It is due before the author
  * breaks a paragraph: the browser copies the attribute, and takeOut would join the wrong parts.
  */
 export function forgetSplits(editor: Element) {
@@ -115,7 +133,7 @@ export function photosChange(previous: EditorPhoto[], next: EditorPhoto[]): ((ph
  * placeAtCaret is the place after the line with the caret, or before it when the caret stands at
  * the start of the line.
  */
-export function placeAtCaret(editor: Element, range: Range): PhotoPlace {
+export function placeAtCaret(editor: Element, range: Range): MarkerPlace {
   const { endContainer: node, endOffset: offset } = range
   if (node === editor) return { before: editor.children[offset] ?? null }
   let block = node as Node
@@ -200,9 +218,9 @@ export function caretNextTo(block: Element, range: Range) {
 }
 
 /** placeAtHeight is the place between two lines nearest to the pointer, with its height. */
-export function placeAtHeight(editor: Element, y: number): { place: PhotoPlace; top: number } {
+export function placeAtHeight(editor: Element, y: number): { place: MarkerPlace; top: number } {
   const places = Array.from(editor.children).flatMap((block) => [
-    { place: { before: block } as PhotoPlace, top: block.getBoundingClientRect().top },
+    { place: { before: block } as MarkerPlace, top: block.getBoundingClientRect().top },
     ...lineBreaks(block).map((br) => ({ place: { before: block, br }, top: br.getBoundingClientRect().bottom })),
   ])
   const bottom = editor.lastElementChild?.getBoundingClientRect().bottom ?? editor.getBoundingClientRect().top
