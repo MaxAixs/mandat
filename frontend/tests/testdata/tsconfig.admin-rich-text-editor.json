@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-admin-rich-text-editor-tests"
+  },
+  "include": ["../admin-rich-text-editor.test.tsx", "assets.d.ts"]
+}

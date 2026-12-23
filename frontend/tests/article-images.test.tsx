@@ -93,7 +93,7 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
 function makeArticleDetail(overrides: Partial<ImageArticle> = {}): ImageArticle {
   return {
     ...makeArticle(),
-    text: 'Перший абзац статті.',
+    text: '<p>Перший абзац статті.</p>',
     ...overrides,
   }
 }
@@ -222,7 +222,7 @@ test('ArticleImage keeps the viewer closed by default', async () => {
 test('ArticleContent spreads two images through four paragraphs', async () => {
   const html = await renderArticleContent(
     makeArticleDetail({
-      text: 'P1\n\nP2\n\nP3\n\nP4',
+      text: '<p>P1</p><p>P2</p><p>P3</p><p>P4</p>',
       images: [{ url: IMAGE_A }, { url: IMAGE_B }],
     }),
   )
@@ -233,7 +233,7 @@ test('ArticleContent spreads two images through four paragraphs', async () => {
 test('ArticleContent interleaves the file video with two images', async () => {
   const html = await renderArticleContent(
     makeArticleDetail({
-      text: 'P1\n\nP2\n\nP3\n\nP4',
+      text: '<p>P1</p><p>P2</p><p>P3</p><p>P4</p>',
       video: { kind: 'file', url: FILE_VIDEO_URL },
       images: [{ url: IMAGE_A }, { url: IMAGE_B }],
     }),
@@ -246,7 +246,7 @@ test('ArticleContent renders each image with the article title, lazy loading and
   const images = [{ url: IMAGE_A }, { url: IMAGE_B }]
   const html = await renderArticleContent(
     makeArticleDetail({
-      text: 'P1\n\nP2\n\nP3\n\nP4',
+      text: '<p>P1</p><p>P2</p><p>P3</p><p>P4</p>',
       images,
     }),
   )
@@ -285,7 +285,7 @@ test('ArticleContent renders three images after a single paragraph in order', as
   const images = [{ url: IMAGE_A }, { url: IMAGE_B }, { url: IMAGE_C }]
   const html = await renderArticleContent(
     makeArticleDetail({
-      text: 'Only paragraph.',
+      text: '<p>Only paragraph.</p>',
       images,
     }),
   )
@@ -311,7 +311,7 @@ test('ArticleContent renders only the images for empty text', async () => {
 
 test('ArticleContent renders no extra media without images and a video', async () => {
   const html = await renderArticleContent(
-    makeArticleDetail({ text: 'First paragraph.\n\nSecond paragraph.' }),
+    makeArticleDetail({ text: '<p>First paragraph.</p><p>Second paragraph.</p>' }),
   )
 
   assert.ok(!/<video\b/i.test(html), `expected no <video> element in:\n${html}`)

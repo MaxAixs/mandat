@@ -154,3 +154,34 @@ test('validateNewsPayload keeps the published-text error priority on empty text'
 
   assert.equal(errors.text, 'Додайте текст перед публікацією.')
 })
+
+const captionCases = [
+  { name: 'a linked video', values: { video_url: 'https://youtu.be/AbC123dEfG_' }, length: 301, invalid: true },
+  { name: 'an uploaded video', values: { video_key: 'pending/videos/a.mp4' }, length: 301, invalid: true },
+  { name: 'exactly 300 characters', values: { video_url: 'https://youtu.be/AbC123dEfG_' }, length: 300, invalid: false },
+  { name: 'no video', values: {}, length: 301, invalid: false },
+]
+
+for (const { name, values, length, invalid } of captionCases) {
+  test(`validateNewsPayload limits the video caption: ${name}`, async () => {
+    const { validateNewsPayload } = await loadNewsValidation()
+    const input: NewsFormValues & { video_caption: string } = {
+      ...payload,
+      ...values,
+      video_caption: 'я'.repeat(length),
+    }
+
+    assert.equal(Boolean(validateNewsPayload(input).video_caption), invalid)
+  })
+}
+
+test('validateNewsPayload needs visible text, not just markup, to publish', async () => {
+  const { validateNewsPayload } = await loadNewsValidation()
+  const published: NewsFormValues = { ...payload, status: 'published', meta_description: 'Опис' }
+
+  for (const text of ['<p></p>', '<p><br></p>', '<p>&nbsp;</p>', '<h2> </h2>']) {
+    assert.equal(validateNewsPayload({ ...published, text }).text, 'Додайте текст перед публікацією.', text)
+    assert.equal(validateNewsPayload({ ...published, status: 'draft', text }).text, undefined, text)
+  }
+  assert.equal(validateNewsPayload({ ...published, text: '<p>Текст</p>' }).text, undefined)
+})

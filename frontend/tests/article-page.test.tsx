@@ -77,10 +77,11 @@ function makeArticleDetail(overrides: Partial<ArticleDetail> = {}): ArticleDetai
       excerpt: 'Стислий опис статті',
       coverUrl: 'https://cdn.example.com/article-cover.jpg',
     }),
+    // Legacy plain text as the backend delivers it: escaped, with its line breaks kept.
     text:
-      'Перший абзац із <strong>розміткою</strong>.\n\n' +
-      'Другий абзац.\n  Рядок з відступами  \n\n' +
-      '<script>alert("xss")</script>',
+      '<p>Перший абзац із &lt;strong&gt;розміткою&lt;/strong&gt;.</p>' +
+      '<p>Другий абзац.<br>Рядок з відступами</p>' +
+      '<p>&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;</p>',
     ...overrides,
   }
 }
@@ -233,7 +234,7 @@ test('Article route keeps the site chrome and starts in a loading state', async 
   assert.ok(!html.includes('Новину не знайдено.'), 'initial SSR must not show a not-found error')
 })
 
-test('ArticleContent renders a complete article as escaped plain text', async () => {
+test('ArticleContent renders a complete article with its legacy text kept literal', async () => {
   const { ArticleContent } = await loadArticlePage()
   assert.equal(typeof ArticleContent, 'function', 'Article.tsx must export ArticleContent')
 
@@ -265,11 +266,12 @@ test('ArticleContent renders a complete article as escaped plain text', async ()
     `view counts are hidden, but found ${JSON.stringify(article.views)} in:\n${text}`,
   )
 
-  const textBlocks = elementsWithClass(html, 'whitespace-pre-line')
+  const textBlocks = elementsWithClass(html, 'article-body')
   assert.ok(
-    textBlocks.some((block) => decodeHtml(block) === article.text),
-    `expected the full multiline text in a whitespace-pre-line element, got:\n${html}`,
+    textBlocks.some((block) => block === article.text),
+    `expected the body HTML in an .article-body element, got:\n${html}`,
   )
+  assert.ok(!html.includes('whitespace-pre-line'), `expected no whitespace-pre-line in:\n${html}`)
 
   assert.ok(!html.includes('<strong>'), 'article HTML must not become a <strong> element')
   assert.ok(!/<script\b/i.test(html), 'article script must not become a <script> element')

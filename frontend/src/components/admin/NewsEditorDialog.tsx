@@ -8,6 +8,7 @@ import NewsTagsField from '@/components/admin/NewsTagsField'
 import SeoChecklist from '@/components/admin/SeoChecklist'
 import NewsTranslationPanel from '@/components/admin/NewsTranslationPanel'
 import NewsVideoField from '@/components/admin/NewsVideoField'
+import RichTextEditor from '@/components/admin/RichTextEditor'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { CATEGORIES } from '@/constants'
@@ -43,6 +44,7 @@ import {
   validateNewsPayload,
   type NewsValidationErrors,
 } from '@/lib/news-validation'
+import { htmlToText } from '@/lib/rich-text'
 import { hasBlockingSeoProblem, seoChecks } from '@/lib/seo-checks'
 import { fileNameFromUrl, normalizeFileName, validateFileName } from '@/lib/file-name'
 import { defaultSlug, slugHasKeyword, validateSlug } from '@/lib/slug'
@@ -69,6 +71,7 @@ const emptyNews: NewsFormValues = {
   source_url: '',
   video_key: '',
   video_url: '',
+  video_caption: '',
   publish_at: null,
 }
 
@@ -115,6 +118,7 @@ export default function NewsEditorDialog({
           source_url: article.source_url ?? '',
           video_key: '',
           video_url: article.video?.url ?? '',
+          video_caption: article.video_caption ?? '',
           publish_at: article.status === 'draft' ? (article.publish_at ?? null) : null,
         }
       : emptyNews,
@@ -147,7 +151,7 @@ export default function NewsEditorDialog({
     checkedSlug && validateSlug(checkedSlug) === null ? checkedSlug : '',
   )
   const slugTaken = uniqueness.slugTaken === true
-  const keywordMissing = !slugHasKeyword(shownSlug, `${values.title} ${values.description} ${values.text}`)
+  const keywordMissing = !slugHasKeyword(shownSlug, `${values.title} ${values.description} ${htmlToText(values.text)}`)
   const checks = seoChecks({
     title: values.title,
     metaDescription: values.meta_description ?? '',
@@ -235,6 +239,7 @@ export default function NewsEditorDialog({
   const removeVideo = () => {
     videoUpload.cancel()
     setVideo('', '')
+    update('video_caption', '')
   }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -245,6 +250,7 @@ export default function NewsEditorDialog({
       slug: typedSlug,
       status: values.status,
       publish_at: scheduled ? publishAt : null,
+      video_caption: values.video_key || values.video_url ? (values.video_caption ?? '') : '',
     }
     const nextErrors = validateNewsPayload(payload)
     if (slugChanged) {
@@ -268,6 +274,10 @@ export default function NewsEditorDialog({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
         showCloseButton={false}
+        // Escape in the editor's link form closes only that form.
+        onEscapeKeyDown={(event) => {
+          if (event.target instanceof Element && event.target.closest('[data-link-form]')) event.preventDefault()
+        }}
         className="flex max-h-[94vh] flex-col sm:max-w-5xl gap-0 overflow-hidden rounded-none border-mandat-line bg-mandat-surface p-0 text-mandat-text shadow-2xl shadow-black/50"
       >
         <DialogHeader className="border-b border-mandat-line px-6 py-5 text-left md:px-8">
@@ -478,16 +488,16 @@ export default function NewsEditorDialog({
               </div>
 
               <div className="space-y-2 md:col-span-2">
-                <Label htmlFor="news-text" className="text-xs tracking-wide text-mandat-muted">
+                <div id="news-text-label" className="text-xs font-medium tracking-wide text-mandat-muted">
                   ТЕКСТ НОВИНИ
-                </Label>
-                <Textarea
+                </div>
+                <RichTextEditor
                   id="news-text"
+                  labelledBy="news-text-label"
                   value={values.text}
-                  onChange={(event) => update('text', event.target.value)}
+                  onChange={(text) => update('text', text)}
                   placeholder="Основний текст матеріалу..."
-                  aria-invalid={Boolean(errors.text)}
-                  className={`${inputClassName} min-h-72 resize-y`}
+                  invalid={Boolean(errors.text)}
                 />
                 {errors.text && <p className="text-xs text-mandat-red-bright">{errors.text}</p>}
               </div>
@@ -596,6 +606,9 @@ export default function NewsEditorDialog({
                   onCancelUpload={videoUpload.cancel}
                   onLinkChange={(url) => setVideo('', url)}
                   onRemove={removeVideo}
+                  videoCaption={values.video_caption ?? ''}
+                  captionError={errors.video_caption}
+                  onCaptionChange={(caption) => update('video_caption', caption)}
                 />
               </div>
 

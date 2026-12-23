@@ -109,6 +109,7 @@ test('saveNewsTranslation PUTs the translation body to the language endpoint', a
     tags: ['Космос', 'NASA'],
     cover_caption: 'Нова обкладинка',
     image_captions: ['Перше фото', 'Друге фото'],
+    video_caption: 'Новий підпис відео',
   }
 
   for (const lang of ['ru', 'en'] as const) {
@@ -126,7 +127,9 @@ test('saveNewsTranslation PUTs the translation body to the language endpoint', a
       (requested[0].init?.headers as Record<string, string>)['Content-Type'],
       'application/json',
     )
-    assert.deepEqual(JSON.parse(String(requested[0].init?.body)), values)
+    const sent = JSON.parse(String(requested[0].init?.body)) as { video_caption?: string }
+    assert.equal(sent.video_caption, 'Новий підпис відео')
+    assert.deepEqual(sent, values)
     assert.deepEqual(result, body)
   }
 })
@@ -164,6 +167,7 @@ test('admin translation helpers surface the server error message', async () => {
           tags: ['Космос'],
           cover_caption: 'Обкладинка',
           image_captions: ['Фото'],
+          video_caption: 'Підпис відео',
         }),
     },
     { name: 'retranslateNews', call: () => requireApi().retranslateNews('missing', 'en') },

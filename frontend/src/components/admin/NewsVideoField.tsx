@@ -3,7 +3,9 @@ import { Film, Link2, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import type { VideoUploadState } from '@/hooks/use-video-upload'
+import { MAX_CAPTION_LENGTH } from '@/lib/news-validation'
 import { cn } from '@/lib/utils'
 import type { NewsVideo } from '@/types'
 
@@ -20,6 +22,9 @@ interface NewsVideoFieldProps {
   onCancelUpload: () => void
   onLinkChange: (url: string) => void
   onRemove: () => void
+  videoCaption: string
+  captionError?: string
+  onCaptionChange: (caption: string) => void
 }
 
 const inputClassName =
@@ -37,6 +42,9 @@ export default function NewsVideoField({
   onCancelUpload,
   onLinkChange,
   onRemove,
+  videoCaption,
+  captionError,
+  onCaptionChange,
 }: NewsVideoFieldProps) {
   const isCurrentFile = currentVideo?.kind === 'file' && videoUrl === currentVideo.url
   const [mode, setMode] = useState<VideoMode>(() =>
@@ -154,6 +162,24 @@ export default function NewsVideoField({
       )}
 
       {error && <p className="text-xs text-mandat-red-bright">{error}</p>}
+
+      {(videoKey || videoUrl) && (
+        <div className="space-y-2">
+          <Label htmlFor="news-video-caption" className="text-xs tracking-wide text-mandat-muted">
+            ПІДПИС ДО ВІДЕО
+          </Label>
+          <Input
+            id="news-video-caption"
+            value={videoCaption}
+            onChange={(event) => onCaptionChange(event.target.value)}
+            maxLength={MAX_CAPTION_LENGTH}
+            placeholder="Необов'язково"
+            aria-invalid={Boolean(captionError)}
+            className={inputClassName}
+          />
+          {captionError && <p className="text-xs text-mandat-red-bright">{captionError}</p>}
+        </div>
+      )}
     </div>
   )
 }

@@ -298,6 +298,7 @@ function makeTranslation(overrides: Partial<TranslationFixture> = {}): Translati
     meta_description: 'Перекладений SEO опис',
     tags: ['Космос', 'NASA'],
     cover_caption: 'Перекладена обкладинка',
+    video_caption: '',
     image_captions: ['Перше фото', 'Друге фото'],
     status: 'done',
     manual: false,
@@ -434,7 +435,11 @@ test('NewsTranslationPanel shows the status and prefilled fields for one transla
     assert.equal(fieldValue(driver, 'ЗАГОЛОВОК'), translation.title)
     assert.equal(fieldValue(driver, 'ЗАГОЛОВОК ВКЛАДКИ'), translation.tab_title ?? '')
     assert.equal(fieldValue(driver, 'ОПИС'), translation.description)
-    assert.equal(fieldValue(driver, 'ТЕКСТ'), translation.text)
+    // The body is the rich-text editor component, which this driver does not expand.
+    const [body] = findAll(driver.result as ReactNode, (element) => propsOf(element).id === 'translation-ru-text')
+    assert.ok(body, 'expected the translation body field')
+    assert.equal(propsOf(body).value, translation.text)
+    assert.equal(typeof propsOf(body).labelledBy, 'string', 'the body must be the rich-text editor')
     driver.unmount()
   }
 })
@@ -459,6 +464,7 @@ test('«Зберегти переклад» saves the edited translation and rep
     tags: ['Космос', 'NASA'],
     cover_caption: 'Перекладена обкладинка',
     image_captions: ['Перше фото', 'Друге фото'],
+    video_caption: '',
   })
   assert.deepEqual(current.changed, [updated])
   driver.unmount()

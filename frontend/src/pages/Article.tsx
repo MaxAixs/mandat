@@ -17,8 +17,6 @@ import Footer from '@/sections/Footer'
 import Header from '@/sections/Header'
 import type { ArticleDetail } from '@/types'
 
-const textClassName = 'whitespace-pre-line text-[17px] leading-8 text-mandat-text'
-
 export function ArticleContent({ article }: { article: ArticleDetail }) {
   const images = article.images ?? []
   const segments = placeMedia(article.text, { hasVideo: Boolean(article.video), imageCount: images.length })
@@ -105,36 +103,35 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
             */}
           </div>
         </div>
-        {article.video || images.length > 0 ? (
-          <div lang={textLang} className="mt-8 space-y-8">
-            {segments.map((segment, position) => {
-              switch (segment.type) {
-                case 'text':
-                  return (
-                    <div key={`text-${position}`} className={textClassName}>
-                      {segment.text}
-                    </div>
-                  )
-                case 'video':
-                  return article.video ? (
-                    <ArticleVideo key="video" video={article.video} title={article.title} poster={article.coverUrl} />
-                  ) : null
-                case 'image':
-                  return (
-                    <ArticleImage
-                      key={`image-${segment.index}`}
-                      src={images[segment.index].url}
-                      alt={article.title}
-                      caption={images[segment.index].caption}
-                      author={images[segment.index].author}
-                    />
-                  )
-              }
-            })}
-          </div>
-        ) : (
-          <div lang={textLang} className={`mt-8 ${textClassName}`}>{article.text}</div>
-        )}
+        <div lang={textLang} className="mt-8 space-y-8">
+          {segments.map((segment, position) => {
+            switch (segment.type) {
+              case 'text':
+                return (
+                  // The backend sanitizes the text on every save and read.
+                  <div
+                    key={`text-${position}`}
+                    className="article-body"
+                    dangerouslySetInnerHTML={{ __html: segment.html }}
+                  />
+                )
+              case 'video':
+                return article.video ? (
+                  <ArticleVideo key="video" video={article.video} title={article.title} poster={article.coverUrl} />
+                ) : null
+              case 'image':
+                return (
+                  <ArticleImage
+                    key={`image-${segment.index}`}
+                    src={images[segment.index].url}
+                    alt={article.title}
+                    caption={images[segment.index].caption}
+                    author={images[segment.index].author}
+                  />
+                )
+            }
+          })}
+        </div>
         {article.tags && <ArticleTags tags={article.tags} />}
       </div>
     </article>

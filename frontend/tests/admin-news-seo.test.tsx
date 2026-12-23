@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 import type { Lang } from '../src/i18n/langs'
 import type { AdminNews, NewsTranslation } from '../src/types'
+import { exposeEditorGlobals, setEditorHtml } from './testdata/editor-dom'
 
 // Compiled src modules import through the '@/...' alias; Node needs it
 // resolved at runtime, exactly like the other frontend suites do.
@@ -240,6 +241,7 @@ before(async () => {
       url: 'http://localhost/',
     }).window,
   )
+  exposeEditorGlobals(window)
   createRoot = (await import('react-dom/client')).createRoot
 
   ImagesField = (await import('../src/components/admin/NewsImagesField')).default as ComponentType<ImagesFieldProps>
@@ -305,6 +307,7 @@ function makeTranslation(overrides: Partial<TranslationFixture> = {}): Translati
     meta_description: 'Перекладений SEO опис',
     tags: ['Космос', 'NASA'],
     cover_caption: 'Обкладинка RU',
+    video_caption: '',
     image_captions: ['Фото 1 RU', 'Фото 2 RU'],
     status: 'done',
     manual: false,
@@ -737,7 +740,7 @@ test('NewsEditorDialog saves the typed slug, or an empty one to derive it from t
   const saved: Record<string, unknown>[] = []
   mountEditor(undefined, saved)
   changeInput(inputById('news-title'), 'Уряд ухвалив бюджет')
-  changeInput(inputById('news-text'), 'Повний текст про бюджет')
+  setEditorHtml(inputById('news-text'), '<p>Повний текст про бюджет</p>')
   changeInput(inputById('news-meta-description'), 'Опис для пошуку')
 
   submitEditor()

@@ -3,6 +3,7 @@ import { LoaderCircle, RefreshCw } from 'lucide-react'
 
 import { getAdminNews, getNewsErrorMessage, retranslateNews, saveNewsTranslation } from '@/api/news'
 import NewsTagsField from '@/components/admin/NewsTagsField'
+import RichTextEditor from '@/components/admin/RichTextEditor'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -122,12 +123,12 @@ export default function NewsTranslationPanel({ article, lang, onArticleChange }:
       </div>
 
       <div className="space-y-2">
-        <label htmlFor={fieldId('text')} className={labelClassName}>ТЕКСТ</label>
-        <Textarea
+        <div id={fieldId('text-label')} className={labelClassName}>ТЕКСТ</div>
+        <RichTextEditor
           id={fieldId('text')}
+          labelledBy={fieldId('text-label')}
           value={values.text}
-          onChange={(event) => setValues((current) => ({ ...current, text: event.target.value }))}
-          className="min-h-64 rounded-none border-mandat-line bg-mandat-bg text-mandat-text"
+          onChange={(text) => setValues((current) => ({ ...current, text }))}
         />
       </div>
 
@@ -159,6 +160,19 @@ export default function NewsTranslationPanel({ article, lang, onArticleChange }:
             value={values.cover_caption}
             maxLength={MAX_CAPTION_LENGTH}
             onChange={(event) => setValues((current) => ({ ...current, cover_caption: event.target.value }))}
+            className={inputClassName}
+          />
+        </div>
+      )}
+
+      {article.video && (
+        <div className="space-y-2">
+          <label htmlFor={fieldId('video-caption')} className={labelClassName}>ПІДПИС ДО ВІДЕО</label>
+          <Input
+            id={fieldId('video-caption')}
+            value={values.video_caption}
+            maxLength={MAX_CAPTION_LENGTH}
+            onChange={(event) => setValues((current) => ({ ...current, video_caption: event.target.value }))}
             className={inputClassName}
           />
         </div>
@@ -230,6 +244,7 @@ function formValues(translation: NewsTranslation | undefined, imageCount: number
     tags: translation?.tags ?? [],
     cover_caption: translation?.cover_caption ?? '',
     image_captions: Array.from({ length: imageCount }, (_, index) => captions[index] ?? ''),
+    video_caption: translation?.video_caption ?? '',
   }
 }
 

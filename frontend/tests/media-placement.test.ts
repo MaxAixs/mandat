@@ -1,11 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { placeMedia } from '../src/lib/media-placement'
-import type { MediaSegment } from '../src/lib/media-placement'
+interface MediaModule {
+  placeMedia: (html: string, media: { hasVideo: boolean; imageCount: number }) => MediaSegment[]
+  splitTopLevelBlocks: (html: string) => string[]
+}
 
-function text(value: string): MediaSegment {
-  return { type: 'text', text: value }
+type MediaSegment = { type: 'text'; html: string } | { type: 'video' } | { type: 'image'; index: number }
+
+// splitTopLevelBlocks is new: a variable path keeps RED a runtime failure.
+const modulePath: string = '../src/lib/media-placement'
+const load = async () => (await import(modulePath)) as MediaModule
+
+const P = (...names: string[]) => names.map((name) => `<p>${name}</p>`).join('')
+
+function text(...names: string[]): MediaSegment {
+  return { type: 'text', html: P(...names) }
 }
 
 function video(): MediaSegment {
@@ -16,171 +26,123 @@ function image(index: number): MediaSegment {
   return { type: 'image', index }
 }
 
-test('placeMedia returns a single trimmed text segment when there is no media', () => {
-  assert.deepEqual(placeMedia('P1\nP2', { hasVideo: false, imageCount: 0 }), [text('P1\nP2')])
+test('splitTopLevelBlocks splits paragraphs and headings and keeps inline markup inside', async () => {
+  const { splitTopLevelBlocks } = await load()
+  const blocks = [
+    '<p>a <strong>b <em>c</em></strong><br>d</p>',
+    '<h2>Тема</h2>',
+    '<h3><a href="/x">Мала</a></h3>',
+    '<p><q>«e»</q></p>',
+  ]
+
+  assert.deepEqual(splitTopLevelBlocks(blocks.join('')), blocks)
+  assert.deepEqual(splitTopLevelBlocks(`${blocks[0]}\n  ${blocks[1]}\n`), blocks.slice(0, 2))
+  assert.deepEqual(splitTopLevelBlocks(''), [])
+  assert.deepEqual(splitTopLevelBlocks('  \n '), [])
 })
 
-test('placeMedia returns an empty list for empty text without media', () => {
-  assert.deepEqual(placeMedia('', { hasVideo: false, imageCount: 0 }), [])
-  assert.deepEqual(placeMedia('   \n  ', { hasVideo: false, imageCount: 0 }), [])
-})
-
-test('placeMedia trims leading and trailing newlines without media', () => {
-  assert.deepEqual(placeMedia('\nP1\nP2\n', { hasVideo: false, imageCount: 0 }), [
-    text('P1\nP2'),
-  ])
-})
-
-test('placeMedia keeps blank lines inside the text segment without media', () => {
-  assert.deepEqual(placeMedia('P1\n\nP2', { hasVideo: false, imageCount: 0 }), [
-    text('P1\n\nP2'),
-  ])
-  assert.deepEqual(placeMedia('\n\nP1\n\nP2\n\n', { hasVideo: false, imageCount: 0 }), [
-    text('P1\n\nP2'),
-  ])
-})
-
-const videoOnlyCases: Array<{ name: string; text: string; expected: MediaSegment[] }> = [
+const cases: Array<{ name: string; html: string; video: boolean; images: number; expected: MediaSegment[] }> = [
+  { name: 'no media keeps one text segment', html: P('P1', 'P2'), video: false, images: 0, expected: [text('P1', 'P2')] },
+  { name: 'empty text without media', html: '', video: false, images: 0, expected: [] },
+  { name: 'whitespace text without media', html: '  \n ', video: false, images: 0, expected: [] },
+  { name: 'video after one block', html: P('A'), video: true, images: 0, expected: [text('A'), video()] },
+  { name: 'video between two blocks', html: P('A', 'B'), video: true, images: 0, expected: [text('A'), video(), text('B')] },
+  { name: 'video after two of three blocks', html: P('A', 'B', 'C'), video: true, images: 0, expected: [text('A', 'B'), video(), text('C')] },
   {
-    name: 'one paragraph keeps the text before the video',
-    text: 'A',
-    expected: [text('A'), video()],
+    name: 'video in the middle of six blocks',
+    html: P('P1', 'P2', 'P3', 'P4', 'P5', 'P6'),
+    video: true,
+    images: 0,
+    expected: [text('P1', 'P2', 'P3'), video(), text('P4', 'P5', 'P6')],
   },
   {
-    name: 'two paragraphs split one and one',
-    text: 'A\nB',
-    expected: [text('A'), video(), text('B')],
+    name: 'two images through four blocks',
+    html: P('P1', 'P2', 'P3', 'P4'),
+    video: false,
+    images: 2,
+    expected: [text('P1'), image(0), text('P2', 'P3'), image(1), text('P4')],
   },
   {
-    name: 'three paragraphs split two and one',
-    text: 'A\nB\nC',
-    expected: [text('A\nB'), video(), text('C')],
+    name: 'video between two images',
+    html: P('P1', 'P2', 'P3', 'P4'),
+    video: true,
+    images: 2,
+    expected: [text('P1'), image(0), text('P2'), video(), text('P3'), image(1), text('P4')],
+  },
+  { name: 'images sharing one gap', html: P('P1'), video: false, images: 3, expected: [text('P1'), image(0), image(1), image(2)] },
+  { name: 'video before image on a shared gap', html: P('P1'), video: true, images: 1, expected: [text('P1'), video(), image(0)] },
+  {
+    name: 'video before image between two blocks',
+    html: P('P1', 'P2'),
+    video: true,
+    images: 1,
+    expected: [text('P1'), video(), image(0), text('P2')],
   },
   {
-    name: 'six paragraphs split three and three',
-    text: 'P1\nP2\nP3\nP4\nP5\nP6',
-    expected: [text('P1\nP2\nP3'), video(), text('P4\nP5\nP6')],
+    name: 'more images than blocks',
+    html: P('P1', 'P2'),
+    video: false,
+    images: 5,
+    expected: [text('P1'), image(0), image(1), image(2), image(3), text('P2'), image(4)],
+  },
+  { name: 'empty text with video and images', html: '', video: true, images: 2, expected: [video(), image(0), image(1)] },
+  { name: 'empty text with images', html: '', video: false, images: 2, expected: [image(0), image(1)] },
+  { name: 'empty text with a video', html: '', video: true, images: 0, expected: [video()] },
+  {
+    name: 'headings count as blocks',
+    html: '<h2>T</h2><p>A</p><h3>S</h3><p>B</p>',
+    video: true,
+    images: 0,
+    expected: [{ type: 'text', html: '<h2>T</h2><p>A</p>' }, video(), { type: 'text', html: '<h3>S</h3><p>B</p>' }],
+  },
+  {
+    name: 'lines of a paragraph are places for a video',
+    html: '<p>a<br>b<br>c<br>d</p>',
+    video: true,
+    images: 0,
+    expected: [text('a<br>b'), video(), text('c<br>d')],
+  },
+  {
+    name: 'lines and paragraphs are counted together',
+    html: '<p>A<br>B<br>C</p><p>D</p>',
+    video: true,
+    images: 0,
+    expected: [text('A<br>B'), video(), text('C', 'D')],
+  },
+  {
+    name: 'images between lines of mixed blocks',
+    html: '<h2>T</h2><p>a<br>b<br>c</p>',
+    video: false,
+    images: 2,
+    expected: [{ type: 'text', html: '<h2>T</h2>' }, image(0), text('a<br>b'), image(1), text('c')],
+  },
+  {
+    name: 'no media keeps line breaks, double ones included',
+    html: '<p>a<br><br>b<br>c</p><h2>T</h2><p>d</p>',
+    video: false,
+    images: 0,
+    expected: [{ type: 'text', html: '<p>a<br><br>b<br>c</p><h2>T</h2><p>d</p>' }],
+  },
+  {
+    name: 'a line break inside an inline tag does not split it',
+    html: '<p><strong>a<br>b</strong></p>',
+    video: true,
+    images: 0,
+    expected: [text('<strong>a<br>b</strong>'), video()],
+  },
+  {
+    name: 'only the line break outside an inline tag splits',
+    html: '<p><strong>a<br>b</strong><br>c</p>',
+    video: true,
+    images: 0,
+    expected: [text('<strong>a<br>b</strong>'), video(), text('c')],
   },
 ]
 
-for (const { name, text: input, expected } of videoOnlyCases) {
-  test(`placeMedia video only: ${name}`, () => {
-    assert.deepEqual(placeMedia(input, { hasVideo: true, imageCount: 0 }), expected)
+for (const { name, html, video: hasVideo, images, expected } of cases) {
+  test(`placeMedia: ${name}`, async () => {
+    const { placeMedia } = await load()
+
+    assert.deepEqual(placeMedia(html, { hasVideo, imageCount: images }), expected)
   })
 }
-
-test('placeMedia spreads two images through four paragraphs', () => {
-  assert.deepEqual(placeMedia('P1\nP2\nP3\nP4', { hasVideo: false, imageCount: 2 }), [
-    text('P1'),
-    image(0),
-    text('P2\nP3'),
-    image(1),
-    text('P4'),
-  ])
-})
-
-test('placeMedia interleaves the video between two images in four paragraphs', () => {
-  assert.deepEqual(placeMedia('P1\nP2\nP3\nP4', { hasVideo: true, imageCount: 2 }), [
-    text('P1'),
-    image(0),
-    text('P2'),
-    video(),
-    text('P3'),
-    image(1),
-    text('P4'),
-  ])
-})
-
-test('placeMedia keeps images sharing one gap together in index order', () => {
-  assert.deepEqual(placeMedia('P1', { hasVideo: false, imageCount: 3 }), [
-    text('P1'),
-    image(0),
-    image(1),
-    image(2),
-  ])
-})
-
-test('placeMedia puts the video before the image on a shared gap', () => {
-  assert.deepEqual(placeMedia('P1', { hasVideo: true, imageCount: 1 }), [
-    text('P1'),
-    video(),
-    image(0),
-  ])
-})
-
-test('placeMedia puts the video before the image on a shared gap with two paragraphs', () => {
-  assert.deepEqual(placeMedia('P1\nP2', { hasVideo: true, imageCount: 1 }), [
-    text('P1'),
-    video(),
-    image(0),
-    text('P2'),
-  ])
-})
-
-test('placeMedia spreads more images than paragraphs', () => {
-  assert.deepEqual(placeMedia('P1\nP2', { hasVideo: false, imageCount: 5 }), [
-    text('P1'),
-    image(0),
-    image(1),
-    image(2),
-    image(3),
-    text('P2'),
-    image(4),
-  ])
-})
-
-test('placeMedia shows the video then the images for empty text', () => {
-  assert.deepEqual(placeMedia('', { hasVideo: true, imageCount: 2 }), [
-    video(),
-    image(0),
-    image(1),
-  ])
-})
-
-test('placeMedia shows only images for empty text without a video', () => {
-  assert.deepEqual(placeMedia('', { hasVideo: false, imageCount: 2 }), [image(0), image(1)])
-})
-
-test('placeMedia shows the video alone for empty text without images', () => {
-  assert.deepEqual(placeMedia('', { hasVideo: true, imageCount: 0 }), [video()])
-})
-
-test('placeMedia keeps blank lines inside text segments but not at their edges', () => {
-  assert.deepEqual(placeMedia('P1\n\nP2\n\nP3', { hasVideo: true, imageCount: 0 }), [
-    text('P1\n\nP2'),
-    video(),
-    text('P3'),
-  ])
-})
-
-test('placeMedia keeps blank lines inside the middle segment with images', () => {
-  assert.deepEqual(
-    placeMedia('P1\n\nP2\n\nP3\n\nP4', { hasVideo: false, imageCount: 2 }),
-    [text('P1'), image(0), text('P2\n\nP3'), image(1), text('P4')],
-  )
-})
-
-test('placeMedia ignores whitespace-only lines when counting paragraphs', () => {
-  const segments = placeMedia('A\n   \nB\n\t\nC', { hasVideo: true, imageCount: 0 })
-
-  assert.equal(segments.length, 3)
-  assert.deepEqual(segments[1], video())
-  const before = segments[0]
-  const after = segments[2]
-  assert.equal(before.type, 'text')
-  assert.equal(after.type, 'text')
-  if (before.type === 'text' && after.type === 'text') {
-    assert.ok(before.text.includes('A'), `expected A before the video in: ${JSON.stringify(before.text)}`)
-    assert.ok(before.text.includes('B'), `expected B before the video in: ${JSON.stringify(before.text)}`)
-    assert.ok(!before.text.includes('C'), `expected C after the video, got: ${JSON.stringify(before.text)}`)
-    assert.ok(after.text.includes('C'), `expected C after the video in: ${JSON.stringify(after.text)}`)
-    assert.ok(!after.text.includes('A'), `expected A before the video, got: ${JSON.stringify(after.text)}`)
-  }
-})
-
-test('placeMedia image segments use zero-based indexes in order', () => {
-  const segments = placeMedia('P1\nP2\nP3\nP4', { hasVideo: false, imageCount: 2 })
-  const images = segments.filter((segment: MediaSegment) => segment.type === 'image')
-
-  assert.deepEqual(images, [image(0), image(1)])
-})

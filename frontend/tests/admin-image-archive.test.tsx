@@ -8,6 +8,7 @@ import type { ComponentType, ReactNode } from 'react'
 import type { Root } from 'react-dom/client'
 
 import type { ArchiveImage } from '../src/types'
+import { exposeEditorGlobals, setEditorHtml } from './testdata/editor-dom'
 
 // Compiled src modules import through the '@/...' alias; Node needs it
 // resolved at runtime, exactly like the other frontend suites do.
@@ -201,6 +202,7 @@ before(async () => {
     },
   })
   installDom(win)
+  exposeEditorGlobals(win)
   createRoot = (await import('react-dom/client')).createRoot
 
   ImageArchive = (await import('../src/components/admin/ImageArchive')).default as ComponentType<ArchiveProps>
@@ -439,7 +441,7 @@ async function mountEditorAndPick(trigger: string, image: ArchiveImage, saved: R
 
 function fillRequiredFields(): void {
   changeInput(inputById('news-title'), 'Уряд ухвалив бюджет')
-  changeInput(inputById('news-text'), 'Повний текст про бюджет')
+  setEditorHtml(inputById('news-text'), '<p>Повний текст про бюджет</p>')
   changeInput(inputById('news-meta-description'), 'Опис для пошуку')
 }
 

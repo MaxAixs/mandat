@@ -253,6 +253,7 @@ function translation(
     meta_description: '',
     tags: [],
     cover_caption: '',
+    video_caption: '',
     image_captions: [],
     status,
     manual: false,

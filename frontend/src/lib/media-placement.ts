@@ -1,39 +1,96 @@
-export type MediaSegment = { type: 'text'; text: string } | { type: 'video' } | { type: 'image'; index: number }
+// A relative import keeps this module loadable by the node:test suites without the alias.
+import { hasVisibleText } from './rich-text'
 
-// placeMedia lays the article text out with its media: the video after the middle
-// paragraph and image i after paragraph round(i * n / (k + 1)). Paragraphs are the
-// non-empty lines; at one gap the video comes before the images.
-export function placeMedia(text: string, media: { hasVideo: boolean; imageCount: number }): MediaSegment[] {
-  const lines = text.split('\n')
-  const paragraphLines = lines.flatMap((line, index) => (line.trim() ? [index] : []))
-  const paragraphs = paragraphLines.length
+export type MediaSegment = { type: 'text'; html: string } | { type: 'video' } | { type: 'image'; index: number }
+
+// splitTopLevelBlocks cuts sanitized article HTML into its p, h2 and h3 blocks, which never
+// nest. Text outside a block is kept as a block of its own; blocks without text are dropped.
+export function splitTopLevelBlocks(html: string): string[] {
+  return html.split(/(<(p|h2|h3)>[\s\S]*?<\/\2>)/).filter((part, index) => index % 3 !== 2 && hasVisibleText(part))
+}
+
+// Line is a place for media: a line of a block with the <br>s that follow it.
+interface Line {
+  block: number
+  tag: string
+  html: string
+  breaks: string
+}
+
+// placeMedia lays the article HTML out with its media: the video after the middle line and
+// image i after line round(i * n / (k + 1)); at one gap the video comes before the images.
+// Lines are the blocks and the parts of a <p> between <br>s: older articles have one <br> per
+// paragraph. Media inside such a <p> splits it in two; media never parts a heading from its text.
+export function placeMedia(html: string, media: { hasVideo: boolean; imageCount: number }): MediaSegment[] {
+  const lines = splitTopLevelBlocks(html).flatMap(splitLines)
 
   const mediaAtGap = new Map<number, MediaSegment[]>()
-  const addAt = (gap: number, segment: MediaSegment) => {
+  const addAt = (middle: number, segment: MediaSegment) => {
+    const gap = beforeHeading(lines, middle)
     mediaAtGap.set(gap, [...(mediaAtGap.get(gap) ?? []), segment])
   }
-  if (media.hasVideo) addAt(Math.ceil(paragraphs / 2), { type: 'video' })
+  if (media.hasVideo) addAt(Math.ceil(lines.length / 2), { type: 'video' })
   for (let index = 0; index < media.imageCount; index++) {
-    const gap = Math.round(((index + 1) * paragraphs) / (media.imageCount + 1))
-    addAt(Math.min(Math.max(gap, 1), Math.max(paragraphs, 0)), { type: 'image', index })
+    const gap = Math.round(((index + 1) * lines.length) / (media.imageCount + 1))
+    addAt(Math.min(Math.max(gap, 1), lines.length), { type: 'image', index })
   }
-
-  if (paragraphs === 0) return mediaAtGap.get(0) ?? []
 
   const segments: MediaSegment[] = []
   let start = 0
   for (const [gap, gapMedia] of [...mediaAtGap].sort(([a], [b]) => a - b)) {
-    const end = paragraphLines[gap - 1] + 1
-    pushText(segments, lines.slice(start, end).join('\n'))
+    if (gap > start) segments.push({ type: 'text', html: joinLines(lines.slice(start, gap)) })
     segments.push(...gapMedia)
-    start = end
+    start = gap
   }
-  pushText(segments, lines.slice(start).join('\n'))
+  if (start < lines.length) segments.push({ type: 'text', html: joinLines(lines.slice(start)) })
 
   return segments
 }
 
-function pushText(segments: MediaSegment[], text: string) {
-  const trimmed = text.replace(/^[\r\n]+|[\r\n]+$/g, '')
-  if (trimmed.trim()) segments.push({ type: 'text', text: trimmed })
+// beforeHeading moves a gap right after a heading to the place before it, unless the text
+// starts there.
+function beforeHeading(lines: Line[], gap: number): number {
+  let place = gap
+  while (place > 0 && /^h[23]$/.test(lines[place - 1].tag)) place--
+
+  return place || gap
+}
+
+function splitLines(blockHtml: string, block: number): Line[] {
+  const [, tag, content] = /^<(p|h2|h3)>([\s\S]*)<\/\1>$/.exec(blockHtml) ?? ['', '', blockHtml]
+  const whole = [{ block, tag, html: content, breaks: '' }]
+  if (tag !== 'p') return whole
+
+  const parts = content.split(/((?:\s*<br>)+)/)
+  const lines: Line[] = []
+  let line = ''
+  for (let index = 0; index < parts.length; index += 2) {
+    const breaks = parts[index + 1] ?? ''
+    line += parts[index]
+    // A <br> inside <strong> or a link, or before any text, is no place for media.
+    if (breaks && !(isBalanced(line) && hasVisibleText(line))) {
+      line += breaks
+    } else {
+      lines.push({ block, tag, html: line, breaks })
+      line = ''
+    }
+  }
+
+  return lines.every((item) => hasVisibleText(item.html)) ? lines : whole
+}
+
+// isBalanced reports whether every inline tag opened in the fragment is closed in it.
+function isBalanced(html: string): boolean {
+  return (html.match(/<(?!\/|br>)/g)?.length ?? 0) === (html.match(/<\//g)?.length ?? 0)
+}
+
+function joinLines(lines: Line[]): string {
+  return lines
+    .map((line, index) => {
+      const open = line.tag && lines[index - 1]?.block !== line.block ? `<${line.tag}>` : ''
+      const last = lines[index + 1]?.block !== line.block
+
+      return open + line.html + (last ? line.tag && `</${line.tag}>` : line.breaks)
+    })
+    .join('')
 }

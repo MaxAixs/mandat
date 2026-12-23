@@ -11,6 +11,7 @@ import { MemoryRouter } from 'react-router'
 
 import { AuthContext } from '../src/context/auth-context'
 import type { AdminNews, NewsFormValues } from '../src/types'
+import { exposeEditorGlobals, setEditorHtml } from './testdata/editor-dom'
 
 // Compiled src modules import through the '@/...' alias; Node needs it resolved
 // at runtime, exactly like the other frontend suites do.
@@ -228,6 +229,7 @@ async function flushPendingTimers(): Promise<void> {
 before(async () => {
   domWindow = await createDom()
   installDom(domWindow)
+  exposeEditorGlobals(domWindow)
   createRoot = (await import('react-dom/client')).createRoot
 })
 
@@ -740,7 +742,7 @@ test('saving a default new article without a schedule calls onSave with status d
 
   mount(<Editor onClose={() => {}} onSave={(values) => saved.push(values)} />)
   changeInput(inputById('news-title'), 'Нова новина')
-  changeInput(inputById('news-text'), 'Текст новини')
+  setEditorHtml(inputById('news-text'), '<p>Текст новини</p>')
   changeInput(inputById('news-meta-description'), 'Нова новина: головне')
   submitEditor()
 
@@ -764,7 +766,7 @@ test('selecting «Опубліковано» saves a new article as published an
   assert.match(document.body.textContent ?? '', /Заповніть SEO-опис перед публікацією/)
 
   changeInput(inputById('news-title'), 'Нова новина')
-  changeInput(inputById('news-text'), 'Текст новини')
+  setEditorHtml(inputById('news-text'), '<p>Текст новини</p>')
   changeInput(inputById('news-meta-description'), 'Нова новина: головне')
   submitEditor()
 
@@ -816,7 +818,7 @@ test('a draft with empty text and empty SEO description can be saved', async () 
   )
   assert.ok(document.querySelector('#news-scheduled'), 'a draft shows the schedule field')
 
-  changeInput(inputById('news-text'), '')
+  setEditorHtml(inputById('news-text'), '')
   changeInput(inputById('news-meta-description'), '')
   submitEditor()
 
@@ -833,7 +835,7 @@ test('switching on the schedule keeps a new article a draft with the planned ISO
 
   mount(<Editor onClose={() => {}} onSave={(values) => saved.push(values)} />)
   changeInput(inputById('news-title'), 'Запланована новина')
-  changeInput(inputById('news-text'), 'Текст новини')
+  setEditorHtml(inputById('news-text'), '<p>Текст новини</p>')
   changeInput(inputById('news-meta-description'), 'Запланована новина: головне')
   click(scheduleSwitch())
 

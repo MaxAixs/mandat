@@ -92,7 +92,7 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
 function makeArticleDetail(overrides: Partial<ArticleDetail> = {}): ArticleDetail {
   return {
     ...makeArticle(),
-    text: 'Перший абзац статті.',
+    text: '<p>Перший абзац статті.</p>',
     ...overrides,
   }
 }
@@ -234,7 +234,7 @@ test('ArticleVideo renders an embed video as a lazy iframe with the article titl
 test('ArticleContent renders the file video in the middle of the text', async () => {
   const html = await renderArticleContent(
     makeArticleDetail({
-      text: 'P1\n\nP2\n\nP3\n\nP4',
+      text: '<p>P1</p><p>P2</p><p>P3</p><p>P4</p>',
       video: { kind: 'file', url: FILE_VIDEO_URL },
     }),
   )
@@ -259,7 +259,7 @@ test('ArticleContent renders the file video in the middle of the text', async ()
 test('ArticleContent renders the video after a single paragraph', async () => {
   const html = await renderArticleContent(
     makeArticleDetail({
-      text: 'Only paragraph.',
+      text: '<p>Only paragraph.</p>',
       video: { kind: 'file', url: FILE_VIDEO_URL },
     }),
   )
@@ -288,7 +288,7 @@ test('ArticleContent renders only the video for empty text', async () => {
 
 test('ArticleContent renders a literal [video] line as ordinary text without a video', async () => {
   const html = await renderArticleContent(
-    makeArticleDetail({ text: 'Intro\n[video]\nOutro' }),
+    makeArticleDetail({ text: '<p>Intro</p><p>[video]</p><p>Outro</p>' }),
   )
 
   assert.ok(!/<video\b/i.test(html), `expected no <video> element in:\n${html}`)
@@ -303,7 +303,7 @@ test('ArticleContent renders a literal [video] line as ordinary text without a v
 test('ArticleContent renders the embed video with the canonical src', async () => {
   const html = await renderArticleContent(
     makeArticleDetail({
-      text: 'P1\n\nP2\n\nP3\n\nP4',
+      text: '<p>P1</p><p>P2</p><p>P3</p><p>P4</p>',
       video: { kind: 'embed', url: EMBED_VIDEO_URL },
     }),
   )
@@ -317,7 +317,7 @@ test('ArticleContent renders the embed video with the canonical src', async () =
 test('ArticleContent uses the article cover as the file video poster', async () => {
   const html = await renderArticleContent(
     makeArticleDetail({
-      text: 'P1\n\nP2\n\nP3\n\nP4',
+      text: '<p>P1</p><p>P2</p><p>P3</p><p>P4</p>',
       video: { kind: 'file', url: FILE_VIDEO_URL },
     }),
   )
@@ -329,7 +329,7 @@ test('ArticleContent uses the article cover as the file video poster', async () 
 
 test('ArticleContent keeps the markup free of players without a marker and a video', async () => {
   const html = await renderArticleContent(
-    makeArticleDetail({ text: 'First paragraph.\n\nSecond paragraph.' }),
+    makeArticleDetail({ text: '<p>First paragraph.</p><p>Second paragraph.</p>' }),
   )
 
   assert.ok(!/<video\b/i.test(html), `expected no <video> element in:\n${html}`)
@@ -338,4 +338,57 @@ test('ArticleContent keeps the markup free of players without a marker and a vid
   const text = visibleText(html)
   assert.ok(text.includes('First paragraph.'), `expected the article text in:\n${html}`)
   assert.ok(text.includes('Second paragraph.'), `expected the article text in:\n${html}`)
+})
+
+const CAPTION = 'Підпис до відео'
+const captionCases: Array<{ name: string; video: NewsVideo; player: string }> = [
+  { name: 'file', video: { kind: 'file', url: FILE_VIDEO_URL }, player: '<video' },
+  { name: 'embed', video: { kind: 'embed', url: EMBED_VIDEO_URL }, player: '<iframe' },
+]
+
+for (const { name, video, player } of captionCases) {
+  test(`ArticleVideo shows the caption below the ${name} player inside a figure`, async () => {
+    const html = await renderArticleVideo({
+      video: { ...video, caption: CAPTION } as NewsVideo,
+      title: ARTICLE_TITLE,
+    })
+
+    assert.match(html, /^<figure\b[\s\S]*<\/figure>$/, `expected a figure in:\n${html}`)
+    const caption = html.match(/<figcaption\b[^>]*class="([^"]*)"[^>]*>([\s\S]*?)<\/figcaption>/)
+    assert.ok(caption, `expected a figcaption in:\n${html}`)
+    assert.match(caption[1], /\btext-mandat-muted\b/)
+    assert.ok(caption[2].includes(CAPTION))
+    assert.ok(html.indexOf(player) >= 0 && html.indexOf(player) < html.indexOf('<figcaption'))
+  })
+
+  test(`ArticleVideo wraps the ${name} player in a figure without an empty caption`, async () => {
+    const html = await renderArticleVideo({ video: { ...video, caption: '' } as NewsVideo, title: ARTICLE_TITLE })
+
+    assert.match(html, /^<figure\b/, `expected a figure in:\n${html}`)
+    assert.ok(!html.includes('<figcaption'), `expected no figcaption in:\n${html}`)
+  })
+}
+
+const RICH =
+  '<h2>Тема</h2><p><strong>жирний</strong> <em>курсив</em> <q>«цитата»</q> ' +
+  '<a href="https://example.com" target="_blank" rel="noopener noreferrer">лінк</a></p><h3>Мала</h3><p>один<br>два</p>'
+
+test('ArticleContent renders the rich body as HTML in .article-body', async () => {
+  const html = await renderArticleContent(makeArticleDetail({ text: RICH }))
+
+  assert.ok(html.includes(RICH), `expected the body markup in:\n${html}`)
+  assert.match(html, /class="[^"]*\barticle-body\b/)
+  assert.ok(!html.includes('whitespace-pre-line'), `expected no whitespace-pre-line in:\n${html}`)
+})
+
+test('ArticleContent places the video between HTML blocks', async () => {
+  const html = await renderArticleContent(
+    makeArticleDetail({ text: RICH, video: { kind: 'file', url: FILE_VIDEO_URL } }),
+  )
+  const video = html.indexOf('<video')
+
+  assert.ok(html.indexOf('<h2>Тема</h2>') >= 0 && html.indexOf('<h2>Тема</h2>') < video, html)
+  assert.ok(html.indexOf('<h3>Мала</h3>') > video, html)
+  assert.equal(html.match(/\barticle-body\b/g)?.length, 2, `expected two body segments in:\n${html}`)
+  assert.ok(!html.includes('&lt;p&gt;'), `the markup must not be shown as text:\n${html}`)
 })

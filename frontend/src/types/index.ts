@@ -34,9 +34,10 @@ export type VideoKind = 'file' | 'embed'
 export interface NewsVideo {
   kind: VideoKind
   url: string
+  /** Optional text shown under the video. */
+  caption?: string
 }
 
-/** A complete news article with its plain-text body. */
 /** An inline article photo with its optional caption and author. */
 export interface ArticleImageItem {
   url: string
@@ -44,7 +45,9 @@ export interface ArticleImageItem {
   author?: string
 }
 
+/** A complete news article. */
 export interface ArticleDetail extends Article {
+  /** Sanitized HTML, see lib/rich-text. */
   text: string
   /** Optional browser tab title; empty uses «title — МАНДАТ». */
   tabTitle?: string
@@ -128,6 +131,7 @@ export interface NewsFormValues {
   /** Optional browser tab title; empty falls back to the article title and site name. */
   tab_title?: string
   description: string
+  /** Allowlisted HTML, see lib/rich-text. */
   text: string
   language: string
   status: NewsStatus
@@ -141,6 +145,8 @@ export interface NewsFormValues {
   video_key?: string
   /** YouTube/Vimeo link or the current video file URL; empty removes the video. */
   video_url?: string
+  /** Text under the video; empty without a video. */
+  video_caption?: string
   /** SEO description; empty means the short description is used. */
   meta_description?: string
   tags?: string[]
@@ -205,6 +211,7 @@ export interface NewsTranslation {
   cover_caption: string
   /** One caption per article image, in order. */
   image_captions: string[]
+  video_caption: string
   status: TranslationStatus
   /** Hand-edited: automatic translation never overwrites it. */
   manual: boolean
@@ -224,6 +231,7 @@ export interface TranslationFormValues {
   cover_caption: string
   /** One caption per article image, in order. */
   image_captions: string[]
+  video_caption: string
 }
 
 /** An ad format card of the advertising page, managed from the admin panel. */

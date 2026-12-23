@@ -143,7 +143,7 @@ function makeArticle(overrides: Partial<SeoArticle> = {}): SeoArticle {
     views: '0',
     publishedAt: '25.10.2026, 14:35',
     coverUrl: COVER_URL,
-    text: 'Перший абзац.\n\nДругий абзац.',
+    text: '<p>Перший абзац.</p><p>Другий абзац.</p>',
     ...overrides,
   }
 }
@@ -420,7 +420,7 @@ test('ArticleContent shows only the credit line for a photo without a caption', 
 test('ArticleContent shows captions for inline images and nothing when both fields are empty', async () => {
   const html = await contentHtml(
     makeArticle({
-      text: 'P1\n\nP2\n\nP3',
+      text: '<p>P1</p><p>P2</p><p>P3</p>',
       images: [
         { url: IMAGE_A, caption: 'Перше фото', author: 'Автор А' },
         { url: IMAGE_B, caption: '', author: '' },

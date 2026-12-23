@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "outDir": "/tmp/opencode/mandat-admin-video-caption-tests"
+  },
+  "include": ["../admin-video-caption.test.tsx", "assets.d.ts"]
+}

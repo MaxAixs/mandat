@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router'
 
 import { AuthContext } from '../src/context/auth-context'
 import type { AdminNews, NewsFormValues } from '../src/types'
+import { exposeEditorGlobals, setEditorHtml } from './testdata/editor-dom'
 
 // Minimal jsdom for the real Admin tree and its Radix Select filters.
 interface DomWindow {
@@ -151,6 +152,7 @@ before(async () => {
     url: 'http://localhost/',
   }).window
   installDom(domWindow)
+  exposeEditorGlobals(domWindow)
   createRoot = (await import('react-dom/client')).createRoot
 })
 
@@ -373,7 +375,7 @@ test('Creating a new article resets the status filter to all and follows the cre
   selectOption(categoryTrigger as HTMLElement, 'Політика')
 
   changeInput(inputById('news-title'), 'Нова новина')
-  changeInput(inputById('news-text'), 'Текст новини')
+  setEditorHtml(inputById('news-text'), '<p>Текст новини</p>')
   changeInput(inputById('news-meta-description'), 'Опис новини')
 
   const form = document.querySelector('form')

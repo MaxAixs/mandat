@@ -1,6 +1,7 @@
 // Relative imports keep this module loadable by the node:test suites without the alias.
 import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, IMAGE_TYPES, VIDEO_TYPES } from '../api/news'
 import { isLang } from '../i18n/langs'
+import { hasVisibleText } from './rich-text'
 import type { NewsFormValues } from '@/types'
 
 export type NewsValidationErrors = Partial<Record<keyof NewsFormValues, string>>
@@ -28,7 +29,7 @@ export function validateNewsPayload(values: NewsFormValues): NewsValidationError
     errors.category = 'Оберіть категорію.'
   }
   const scheduled = typeof values.publish_at === 'string'
-  if ((values.status === 'published' || scheduled) && !values.text.trim()) {
+  if ((values.status === 'published' || scheduled) && !hasVisibleText(values.text)) {
     errors.text = 'Додайте текст перед публікацією.'
   }
   // An empty or malformed time gives NaN, which is not in the future either.
@@ -49,6 +50,9 @@ export function validateNewsPayload(values: NewsFormValues): NewsValidationError
   }
   if (values.video_url && !isHttpUrl(values.video_url)) {
     errors.video_url = 'Введіть коректне посилання на YouTube або Vimeo.'
+  }
+  if ((values.video_key || values.video_url) && (values.video_caption?.trim().length ?? 0) > MAX_CAPTION_LENGTH) {
+    errors.video_caption = `Підпис має бути не довшим за ${MAX_CAPTION_LENGTH} символів.`
   }
   const metaLength = values.meta_description?.trim().length ?? 0
   const publishing = values.status === 'published' || scheduled

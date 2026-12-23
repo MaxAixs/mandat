@@ -1,0 +1,118 @@
+// The article body is HTML with a small allowlist: p, h2, h3 blocks holding strong, em, q, a
+// and br. The backend (internal/richtext) sanitizes every save and stays authoritative.
+
+/** Attributes of a link that leaves the site; they mirror the backend. */
+const EXTERNAL_ATTRIBUTES = ' target="_blank" rel="noopener noreferrer"'
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' }
+
+/** htmlToText returns the text of sanitized HTML; blocks and line breaks become spaces apart. */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>|<\/(?:p|h2|h3)>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z]+));/gi, (entity, decimal?: string, hex?: string, name?: string) => {
+      if (name) return ENTITIES[name.toLowerCase()] ?? entity
+      const code = decimal ? Number.parseInt(decimal, 10) : Number.parseInt(hex ?? '', 16)
+      return code <= 0x10ffff ? String.fromCodePoint(code) : entity
+    })
+    .trim()
+}
+
+/** hasVisibleText reports whether the HTML shows any text; spaces do not count. */
+export function hasVisibleText(html: string): boolean {
+  return htmlToText(html) !== ''
+}
+
+/**
+ * normalizeLinkUrl accepts http(s), mailto and root-relative links and completes a bare domain
+ * with https://; anything else is null.
+ */
+export function normalizeLinkUrl(raw: string): string | null {
+  const link = raw.trim()
+  // eslint-disable-next-line no-control-regex -- control characters can hide a javascript: scheme
+  if (!link || /[\s\\\u0000-\u001f\u007f-\u009f]/.test(link) || link.startsWith('//')) return null
+  if (link.startsWith('/')) return link
+  if (/^mailto:/i.test(link)) return link.length > 'mailto:'.length ? link : null
+  if (/^https?:\/\//i.test(link)) return hostname(link) ? link : null
+  // «example.com:8080» has a port, «tel:123» has a scheme.
+  if (/^[a-z][a-z\d+-]*:/i.test(link)) return null
+
+  const completed = `https://${link}`
+
+  return hostname(completed).includes('.') ? completed : null
+}
+
+const INLINE_TAGS: Record<string, string> = { STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', Q: 'q' }
+const HEADING_TAGS: Record<string, string> = { H1: 'h2', H2: 'h2', H3: 'h3', H4: 'h3', H5: 'h3', H6: 'h3' }
+const BLOCK_SELECTOR =
+  'p,div,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,pre,section,article,header,footer,table,tbody,thead,tr,td,th,figure'
+const DROPPED_SELECTOR = 'script,style,iframe,object,embed,svg,math,noscript,template'
+
+/** sanitizeEditorHtml turns what the browser left in the editable element into allowlisted HTML. */
+export function sanitizeEditorHtml(html: string): string {
+  const template = document.createElement('template')
+  template.innerHTML = html
+
+  let result = ''
+  let inline = ''
+  const flush = (tag: string) => {
+    // A browser keeps a trailing <br> as the caret placeholder of a block.
+    const content = inline.replace(/(?:\s*<br>)+\s*$/, '')
+    if (hasVisibleText(content)) result += `<${tag}>${content}</${tag}>`
+    inline = ''
+  }
+  const visit = (parent: Node, tag: string) => {
+    for (const node of Array.from(parent.childNodes)) {
+      if (!isElement(node) || (!node.matches(BLOCK_SELECTOR) && !node.querySelector(BLOCK_SELECTOR))) {
+        inline += renderInline(node)
+      } else if (node.matches(BLOCK_SELECTOR)) {
+        flush(tag)
+        const blockTag = HEADING_TAGS[node.tagName] ?? 'p'
+        visit(node, blockTag)
+        flush(blockTag)
+      } else {
+        visit(node, tag)
+      }
+    }
+  }
+  visit(template.content, 'p')
+  flush('p')
+
+  return result
+}
+
+export function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function renderInline(node: Node): string {
+  if (node.nodeType === 3) {
+    return (node.textContent ?? '').replace(/[\u200b\ufeff]/g, '').replace(/[&<>]/g, escapeHtml)
+  }
+  if (!isElement(node) || node.matches(DROPPED_SELECTOR)) return ''
+  if (node.tagName === 'BR') return '<br>'
+
+  const content = Array.from(node.childNodes, renderInline).join('')
+  if (node.tagName === 'A') {
+    const href = normalizeLinkUrl(node.getAttribute('href') ?? '')
+    if (!href || !content) return content
+
+    return `<a href="${escapeHtml(href)}"${/^https?:/i.test(href) ? EXTERNAL_ATTRIBUTES : ''}>${content}</a>`
+  }
+  const tag = INLINE_TAGS[node.tagName]
+
+  return tag && content ? `<${tag}>${content}</${tag}>` : content
+}
+
+function isElement(node: Node): node is Element {
+  return node.nodeType === 1
+}
+
+function hostname(url: string): string {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return ''
+  }
+}
