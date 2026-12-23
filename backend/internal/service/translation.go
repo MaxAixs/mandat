@@ -11,6 +11,7 @@ import (
 
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
+	"github.com/maxaixs/mandat/backend/internal/richtext"
 )
 
 // Admin-facing failure reasons stored with a translation; they never carry provider details.
@@ -141,8 +142,15 @@ func (s *TranslationService) translateOne(ctx context.Context, job *models.Trans
 	log := s.logger.With("fc", fc, "news_id", job.NewsID, "lang", job.To)
 
 	text, err := s.translator.Translate(ctx, job.From, job.To, job.Source)
+	// The translator rejects an empty text itself; markup without any text shows only here.
+	translated := text.Text
+	text.Text = richtext.SanitizeHTML(translated)
+	if translated != "" && text.Text == "" && richtext.VisibleText(job.Source.Text) != "" {
+		err = errors.New("the translated markup has no text")
+	}
 	if err == nil {
-		text.TabTitle = capTabTitle(text.TabTitle)
+		text.TabTitle = capRunes(text.TabTitle, MaxTabTitleLen)
+		text.VideoCaption = capRunes(richtext.VisibleText(text.VideoCaption), MaxCaptionLen)
 		stored, err := s.queue.CompleteTranslation(ctx, job, text)
 		if err != nil {
 			log.ErrorContext(ctx, "failed to store translation", "error", err)
@@ -170,13 +178,13 @@ func (s *TranslationService) translateOne(ctx context.Context, job *models.Trans
 	}
 }
 
-// capTabTitle trims a translated tab title and caps it at the validation limit (in runes),
-// so a valid original cannot make the translation store reject the result forever.
-func capTabTitle(value string) string {
+// capRunes trims a translated text and caps it at limit runes, so a valid original cannot
+// make the translation store reject the result forever.
+func capRunes(value string, limit int) string {
 	value = strings.TrimSpace(value)
-	if utf8.RuneCountInString(value) <= MaxTabTitleLen {
+	if utf8.RuneCountInString(value) <= limit {
 		return value
 	}
 
-	return strings.TrimSpace(string([]rune(value)[:MaxTabTitleLen]))
+	return strings.TrimSpace(string([]rune(value)[:limit]))
 }

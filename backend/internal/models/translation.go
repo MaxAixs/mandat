@@ -48,6 +48,8 @@ type TranslationText struct {
 	// Photo authors are names and are never translated.
 	CoverCaption  string
 	ImageCaptions []string
+	// VideoCaption is the caption under the article video.
+	VideoCaption string
 }
 
 // Translation is an article's text in one non-original language.

@@ -8,6 +8,7 @@ import (
 
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
+	"github.com/maxaixs/mandat/backend/internal/richtext"
 )
 
 // Limits of the SEO description, tags and photo credits, counted in characters.
@@ -56,7 +57,8 @@ func validateNews(input *NewsInput) error {
 	if input.PublishAt != nil && !input.PublishAt.After(time.Now()) {
 		return errs.NewValidationError("publish_at", "publish_at must be in the future")
 	}
-	if (status == models.StatusPublished || input.PublishAt != nil) && strings.TrimSpace(input.Text) == "" {
+	input.Text = richtext.SanitizeHTML(input.Text)
+	if (status == models.StatusPublished || input.PublishAt != nil) && richtext.VisibleText(input.Text) == "" {
 		return errs.NewValidationError("text", "text is required for published articles")
 	}
 
@@ -99,6 +101,15 @@ func validateNews(input *NewsInput) error {
 		return errs.NewValidationError("cover_author", fmt.Sprintf("author must be at most %d characters", MaxAuthorLen))
 	}
 
+	// A caption belongs to a video: a save without one drops it.
+	if strings.TrimSpace(input.VideoKey) == "" && strings.TrimSpace(input.VideoURL) == "" {
+		input.VideoCaption = ""
+	}
+	input.VideoCaption = richtext.VisibleText(input.VideoCaption)
+	if utf8.RuneCountInString(input.VideoCaption) > MaxCaptionLen {
+		return errs.NewValidationError("video_caption", fmt.Sprintf("caption must be at most %d characters", MaxCaptionLen))
+	}
+
 	for i := range input.Images {
 		image := &input.Images[i]
 		image.URL = strings.TrimSpace(image.URL)
@@ -121,11 +132,12 @@ func publishing(input NewsInput) bool {
 }
 
 // validateTranslation normalizes a hand-edited translation in place: the same limits as the
-// original, and one caption for each of the article's imageCount images.
-func validateTranslation(text *models.TranslationText, imageCount int) error {
+// original, one caption for each of the article's imageCount images, and a video caption only
+// when the article has a video.
+func validateTranslation(text *models.TranslationText, imageCount int, hasVideo bool) error {
 	text.Title = strings.TrimSpace(text.Title)
 	text.Description = strings.TrimSpace(text.Description)
-	text.Text = strings.TrimSpace(text.Text)
+	text.Text = richtext.SanitizeHTML(text.Text)
 	if text.Title == "" {
 		return errs.NewValidationError("title", "title is required")
 	}
@@ -151,6 +163,14 @@ func validateTranslation(text *models.TranslationText, imageCount int) error {
 	text.CoverCaption = strings.TrimSpace(text.CoverCaption)
 	if utf8.RuneCountInString(text.CoverCaption) > MaxCaptionLen {
 		return errs.NewValidationError("cover_caption", fmt.Sprintf("caption must be at most %d characters", MaxCaptionLen))
+	}
+
+	if !hasVideo {
+		text.VideoCaption = ""
+	}
+	text.VideoCaption = richtext.VisibleText(text.VideoCaption)
+	if utf8.RuneCountInString(text.VideoCaption) > MaxCaptionLen {
+		return errs.NewValidationError("video_caption", fmt.Sprintf("caption must be at most %d characters", MaxCaptionLen))
 	}
 
 	if len(text.ImageCaptions) != imageCount {

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
+	"github.com/maxaixs/mandat/backend/internal/richtext"
 )
 
 // queuedJobGuard limits a queue write to the claimed row while it is still automatic,
@@ -37,7 +38,7 @@ func (r *TranslationRepo) ListTranslations(ctx context.Context,
 	const fc = "translationRepo_ListTranslations"
 
 	rows, err := r.pool.Query(ctx, `SELECT news_id, lang, title, tab_title, description, text, meta_description,
-		tags, cover_caption, image_captions, status, manual, error, updated_at
+		tags, cover_caption, image_captions, text_format, video_caption, status, manual, error, updated_at
 		FROM news_translations WHERE news_id = ANY($1)`, newsIDs)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
@@ -49,14 +50,16 @@ func (r *TranslationRepo) ListTranslations(ctx context.Context,
 		var (
 			newsID      uuid.UUID
 			translation models.Translation
+			format      models.TextFormat
 		)
 		err := rows.Scan(&newsID, &translation.Lang, &translation.Title, &translation.TabTitle, &translation.Description,
 			&translation.Text, &translation.MetaDescription, &translation.Tags, &translation.CoverCaption,
-			&translation.ImageCaptions, &translation.Status, &translation.Manual, &translation.Error,
-			&translation.UpdatedAt)
+			&translation.ImageCaptions, &format, &translation.VideoCaption, &translation.Status, &translation.Manual,
+			&translation.Error, &translation.UpdatedAt)
 		if err != nil {
 			return nil, fmt.Errorf("%s: scan: %w", fc, err)
 		}
+		translation.Text = richtext.Normalize(translation.Text, format)
 		if result[newsID] == nil {
 			result[newsID] = map[models.Lang]*models.Translation{}
 		}
@@ -81,17 +84,18 @@ func (r *TranslationRepo) SaveTranslation(
 
 	tag, err := r.pool.Exec(ctx, `INSERT INTO news_translations AS t
 		(news_id, lang, title, tab_title, description, text, meta_description, tags, cover_caption, image_captions,
-		status, manual, source_hash)
-		SELECT n.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'done', TRUE, `+sourceHashSQL+` FROM news n WHERE n.id = $1
+		text_format, video_caption, status, manual, source_hash)
+		SELECT n.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'html', $11, 'done', TRUE, `+sourceHashSQL+` FROM news n WHERE n.id = $1
 		ON CONFLICT (news_id, lang) DO UPDATE SET title = EXCLUDED.title,
 			tab_title = EXCLUDED.tab_title,
 			description = EXCLUDED.description, text = EXCLUDED.text,
 			meta_description = EXCLUDED.meta_description, tags = EXCLUDED.tags,
 			cover_caption = EXCLUDED.cover_caption, image_captions = EXCLUDED.image_captions,
+			text_format = EXCLUDED.text_format, video_caption = EXCLUDED.video_caption,
 			status = 'done', manual = TRUE,
 			source_hash = EXCLUDED.source_hash, attempts = 0, error = '', updated_at = now()`,
 		newsID, lang, text.Title, text.TabTitle, text.Description, text.Text, text.MetaDescription, textArray(text.Tags),
-		text.CoverCaption, textArray(text.ImageCaptions))
+		text.CoverCaption, textArray(text.ImageCaptions), text.VideoCaption)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
 	}
@@ -142,7 +146,7 @@ func (r *TranslationRepo) ClaimTranslations(
 		FROM due, news n
 		WHERE t.news_id = due.news_id AND t.lang = due.lang AND n.id = t.news_id
 		RETURNING t.news_id, n.language, t.lang, n.title, n.tab_title, n.description, n.text, n.meta_description,
-			n.tags, n.cover_caption, n.image_captions, `+sourceHashSQL+`, t.attempts, due.next_try_at`,
+			n.tags, n.cover_caption, n.image_captions, n.text_format, n.video_caption, `+sourceHashSQL+`, t.attempts, due.next_try_at`,
 		limit, lease.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
@@ -154,11 +158,15 @@ func (r *TranslationRepo) ClaimTranslations(
 	}
 
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (claimed, error) {
-		var item claimed
+		var (
+			item   claimed
+			format models.TextFormat
+		)
 		job := &models.TranslationJob{}
 		err := row.Scan(&job.NewsID, &job.From, &job.To, &job.Source.Title, &job.Source.TabTitle, &job.Source.Description,
 			&job.Source.Text, &job.Source.MetaDescription, &job.Source.Tags, &job.Source.CoverCaption,
-			&job.Source.ImageCaptions, &job.SourceHash, &job.Attempts, &item.due)
+			&job.Source.ImageCaptions, &format, &job.Source.VideoCaption, &job.SourceHash, &job.Attempts, &item.due)
+		job.Source.Text = richtext.Normalize(job.Source.Text, format)
 		item.job = job
 
 		return item, err
@@ -188,9 +196,10 @@ func (r *TranslationRepo) CompleteTranslation(
 
 	tag, err := r.pool.Exec(ctx, `UPDATE news_translations t SET title = $4, tab_title = $5, description = $6,
 		text = $7, meta_description = $8, tags = $9, cover_caption = $10, image_captions = $11,
+		text_format = 'html', video_caption = $12,
 		status = 'done', attempts = 0, error = '', source_hash = $3, updated_at = now()`+queuedJobGuard,
 		job.NewsID, job.To, job.SourceHash, text.Title, text.TabTitle, text.Description, text.Text, text.MetaDescription,
-		textArray(text.Tags), text.CoverCaption, textArray(text.ImageCaptions))
+		textArray(text.Tags), text.CoverCaption, textArray(text.ImageCaptions), text.VideoCaption)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", fc, err)
 	}

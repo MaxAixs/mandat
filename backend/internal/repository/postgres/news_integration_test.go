@@ -92,6 +92,7 @@ func draftNews(slug string) *models.News {
 		Title:       "Тестовий заголовок",
 		Description: "Короткий опис",
 		Text:        "Повний текст",
+		TextFormat:  models.TextFormatPlain,
 		Language:    "ua",
 		Status:      models.StatusDraft,
 		CreatedAt:   now,
@@ -219,7 +220,7 @@ func TestNewsRepo_CreateAndGetByID(t *testing.T) {
 	assert.Equal(t, models.CategoryRegional, got.Category)
 	assert.Equal(t, "Тестовий заголовок", got.Title)
 	assert.Equal(t, "Короткий опис", got.Description)
-	assert.Equal(t, "Повний текст", got.Text)
+	assert.Equal(t, "<p>Повний текст</p>", got.Text)
 	assert.Equal(t, "ua", got.Language)
 	assert.Equal(t, models.StatusDraft, got.Status)
 	assert.Equal(t, int64(0), got.Views)

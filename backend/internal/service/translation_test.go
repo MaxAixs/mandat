@@ -177,7 +177,7 @@ func TestTranslationService_ProcessBatch_TranslatesAndCompletesAllClaimedJobs(t 
 	ruJob := translationJob(models.LangRU, 0)
 	enJob := translationJob(models.LangEN, 0)
 	queue := newTranslationQueueFake(ruJob, enJob)
-	translated := models.TranslationText{Title: "Переклад", Description: "Опис", Text: "Текст"}
+	translated := models.TranslationText{Title: "Переклад", Description: "Опис", Text: "<p>Текст</p>"}
 	translator := &translatorFake{result: translated}
 	svc := newTranslationTestService(queue, translator, defaultTranslationConfig())
 

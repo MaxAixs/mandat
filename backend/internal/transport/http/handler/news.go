@@ -233,6 +233,7 @@ func (h *NewsHandler) bindInput(c *gin.Context) (service.NewsInput, error) {
 		SourceURL:       formField(form, "source_url"),
 		VideoKey:        formField(form, "video_key"),
 		VideoURL:        formField(form, "video_url"),
+		VideoCaption:    formField(form, "video_caption"),
 		Images:          formImages(form),
 	}
 

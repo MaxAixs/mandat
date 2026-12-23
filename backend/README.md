@@ -109,7 +109,7 @@ moderator session cookie. Cross-origin frontend requests must include credential
 | `POST` | `/api/admin/news/video-uploads` | Presign a direct video upload: `{ "content_type", "size" }` → `{ "key", "upload_url", "expires_at" }` |
 | `POST` | `/api/admin/news/image-uploads` | Presign a direct image upload (same body and response) |
 | `POST` | `/api/admin/news/seo-check` | Live SEO check for the editor: `{ "title", "meta_description", "slug", "new_slug" }` (`slug` of the edited article, empty for a new one; `new_slug` the requested link) → `{ "title_taken", "meta_description_taken", "slug_taken" }` |
-| `PUT` | `/api/admin/news/:slug/translations/:lang` | Hand-edit a translation: `{ "title", "description", "text", "meta_description", "tags", "cover_caption", "image_captions" }` (one caption per article image); it becomes `done` + `manual` and is never overwritten automatically. Responds with the article |
+| `PUT` | `/api/admin/news/:slug/translations/:lang` | Hand-edit a translation: `{ "title", "description", "text", "meta_description", "tags", "cover_caption", "image_captions", "video_caption" }` (one caption per article image); it becomes `done` + `manual` and is never overwritten automatically. Responds with the article |
 | `POST` | `/api/admin/news/:slug/translations/:lang/retranslate` | Queue the automatic translation again (drops a hand edit). Responds with the article |
 
 **Image archive.** `GET /api/admin/images?page=&limit=&q=` (same session as the news admin)
@@ -165,6 +165,8 @@ responses):
 - Update is full-replace: sending the current `video.url` keeps the video, empty `video_key` and
   `video_url` remove it. Replaced and deleted video files are removed from storage.
 - The public site shows the video in the middle of the article text.
+- `video_caption` (≤ 300 characters, plain text) is shown under the video and translated with the
+  article; an article without a video has none. Public responses carry it as `video.caption`.
 
 Each article has up to 10 extra images besides the cover (`images: [{ "url", "caption", "author" }]`
 in admin and public detail responses, always an array). The request field `images` is the ordered
@@ -180,6 +182,10 @@ A missing `images` field keeps the current images with their captions; `[]` remo
 Duplicates, more than 10 items and foreign storage URLs are rejected. Removed images are deleted
 from storage after the save. In multipart requests `images` stays a repeated URL field, with
 optional repeated `image_captions` and `image_authors` aligned to it.
+
+`text` is HTML: only `p`, `br`, `strong`, `em`, `q`, `a[href]`, `h2` and `h3` survive a save, and
+links must be `http(s)`, `mailto:` or start with a single `/`. Older articles stored as plain text
+(`text_format = 'plain'`) are converted to the same HTML on every read; saving stores them as HTML.
 
 The cover has its own optional `cover_caption` and `cover_author`. `meta_description` (≤ 300
 characters) is the SEO description; the public site uses `description` when it is empty. `tags`

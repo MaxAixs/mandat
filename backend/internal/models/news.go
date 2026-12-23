@@ -20,6 +20,21 @@ func (s Status) Valid() bool {
 	return s == StatusDraft || s == StatusPublished
 }
 
+// TextFormat tells how a news text is stored.
+type TextFormat string
+
+const (
+	// TextFormatPlain is legacy plain text with newlines.
+	TextFormatPlain TextFormat = "plain"
+	// TextFormatHTML is sanitized HTML using the rich-text allowlist.
+	TextFormatHTML TextFormat = "html"
+)
+
+// Valid reports whether f is a known text format.
+func (f TextFormat) Valid() bool {
+	return f == TextFormatPlain || f == TextFormatHTML
+}
+
 // Category is a content rubric; values must match the frontend union type.
 type Category string
 
@@ -75,6 +90,8 @@ type News struct {
 	TabTitle    string
 	Description string
 	Text        string
+	// TextFormat describes Text; repository reads always return HTML.
+	TextFormat TextFormat
 	// MetaDescription is the optional SEO description; the page falls back to Description.
 	MetaDescription string
 	// Tags are shown at the end of the article and searchable; never nil after a read.
@@ -93,6 +110,8 @@ type News struct {
 	SourceURL    string
 	// Video is nil when the article has no video.
 	Video *Video
+	// VideoCaption is the optional text under the video; empty without a video.
+	VideoCaption string
 	// ImageURLs are the extra images in display order; empty means none.
 	ImageURLs []string
 	// ImageCaptions and ImageAuthors are aligned with ImageURLs; entries may be empty.

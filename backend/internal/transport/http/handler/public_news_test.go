@@ -379,8 +379,8 @@ func TestPublicDetail_ReturnsPublishedArticle(t *testing.T) {
 	assert.Equal(t, float64(0), detail["views"])
 	assert.NotEmpty(t, detail["published_at"])
 	assert.NotContains(t, detail, "featured", "public detail must not expose featured")
-	assert.Equal(t, "Перший абзац.\nДругий абзац.", detail["text"],
-		"multiline text must survive the response unchanged")
+	assert.Equal(t, "<p>Перший абзац.<br>Другий абзац.</p>", detail["text"],
+		"line breaks of a plain text must survive as markup")
 	require.Contains(t, detail, "video", "an article without a video must expose a null video")
 	assert.Nil(t, detail["video"])
 

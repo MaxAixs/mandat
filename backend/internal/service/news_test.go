@@ -3581,7 +3581,8 @@ func TestVideo_Create_TextWithMarkerLinesSucceeds(t *testing.T) {
 	require.NotNil(t, created)
 	assert.Nil(t, created.Video)
 	require.Contains(t, repo.Items, created.ID)
-	assert.Equal(t, input.Text, repo.Items[created.ID].Text, "the text must be stored unchanged")
+	assert.Equal(t, "<p>a<br>[video]<br>b<br>[video]<br>c</p>", repo.Items[created.ID].Text,
+		"marker lines stay literal text")
 }
 
 func TestVideo_Create_VideoKeyInvalidFormat(t *testing.T) {
@@ -6457,7 +6458,7 @@ func TestSaveTranslation_NormalizesNewFields(t *testing.T) {
 	want := models.TranslationText{
 		Title:           "Новий заголовок",
 		Description:     "Новий опис",
-		Text:            "Новий текст",
+		Text:            "<p>Новий текст</p>",
 		MetaDescription: "SEO переклад",
 		Tags:            []string{"NASA", "Космос"},
 		CoverCaption:    "Обкладинка перекладу",
@@ -6810,7 +6811,7 @@ func TestNewsService_SaveTranslation_StoresTrimmedTextAndReturnsArticle(t *testi
 	assert.Equal(t, models.TranslationText{
 		Title:         "Новий заголовок",
 		Description:   "Новий опис",
-		Text:          "Новий текст",
+		Text:          "<p>Новий текст</p>",
 		Tags:          []string{},
 		ImageCaptions: []string{},
 	}, store.saves[0].text)

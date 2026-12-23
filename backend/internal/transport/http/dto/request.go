@@ -34,6 +34,7 @@ type NewsRequest struct {
 	SourceURL     string `json:"source_url"`
 	VideoKey      string `json:"video_key"`
 	VideoURL      string `json:"video_url"`
+	VideoCaption  string `json:"video_caption"`
 	// Images is the ordered image list; a missing key (nil) keeps the current images.
 	Images []ImageRequest `json:"images"`
 	// PublishAt (RFC 3339) schedules a draft; null or a missing key means not scheduled.
@@ -63,6 +64,7 @@ func (r NewsRequest) ToInput() service.NewsInput {
 		SourceURL:       r.SourceURL,
 		VideoKey:        r.VideoKey,
 		VideoURL:        r.VideoURL,
+		VideoCaption:    r.VideoCaption,
 		Images:          imagesToInput(r.Images),
 		PublishAt:       r.PublishAt,
 	}
@@ -89,13 +91,14 @@ type TranslationRequest struct {
 	CoverCaption    string   `json:"cover_caption"`
 	// ImageCaptions hold one caption per article image, in order.
 	ImageCaptions []string `json:"image_captions"`
+	VideoCaption  string   `json:"video_caption"`
 }
 
 // ToText maps the request body onto the translatable article text.
 func (r TranslationRequest) ToText() models.TranslationText {
 	return models.TranslationText{
 		Title: r.Title, TabTitle: r.TabTitle, Description: r.Description, Text: r.Text, MetaDescription: r.MetaDescription,
-		Tags: r.Tags, CoverCaption: r.CoverCaption, ImageCaptions: r.ImageCaptions,
+		Tags: r.Tags, CoverCaption: r.CoverCaption, ImageCaptions: r.ImageCaptions, VideoCaption: r.VideoCaption,
 	}
 }
 

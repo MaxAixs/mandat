@@ -54,6 +54,7 @@ type translationOutput struct {
 	Tags            []string `json:"tags"`
 	CoverCaption    string   `json:"cover_caption"`
 	ImageCaptions   []string `json:"image_captions"`
+	VideoCaption    string   `json:"video_caption"`
 }
 
 // translationEnvelope wraps a result object in a completed Responses API answer.
@@ -105,6 +106,7 @@ func fullTranslationSource() models.TranslationText {
 		Tags:            []string{"Технології", "NASA"},
 		CoverCaption:    "Підпис обкладинки",
 		ImageCaptions:   []string{"Перше зображення", "Друге зображення"},
+		VideoCaption:    "Підпис відео",
 	}
 }
 
@@ -119,6 +121,7 @@ func fullTranslationOutput() translationOutput {
 		Tags:            []string{"Технології переклад", "NASA переклад"},
 		CoverCaption:    "Підпис обкладинки переклад",
 		ImageCaptions:   []string{"Перше переклад", "Друге переклад"},
+		VideoCaption:    "Підпис відео переклад",
 	}
 }
 
@@ -236,7 +239,7 @@ func TestTranslate_SendsResponsesRequestWithStrictSchema(t *testing.T) {
 		require.True(t, ok, "the schema must declare properties")
 		for _, field := range []string{
 			"title", "tab_title", "description", "text",
-			"meta_description", "tags", "cover_caption", "image_captions",
+			"meta_description", "tags", "cover_caption", "image_captions", "video_caption",
 		} {
 			assert.Contains(t, properties, field, "the schema must describe %q", field)
 		}
@@ -244,7 +247,7 @@ func TestTranslate_SendsResponsesRequestWithStrictSchema(t *testing.T) {
 		require.True(t, ok, "the schema must declare required fields")
 		assert.ElementsMatch(t, []any{
 			"title", "tab_title", "description", "text",
-			"meta_description", "tags", "cover_caption", "image_captions",
+			"meta_description", "tags", "cover_caption", "image_captions", "video_caption",
 		}, required)
 		assert.Equal(t, true, nested(t, request.body, "text", "format", "strict"),
 			"the JSON-schema format must be strict")
@@ -270,6 +273,7 @@ func TestTranslate_NewFieldsRoundTrip(t *testing.T) {
 		Tags:            []string{"Технології переклад", "NASA переклад"},
 		CoverCaption:    "Підпис обкладинки переклад",
 		ImageCaptions:   []string{"Перше переклад", "Друге переклад"},
+		VideoCaption:    "Підпис відео переклад",
 	}
 	srv, requests := openAIServer(t, http.StatusOK, translationEnvelope(fullTranslationOutput()))
 	client, err := translator.New(translator.Config{
@@ -293,6 +297,7 @@ func TestTranslate_NewFieldsRoundTrip(t *testing.T) {
 		assert.Equal(t, source.CoverCaption, sent["cover_caption"])
 		assert.Equal(t, []any{"Технології", "NASA"}, sent["tags"])
 		assert.Equal(t, []any{"Перше зображення", "Друге зображення"}, sent["image_captions"])
+		assert.Equal(t, source.VideoCaption, sent["video_caption"])
 
 		format := nested(t, request.body, "text", "format")
 		require.NotNil(t, format)
@@ -310,6 +315,8 @@ func TestTranslate_NewFieldsRoundTrip(t *testing.T) {
 		assert.Contains(t, required, "tags")
 		assert.Contains(t, required, "cover_caption")
 		assert.Contains(t, required, "image_captions")
+		assert.Contains(t, required, "video_caption")
+		assert.Contains(t, properties, "video_caption")
 	default:
 		t.Fatal("no request reached the stub server")
 	}
@@ -415,6 +422,8 @@ func TestTranslate_BadOutputIsRetryable(t *testing.T) {
 		{"missing tags", completedResponseWithoutField("tags")},
 		{"missing image caption", completedResponseWithoutField("cover_caption")},
 		{"missing image captions", completedResponseWithoutField("image_captions")},
+		{"missing video caption", completedResponseWithoutField("video_caption")},
+		{"emptied video caption", withTranslationOutput(func(o *translationOutput) { o.VideoCaption = "" })},
 		{"empty title for non-empty source", withTranslationOutput(func(o *translationOutput) { o.Title = "" })},
 		{"emptied tab title", withTranslationOutput(func(o *translationOutput) { o.TabTitle = "" })},
 		{"emptied meta description", withTranslationOutput(func(o *translationOutput) { o.MetaDescription = "" })},
@@ -459,6 +468,7 @@ func completedResponseWithoutField(field string) string {
 		"tags":             []string{"Технології переклад", "NASA переклад"},
 		"cover_caption":    "Підпис обкладинки переклад",
 		"image_captions":   []string{"Перше переклад", "Друге переклад"},
+		"video_caption":    "Підпис відео переклад",
 	}
 	delete(output, field)
 

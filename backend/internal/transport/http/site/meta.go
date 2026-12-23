@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/maxaixs/mandat/backend/internal/models"
+	"github.com/maxaixs/mandat/backend/internal/richtext"
 )
 
 // SiteName is the site title used in og:site_name and after page titles (frontend SITE_NAME).
@@ -157,18 +158,13 @@ func alternates(baseURL string, slug string, langs []models.Lang) []Alternate {
 	return append(result, Alternate{HrefLang: xDefault, URL: baseURL + ArticlePath(fallback, slug)})
 }
 
-// articleBody is the headline and paragraphs of an article as escaped HTML; the inline
+// articleBody is the escaped headline and the sanitized text of an article; the inline
 // style keeps it readable for the moment before the app takes over.
 func articleBody(news *models.News) string {
 	var b strings.Builder
 	b.WriteString(`<article style="max-width:810px;margin:0 auto;padding:24px;line-height:2">`)
 	b.WriteString("<h1>" + html.EscapeString(news.Title) + "</h1>")
-	// Paragraphs are the non-empty lines, as in the frontend's placeMedia.
-	for _, line := range strings.Split(news.Text, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			b.WriteString("<p>" + html.EscapeString(line) + "</p>")
-		}
-	}
+	b.WriteString(richtext.SanitizeHTML(news.Text))
 	b.WriteString("</article>")
 
 	return b.String()

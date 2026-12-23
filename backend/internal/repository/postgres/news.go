@@ -14,13 +14,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
+	"github.com/maxaixs/mandat/backend/internal/richtext"
 )
 
 // newsColumns is the canonical column list shared by SELECT queries.
 const newsColumns = `id, slug, category, title, tab_title, description, text, language,
 	status, views, main_event, hero, cover_url, source, source_url, video_kind, video_url,
 	image_urls, publish_at, published_at, created_at, updated_at,
-	meta_description, tags, cover_caption, cover_author, image_captions, image_authors`
+	meta_description, tags, cover_caption, cover_author, image_captions, image_authors,
+	text_format, video_caption`
 
 // localizedColumns mirror newsColumns for `news n` joined with its done translation `t`:
 // the translated texts when there is one, else the original; language is the texts' language.
@@ -35,17 +37,19 @@ const localizedColumns = `n.id, n.slug, n.category, COALESCE(t.title, n.title),
 	COALESCE(t.cover_caption, n.cover_caption), n.cover_author,
 	CASE WHEN cardinality(t.image_captions) = cardinality(n.image_captions)
 		THEN t.image_captions ELSE n.image_captions END,
-	n.image_authors`
+	n.image_authors, COALESCE(t.text_format, n.text_format), COALESCE(t.video_caption, n.video_caption)`
 
 // localizedFrom joins the done translation in the language bound to the given placeholder.
 const localizedFrom = ` FROM news n LEFT JOIN news_translations t
 	ON t.news_id = n.id AND t.lang = $%d AND t.status = 'done'`
 
 // sourceHashSQL identifies the original an automatic translation is made from: every
-// translated field, array elements joined by chr(30).
+// translated field, array elements joined by chr(30). The text is hashed as stored and an empty
+// video caption adds nothing, so rows hashed before those columns existed keep their hash.
 const sourceHashSQL = `md5(n.language || chr(31) || n.title || chr(31) || n.tab_title || chr(31) || n.description || chr(31) || n.text ||
 	chr(31) || n.meta_description || chr(31) || array_to_string(n.tags, chr(30)) ||
-	chr(31) || n.cover_caption || chr(31) || array_to_string(n.image_captions, chr(30)))`
+	chr(31) || n.cover_caption || chr(31) || array_to_string(n.image_captions, chr(30)) ||
+	CASE WHEN n.video_caption <> '' THEN chr(31) || n.video_caption ELSE '' END)`
 
 // slugTargetSQL resolves $1 to an article id: the current slug first, else an old one.
 const slugTargetSQL = `COALESCE((SELECT id FROM news WHERE slug = $1),
@@ -449,21 +453,31 @@ func (r *NewsRepo) SlugTaken(ctx context.Context, slug string, excludeID uuid.UU
 // Update overwrites all editable fields of the article with news.ID. In the same transaction
 // it syncs the translations: the row of the original language is removed, missing rows are
 // added pending, and automatic rows made from a different original become pending again.
+// An untouched plain text stays stored as it was, so its translations are not made again.
 func (r *NewsRepo) Update(ctx context.Context, news *models.News) error {
 	const fc = "newsRepo_Update"
 
 	err := r.inTx(ctx, news, func(tx pgx.Tx) error {
-		var previous string
-		err := tx.QueryRow(ctx, `SELECT slug FROM news WHERE id = $1 FOR UPDATE`, news.ID).Scan(&previous)
+		var (
+			previous string
+			text     string
+			format   models.TextFormat
+		)
+		err := tx.QueryRow(ctx, `SELECT slug, text, text_format FROM news WHERE id = $1 FOR UPDATE`, news.ID).
+			Scan(&previous, &text, &format)
 		if err != nil {
 			return err
+		}
+		stored := *news
+		if format == models.TextFormatPlain && news.Text == richtext.SanitizeHTML(richtext.PlainToHTML(text)) {
+			stored.Text, stored.TextFormat = text, format
 		}
 		if previous != news.Slug {
 			if err := claimSlug(ctx, tx, news); err != nil {
 				return err
 			}
 		}
-		if err := updateNews(ctx, tx, news); err != nil {
+		if err := updateNews(ctx, tx, &stored); err != nil {
 			return err
 		}
 		if previous != news.Slug {
@@ -624,9 +638,10 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		(id, slug, category, title, tab_title, description, text, language, status,
 		main_event, hero, cover_url, source, source_url, video_kind, video_url,
 		image_urls, publish_at, published_at, created_at, updated_at,
-		meta_description, tags, cover_caption, cover_author, image_captions, image_authors)
+		meta_description, tags, cover_caption, cover_author, image_captions, image_authors,
+		text_format, video_caption)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
-		$21, $22, $23, $24, $25, $26, $27)`
+		$21, $22, $23, $24, $25, $26, $27, $28, $29)`
 
 	videoKind, videoURL := videoValues(news.Video)
 	_, err := db.Exec(ctx, query,
@@ -636,6 +651,7 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		textArray(news.ImageURLs), news.PublishAt, news.PublishedAt, news.CreatedAt, news.UpdatedAt,
 		news.MetaDescription, textArray(news.Tags), news.CoverCaption, news.CoverAuthor,
 		alignedArray(news.ImageCaptions, len(news.ImageURLs)), alignedArray(news.ImageAuthors, len(news.ImageURLs)),
+		news.TextFormat, news.VideoCaption,
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
@@ -645,12 +661,14 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 }
 
 // syncTranslations keeps the translation rows of the article in step with its original inside
-// the save transaction: no row for the original language, a row for every other one, and
-// automatic rows made from another original queued again.
+// the save transaction: no video caption without a video, no row for the original language, a
+// row for every other one, and automatic rows made from another original queued again.
 func syncTranslations(ctx context.Context, tx pgx.Tx, newsID uuid.UUID) error {
 	const fc = "newsRepo_syncTranslations"
 
 	statements := []string{
+		`UPDATE news_translations t SET video_caption = '' FROM news n
+			WHERE n.id = $1 AND t.news_id = n.id AND n.video_kind IS NULL AND t.video_caption <> ''`,
 		`DELETE FROM news_translations t USING news n
 			WHERE n.id = $1 AND t.news_id = n.id AND t.lang = n.language`,
 		`INSERT INTO news_translations (news_id, lang, status, source_hash)
@@ -685,7 +703,7 @@ func scanNews(row scanner) (*models.News, error) {
 		&news.MainEvent, &news.Hero, &news.CoverURL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
 		&news.ImageURLs, &news.PublishAt, &news.PublishedAt, &news.CreatedAt, &news.UpdatedAt,
 		&news.MetaDescription, &news.Tags, &news.CoverCaption, &news.CoverAuthor,
-		&news.ImageCaptions, &news.ImageAuthors,
+		&news.ImageCaptions, &news.ImageAuthors, &news.TextFormat, &news.VideoCaption,
 	)
 	if err != nil {
 		return nil, err
@@ -693,6 +711,8 @@ func scanNews(row scanner) (*models.News, error) {
 	if videoKind != nil {
 		news.Video = &models.Video{Kind: models.VideoKind(*videoKind), URL: videoURL}
 	}
+	news.Text = richtext.Normalize(news.Text, news.TextFormat)
+	news.TextFormat = models.TextFormatHTML
 
 	return &news, nil
 }
@@ -730,7 +750,7 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		source = $13, source_url = $14, video_kind = $15, video_url = $16,
 		image_urls = $17, publish_at = $18, published_at = $19, updated_at = $20,
 		meta_description = $21, tags = $22, cover_caption = $23, cover_author = $24,
-		image_captions = $25, image_authors = $26
+		image_captions = $25, image_authors = $26, text_format = $27, video_caption = $28
 		WHERE id = $1`
 
 	videoKind, videoURL := videoValues(news.Video)
@@ -741,6 +761,7 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		news.PublishAt, news.PublishedAt, news.UpdatedAt,
 		news.MetaDescription, textArray(news.Tags), news.CoverCaption, news.CoverAuthor,
 		alignedArray(news.ImageCaptions, len(news.ImageURLs)), alignedArray(news.ImageAuthors, len(news.ImageURLs)),
+		news.TextFormat, news.VideoCaption,
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)

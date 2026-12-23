@@ -92,22 +92,34 @@ func TestRobots_ListsTheNewsSitemap(t *testing.T) {
 	assert.Contains(t, string(Robots(testBaseURL)), "Sitemap: "+testBaseURL+"/news-sitemap.xml")
 }
 
-func TestShell_ArticleTextIsInTheHTMLAndEscaped(t *testing.T) {
+func TestShell_ArticleMarkupIsInTheHTMLAndSanitized(t *testing.T) {
 	shell, err := LoadShell(writeIndex(t, testIndex))
 	require.NoError(t, err)
 
 	news := &models.News{
 		Slug: "kyiv-news", Title: "Новина <1>", Language: string(models.LangUA),
-		Text: "Перший абзац.\r\n\r\n  <script>alert(1)</script>\nТретій.",
+		Text: `<h2>Розділ</h2><p onclick="steal()"><strong>Жирний</strong> <q>«цитата»</q> ` +
+			`<a href="/about">лінк</a></p><script>alert(1)</script><style>p{}</style><h3>Підрозділ</h3>`,
 	}
 	page := string(shell.Render(ArticleMeta(testBaseURL, news, []models.Lang{models.LangUA})))
 
 	assert.Contains(t, page, `<div id="root"><article`)
-	assert.Contains(t, page, "<h1>Новина &lt;1&gt;</h1>")
-	assert.Contains(t, page, "<p>Перший абзац.</p>")
-	assert.Contains(t, page, "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>")
-	assert.Contains(t, page, "<p>Третій.</p></article></div>")
-	assert.NotContains(t, page, "<p></p>")
+	assert.Contains(t, page, "<h1>Новина &lt;1&gt;</h1>"+
+		`<h2>Розділ</h2><p><strong>Жирний</strong> <q>«цитата»</q> <a href="/about">лінк</a></p>`+
+		"<h3>Підрозділ</h3></article></div>")
+	assert.NotContains(t, page, "steal()")
+	assert.NotContains(t, page, "alert(1)")
+	assert.NotContains(t, page, "p{}")
+}
+
+func TestArticleMeta_EmptyTextRendersOnlyTheHeadline(t *testing.T) {
+	for _, text := range []string{"", "<p></p>", "<p><br></p>"} {
+		news := &models.News{Slug: "a", Title: "Заголовок", Language: string(models.LangUA), Text: text}
+
+		body := ArticleMeta(testBaseURL, news, []models.Lang{models.LangUA}).Body
+
+		assert.Regexp(t, `^<article [^>]*><h1>Заголовок</h1></article>$`, body, "text %q", text)
+	}
 }
 
 func TestShell_OtherPagesKeepAnEmptyRoot(t *testing.T) {

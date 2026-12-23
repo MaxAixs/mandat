@@ -32,6 +32,7 @@ type NewsResponse struct {
 	Source          string          `json:"source"`
 	SourceURL       string          `json:"source_url"`
 	Video           *VideoResponse  `json:"video"`
+	VideoCaption    string          `json:"video_caption"`
 	Images          []ImageResponse `json:"images"`
 	PublishAt       *time.Time      `json:"publish_at"`
 	PublishedAt     *time.Time      `json:"published_at"`
@@ -51,6 +52,7 @@ type TranslationResponse struct {
 	Tags            []string  `json:"tags"`
 	CoverCaption    string    `json:"cover_caption"`
 	ImageCaptions   []string  `json:"image_captions"`
+	VideoCaption    string    `json:"video_caption"`
 	Status          string    `json:"status"`
 	Manual          bool      `json:"manual"`
 	Error           string    `json:"error"`
@@ -285,7 +287,7 @@ func NewsToPublicDetailResponse(news *models.News) *PublicNewsDetailResponse {
 		Hero:            news.Hero,
 		Source:          news.Source,
 		SourceURL:       news.SourceURL,
-		Video:           VideoToResponse(news.Video),
+		Video:           VideoToResponse(news.Video, news.VideoCaption),
 		Images:          ImagesToResponse(news),
 		Views:           news.Views,
 		PublishedAt:     news.PublishedAt,
@@ -319,7 +321,8 @@ func NewsToResponse(news *models.News) *NewsResponse {
 		CoverAuthor:     news.CoverAuthor,
 		Source:          news.Source,
 		SourceURL:       news.SourceURL,
-		Video:           VideoToResponse(news.Video),
+		Video:           VideoToResponse(news.Video, news.VideoCaption),
+		VideoCaption:    news.VideoCaption,
 		Images:          ImagesToResponse(news),
 		PublishAt:       news.PublishAt,
 		PublishedAt:     news.PublishedAt,
@@ -344,6 +347,7 @@ func TranslationsToResponse(translations map[models.Lang]*models.Translation) ma
 			Tags:            StringsToResponse(translation.Tags),
 			CoverCaption:    translation.CoverCaption,
 			ImageCaptions:   StringsToResponse(translation.ImageCaptions),
+			VideoCaption:    translation.VideoCaption,
 			Status:          string(translation.Status),
 			Manual:          translation.Manual,
 			Error:           translation.Error,

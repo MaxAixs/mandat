@@ -218,6 +218,8 @@ type NewsInput struct {
 	// VideoURL is a YouTube/Vimeo link or the article's current video file URL.
 	// Both empty means no video.
 	VideoURL string
+	// VideoCaption is the optional text under the video; dropped without a video.
+	VideoCaption string
 	// Images is the ordered image list: pending upload keys, current image URLs
 	// to keep, or image links to download, each with its caption and author.
 	// Nil keeps the current images with their captions and authors.
@@ -846,7 +848,7 @@ func (s *NewsService) SaveTranslation(
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
-	if err := validateTranslation(&text, len(news.ImageURLs)); err != nil {
+	if err := validateTranslation(&text, len(news.ImageURLs), news.Video != nil); err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 
@@ -1319,6 +1321,7 @@ func buildNews(input NewsInput) *models.News {
 		TabTitle:        input.TabTitle,
 		Description:     input.Description,
 		Text:            input.Text,
+		TextFormat:      models.TextFormatHTML,
 		MetaDescription: input.MetaDescription,
 		Tags:            input.Tags,
 		Language:        input.Language,
@@ -1330,6 +1333,7 @@ func buildNews(input NewsInput) *models.News {
 		CoverAuthor:     input.CoverAuthor,
 		Source:          input.Source,
 		SourceURL:       input.SourceURL,
+		VideoCaption:    input.VideoCaption,
 		PublishAt:       input.PublishAt,
 		CreatedAt:       now,
 		UpdatedAt:       now,

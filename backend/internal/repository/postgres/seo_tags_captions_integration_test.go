@@ -20,7 +20,7 @@ func seoTranslationText(title string) models.TranslationText {
 	return models.TranslationText{
 		Title:           title,
 		Description:     "Перекладений опис",
-		Text:            "Перекладений текст",
+		Text:            "<p>Перекладений текст</p>",
 		MetaDescription: "Перекладений SEO-опис",
 		Tags:            []string{"Технології переклад", "Космос переклад"},
 		CoverCaption:    "Перекладений підпис обкладинки",

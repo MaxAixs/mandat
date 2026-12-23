@@ -43,9 +43,11 @@ var resultSchema = map[string]any{
 		"tags":             stringArraySchema,
 		"cover_caption":    map[string]any{"type": "string"},
 		"image_captions":   stringArraySchema,
+		"video_caption":    map[string]any{"type": "string"},
 	},
 	"required": []string{
 		"title", "tab_title", "description", "text", "meta_description", "tags", "cover_caption", "image_captions",
+		"video_caption",
 	},
 	"additionalProperties": false,
 }
@@ -55,7 +57,10 @@ const instructionsTemplate = `You are a professional news translator. Translate 
 	`from %s into %s. The input is a JSON object with "title", "tab_title" (the optional browser ` +
 	`tab title), "description", "text", ` +
 	`"meta_description" (an SEO summary), "tags" (short keywords), "cover_caption" (the cover photo ` +
-	`caption) and "image_captions" (one caption per photo); return the same fields translated. ` +
+	`caption), "image_captions" (one caption per photo) and "video_caption" (the caption under the ` +
+	`video); return the same fields translated. ` +
+	`"text" is HTML: keep every HTML tag and attribute exactly as it is, in the same order, and ` +
+	`translate only the text between the tags; add no tags or Markdown. ` +
 	`Translate faithfully: keep the meaning, names, numbers, dates, quotes and paragraph breaks; ` +
 	`add, omit or comment on nothing. Use the standard %s spelling of people, places and ` +
 	`organisations. Keep an empty field or list entry empty, and keep every list the same length ` +
@@ -119,6 +124,7 @@ type translationJSON struct {
 	Tags            *[]string `json:"tags"`
 	CoverCaption    *string   `json:"cover_caption"`
 	ImageCaptions   *[]string `json:"image_captions"`
+	VideoCaption    *string   `json:"video_caption"`
 }
 
 // Translate translates in from one site language into another.
@@ -134,6 +140,7 @@ func (t *OpenAI) Translate(
 	input, err := json.Marshal(translationJSON{
 		Title: &in.Title, TabTitle: &in.TabTitle, Description: &in.Description, Text: &in.Text,
 		MetaDescription: &in.MetaDescription, Tags: &tags, CoverCaption: &in.CoverCaption, ImageCaptions: &captions,
+		VideoCaption: &in.VideoCaption,
 	})
 	if err != nil {
 		return models.TranslationText{}, fmt.Errorf("encode translation input: %w", err)
@@ -197,7 +204,8 @@ func decodeResult(output string, source models.TranslationText) (models.Translat
 		return models.TranslationText{}, errors.New("output is not a JSON object")
 	}
 	if result.Title == nil || result.TabTitle == nil || result.Description == nil || result.Text == nil ||
-		result.MetaDescription == nil || result.Tags == nil || result.CoverCaption == nil || result.ImageCaptions == nil {
+		result.MetaDescription == nil || result.Tags == nil || result.CoverCaption == nil || result.ImageCaptions == nil ||
+		result.VideoCaption == nil {
 		return models.TranslationText{}, errors.New("output misses a field")
 	}
 	if len(*result.Tags) != len(source.Tags) || len(*result.ImageCaptions) != len(source.ImageCaptions) {
@@ -213,15 +221,19 @@ func decodeResult(output string, source models.TranslationText) (models.Translat
 		Tags:            trimAll(*result.Tags),
 		CoverCaption:    strings.TrimSpace(*result.CoverCaption),
 		ImageCaptions:   trimAll(*result.ImageCaptions),
+		VideoCaption:    strings.TrimSpace(*result.VideoCaption),
 	}
-	// The editor may leave the tab title empty; an invented translation must not fill it in.
+	// The editor may leave these empty; an invented translation must not fill them in.
 	if strings.TrimSpace(source.TabTitle) == "" {
 		text.TabTitle = ""
+	}
+	if strings.TrimSpace(source.VideoCaption) == "" {
+		text.VideoCaption = ""
 	}
 	emptiedAny := emptied(source.Title, text.Title) || emptied(source.TabTitle, text.TabTitle) ||
 		emptied(source.Description, text.Description) ||
 		emptied(source.Text, text.Text) || emptied(source.MetaDescription, text.MetaDescription) ||
-		emptied(source.CoverCaption, text.CoverCaption)
+		emptied(source.CoverCaption, text.CoverCaption) || emptied(source.VideoCaption, text.VideoCaption)
 	for i := range source.Tags {
 		emptiedAny = emptiedAny || emptied(source.Tags[i], text.Tags[i])
 	}

@@ -251,7 +251,7 @@ func TestTranslationRepo_ClaimTranslationsQueue(t *testing.T) {
 		assert.Equal(t, models.LangRU, jobs[0].To)
 		assert.NotEmpty(t, jobs[0].SourceHash)
 		assert.Equal(t, "Тестовий заголовок", jobs[0].Source.Title)
-		assert.Equal(t, "Повний текст", jobs[0].Source.Text)
+		assert.Equal(t, "<p>Повний текст</p>", jobs[0].Source.Text)
 		assert.Zero(t, jobs[0].Attempts)
 		assert.Equal(t, newer.ID, jobs[1].NewsID)
 	})
