@@ -37,6 +37,9 @@ const (
 // assetsPrefix is Vite's output folder of content-hashed files.
 const assetsPrefix = "/assets/"
 
+// feedLookupTimeout bounds the article list lookup, so a stalled database never holds the page.
+const feedLookupTimeout = time.Second
+
 const htmlContentType = "text/html; charset=utf-8"
 
 // compressibleAssets are the built files worth compressing: text, unlike fonts and pictures.
@@ -45,14 +48,16 @@ var compressibleAssets = map[string]bool{".js": true, ".css": true, ".svg": true
 // reservedPrefixes keep their plain 404 instead of the site page.
 var reservedPrefixes = []string{httptransport.API, httptransport.Health}
 
-// SitePageService is the article lookup and sitemap source used by SiteHandler.
+// SitePageService is the article lookup, article list and sitemap source used by SiteHandler.
 type SitePageService interface {
 	GetPublishedPage(ctx context.Context, slug string, lang string) (*service.PublishedPage, error)
+	ListPublished(ctx context.Context, page int, limit int, category string, lang string) (*service.ListResult, error)
 	ListPublishedSitemap(ctx context.Context) ([]models.SitemapArticle, error)
 }
 
 // SiteHandler serves the built frontend for every request no API route matches and writes an
-// article's title, description and link-preview tags into its page.
+// article's title, description and link-preview tags into its page. Pages that list articles
+// also get their links, for the bots that do not run the SPA.
 type SiteHandler struct {
 	svc     SitePageService
 	shell   *site.Shell
@@ -106,6 +111,15 @@ func (h *SiteHandler) Fallback(c *gin.Context) {
 
 	lang, route, _ := site.ParseLangPath(requestPath)
 	if meta, ok := site.PageMeta(h.publicBase(c), lang, route); ok {
+		if category, lists := site.FeedCategories[route]; lists {
+			ctx, cancel := context.WithTimeout(c.Request.Context(), feedLookupTimeout)
+			defer cancel()
+			// The service has logged a failure; the SPA then loads the list itself.
+			result, err := h.svc.ListPublished(ctx, 1, service.DefaultPageLimit, string(category), string(lang))
+			if err == nil {
+				meta.Body = site.FeedBody(meta, result.Items)
+			}
+		}
 		h.writePage(c, http.StatusOK, h.shell.Render(meta))
 		return
 	}

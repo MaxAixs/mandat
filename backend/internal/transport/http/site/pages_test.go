@@ -2,6 +2,7 @@ package site
 
 import (
 	"encoding/xml"
+	"html"
 	"net/url"
 	"strings"
 	"testing"
@@ -272,4 +273,122 @@ func TestSitemap_WithoutArticlesStillHasStaticPages(t *testing.T) {
 	}
 
 	assert.ElementsMatch(t, want, parseSitemap(t, Sitemap(testBaseURL, nil)))
+}
+
+func feedArticle(slug string, lang models.Lang, title string, description string) *models.News {
+	return &models.News{Slug: slug, Language: string(lang), Title: title, Description: description}
+}
+
+func TestFeedBody_HeadlineDescriptionAndArticleLinks(t *testing.T) {
+	meta := Meta{Headline: "Стрічка новин — МАНДАТ", Description: "Оперативні новини", Lang: "uk"}
+
+	body := FeedBody(meta, []*models.News{
+		feedArticle("first", models.LangUA, "Перша", "Опис першої"),
+		feedArticle("second", models.LangUA, "Друга", "Опис другої"),
+	})
+
+	assert.Regexp(t, `^<main style="[^"]*"><h1>`, body)
+	_, content, found := strings.Cut(body, `">`)
+	require.True(t, found)
+	assert.Equal(t, "<h1>Стрічка новин — МАНДАТ</h1><p>Оперативні новини</p><ul>"+
+		`<li><a href="/news/first">Перша</a><p>Опис першої</p></li>`+
+		`<li><a href="/news/second">Друга</a><p>Опис другої</p></li>`+
+		"</ul></main>", content)
+}
+
+func TestFeedBody_EscapesAllText(t *testing.T) {
+	const (
+		headline    = `Head <b>"one"</b> & 'two'`
+		pageText    = `</p><script>alert(1)</script>`
+		title       = `</a><img src=x onerror="alert(2)"> & co`
+		description = `<i>"quoted"</i> & more`
+	)
+
+	body := FeedBody(
+		Meta{Headline: headline, Description: pageText, Lang: "uk"},
+		[]*models.News{feedArticle("escaped", models.LangUA, title, description)},
+	)
+
+	assert.Contains(t, body, "<h1>"+html.EscapeString(headline)+"</h1>")
+	assert.Contains(t, body, "<p>"+html.EscapeString(pageText)+"</p>")
+	assert.Contains(t, body, `<a href="/news/escaped">`+html.EscapeString(title)+"</a>")
+	assert.Contains(t, body, "<p>"+html.EscapeString(description)+"</p>")
+	for _, raw := range []string{"<b>", "<i>", "<img", "<script"} {
+		assert.NotContains(t, body, raw)
+	}
+}
+
+func TestFeedBody_LinksLeadToTheLanguageOfTheText(t *testing.T) {
+	cases := []struct {
+		name     string
+		pageLang models.Lang
+		textLang models.Lang
+		item     string
+	}{
+		{"ua page", models.LangUA, models.LangUA, `<li><a href="/news/story">`},
+		{"ru page, translated", models.LangRU, models.LangRU, `<li><a href="/ru/news/story">`},
+		{"ru page, untranslated", models.LangRU, models.LangUA, `<li lang="uk"><a href="/news/story">`},
+		{"en page, translated", models.LangEN, models.LangEN, `<li><a href="/en/news/story">`},
+		{"en page, untranslated", models.LangEN, models.LangUA, `<li lang="uk"><a href="/news/story">`},
+		{"ua page, Russian original", models.LangUA, models.LangRU, `<li lang="ru"><a href="/ru/news/story">`},
+		{"en page, Russian original", models.LangEN, models.LangRU, `<li lang="ru"><a href="/ru/news/story">`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			meta, ok := PageMeta(testBaseURL, tc.pageLang, "news")
+			require.True(t, ok)
+
+			body := FeedBody(meta, []*models.News{feedArticle("story", tc.textLang, "Title", "Text")})
+
+			assert.Contains(t, body, tc.item)
+			assert.NotContains(t, body, testBaseURL, "links are site-relative")
+		})
+	}
+}
+
+func TestFeedBody_WithoutArticlesHasNoList(t *testing.T) {
+	cases := []struct {
+		name  string
+		items []*models.News
+	}{
+		{"nil", nil},
+		{"empty", []*models.News{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := FeedBody(Meta{Headline: "Headline", Description: "About", Lang: "uk"}, tc.items)
+
+			assert.Contains(t, body, "<h1>Headline</h1><p>About</p></main>")
+			assert.NotContains(t, body, "<ul")
+			assert.NotContains(t, body, "<li")
+		})
+	}
+}
+
+func TestFeedBody_ArticleWithoutDescriptionHasNoParagraph(t *testing.T) {
+	body := FeedBody(Meta{Headline: "Headline", Description: "About", Lang: "uk"}, []*models.News{
+		feedArticle("bare", models.LangUA, "Bare", ""),
+		feedArticle("full", models.LangUA, "Full", "Text"),
+	})
+
+	assert.Contains(t, body, `<li><a href="/news/bare">Bare</a></li>`)
+	assert.Contains(t, body, `<li><a href="/news/full">Full</a><p>Text</p></li>`)
+}
+
+func TestFeedCategories(t *testing.T) {
+	assert.Equal(t, map[string]models.Category{
+		"":              "",
+		"news":          "",
+		"economics":     models.CategoryEconomics,
+		"politics":      models.CategoryPolitics,
+		"regional":      models.CategoryRegional,
+		"international": models.CategoryAnalytics,
+		"sport":         models.CategoryInsides,
+		"interview":     models.CategoryImportant,
+	}, FeedCategories)
+
+	for route := range FeedCategories {
+		_, ok := PageMeta(testBaseURL, models.LangUA, route)
+		assert.True(t, ok, "route %q has no page meta", route)
+	}
 }

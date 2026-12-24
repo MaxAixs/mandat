@@ -22,6 +22,9 @@ const (
 	TypeWebsite = "website"
 )
 
+// bodyStyle keeps the server-written page text readable for the moment before the app takes over.
+const bodyStyle = "max-width:810px;margin:0 auto;padding:24px;line-height:2"
+
 // newsSegment is the URL segment of article pages.
 const newsSegment = "news"
 
@@ -158,11 +161,10 @@ func alternates(baseURL string, slug string, langs []models.Lang) []Alternate {
 	return append(result, Alternate{HrefLang: xDefault, URL: baseURL + ArticlePath(fallback, slug)})
 }
 
-// articleBody is the escaped headline and the sanitized text of an article; the inline
-// style keeps it readable for the moment before the app takes over.
+// articleBody is the escaped headline and the sanitized text of an article.
 func articleBody(news *models.News) string {
 	var b strings.Builder
-	b.WriteString(`<article style="max-width:810px;margin:0 auto;padding:24px;line-height:2">`)
+	b.WriteString(`<article style="` + bodyStyle + `">`)
 	b.WriteString("<h1>" + html.EscapeString(news.Title) + "</h1>")
 	b.WriteString(richtext.StripMarkers(richtext.SanitizeHTML(news.Text)))
 	b.WriteString("</article>")

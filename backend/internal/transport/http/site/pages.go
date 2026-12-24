@@ -99,6 +99,18 @@ var sitemapRoutes = []string{
 	"contacts", "about", "editorial-policy",
 }
 
+// FeedCategories maps the routes that list articles onto their rubric; an empty one lists all articles.
+var FeedCategories = map[string]models.Category{
+	"":              "",
+	"news":          "",
+	"economics":     models.CategoryEconomics,
+	"sport":         models.CategoryInsides,
+	"international": models.CategoryAnalytics,
+	"politics":      models.CategoryPolitics,
+	"regional":      models.CategoryRegional,
+	"interview":     models.CategoryImportant,
+}
+
 // ParseLangPath strips the /ru or /en language prefix and returns the language and route.
 func ParseLangPath(path string) (models.Lang, string, bool) {
 	trimmed := strings.Trim(path, "/")
@@ -151,6 +163,36 @@ func PageMeta(baseURL string, lang models.Lang, route string) (Meta, bool) {
 	}
 
 	return meta, true
+}
+
+// FeedBody is the escaped headline, description and article links of a page that lists articles.
+// A link leads to the language of the text shown, the canonical address of the article.
+func FeedBody(meta Meta, items []*models.News) string {
+	var b strings.Builder
+	b.WriteString(`<main style="` + bodyStyle + `">`)
+	b.WriteString("<h1>" + html.EscapeString(meta.Headline) + "</h1>")
+	b.WriteString("<p>" + html.EscapeString(meta.Description) + "</p>")
+	if len(items) > 0 {
+		b.WriteString("<ul>")
+		for _, news := range items {
+			textLang := models.Lang(news.Language)
+			if htmlLangs[textLang] == meta.Lang {
+				b.WriteString("<li>")
+			} else {
+				b.WriteString(`<li lang="` + htmlLangs[textLang] + `">`)
+			}
+			b.WriteString(`<a href="` + html.EscapeString(ArticlePath(textLang, news.Slug)) + `">` +
+				html.EscapeString(news.Title) + "</a>")
+			if news.Description != "" {
+				b.WriteString("<p>" + html.EscapeString(news.Description) + "</p>")
+			}
+			b.WriteString("</li>")
+		}
+		b.WriteString("</ul>")
+	}
+	b.WriteString("</main>")
+
+	return b.String()
 }
 
 // Robots returns the public robots.txt content with the sitemap reference.

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,6 +52,17 @@ type fakeSitePages struct {
 	lastLang       string
 	sitemapEntries []models.SitemapArticle
 	sitemapErr     error
+
+	// ListPublished answers with listItems or listErr and records its last arguments;
+	// with listBlocks it answers only once its context is done.
+	listItems    []*models.News
+	listErr      error
+	listBlocks   bool
+	listCalls    int
+	listPage     int
+	listLimit    int
+	listCategory string
+	listLang     string
 }
 
 func (f *fakeSitePages) GetPublishedPage(_ context.Context, slug string, lang string) (*service.PublishedPage, error) {
@@ -80,6 +92,27 @@ func (f *fakeSitePages) ListPublishedSitemap(_ context.Context) ([]models.Sitema
 	return []models.SitemapArticle{
 		{Slug: "kyiv-news", Langs: []models.Lang{models.LangUA, models.LangEN}},
 	}, nil
+}
+
+func (f *fakeSitePages) ListPublished(
+	ctx context.Context,
+	page int,
+	limit int,
+	category string,
+	lang string,
+) (*service.ListResult, error) {
+	f.listCalls++
+	f.listPage, f.listLimit, f.listCategory, f.listLang = page, limit, category, lang
+	if f.listBlocks {
+		<-ctx.Done()
+
+		return nil, ctx.Err()
+	}
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+
+	return &service.ListResult{Items: f.listItems, Page: page, Limit: limit}, nil
 }
 
 func setupSiteRouter(t *testing.T, pages *fakeSitePages) http.Handler {
@@ -398,7 +431,147 @@ func TestSite_HomePageGetsRenderedMeta(t *testing.T) {
 	assert.Regexp(t, `<link rel="canonical" href="https://mandat.example/?"`, body)
 	assert.Contains(t, body, `<meta property="og:type" content="website">`)
 	assert.NotContains(t, body, `name="robots"`)
+	assert.Contains(t, body, `<div id="root"><main`, "the page text is in the HTML")
+	assert.NotContains(t, body, "<ul", "there are no articles to list")
+}
+
+func TestSite_ListingPagesCarryTheArticleLinks(t *testing.T) {
+	cases := []struct {
+		path     string
+		lang     models.Lang
+		route    string
+		category models.Category
+		href     string
+	}{
+		{"/", models.LangUA, "", "", "/news/feed-story"},
+		{"/news", models.LangUA, "news", "", "/news/feed-story"},
+		{"/economics", models.LangUA, "economics", models.CategoryEconomics, "/news/feed-story"},
+		{"/politics", models.LangUA, "politics", models.CategoryPolitics, "/news/feed-story"},
+		{"/regional", models.LangUA, "regional", models.CategoryRegional, "/news/feed-story"},
+		{"/international", models.LangUA, "international", models.CategoryAnalytics, "/news/feed-story"},
+		{"/sport", models.LangUA, "sport", models.CategoryInsides, "/news/feed-story"},
+		{"/interview", models.LangUA, "interview", models.CategoryImportant, "/news/feed-story"},
+		{"/ru", models.LangRU, "", "", "/ru/news/feed-story"},
+		{"/en/news", models.LangEN, "news", "", "/en/news/feed-story"},
+		{"/ru/politics", models.LangRU, "politics", models.CategoryPolitics, "/ru/news/feed-story"},
+		{"/en/sport", models.LangEN, "sport", models.CategoryInsides, "/en/news/feed-story"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			pages := sitePages()
+			pages.listItems = []*models.News{{
+				Slug: "feed-story", Title: "Feed story", Description: "Story summary", Language: string(tc.lang),
+			}}
+			router := setupSiteRouter(t, pages)
+			meta, ok := site.PageMeta(siteBaseURL, tc.lang, tc.route)
+			require.True(t, ok)
+
+			rec := getSite(router, http.MethodGet, tc.path)
+
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.Equal(t, 1, pages.listCalls)
+			assert.Equal(t, 1, pages.listPage)
+			assert.Equal(t, service.DefaultPageLimit, pages.listLimit)
+			assert.Equal(t, string(tc.category), pages.listCategory)
+			assert.Equal(t, string(tc.lang), pages.listLang)
+
+			_, root, found := strings.Cut(rec.Body.String(), `<div id="root">`)
+			require.True(t, found)
+			content, _, found := strings.Cut(root, "</main></div>")
+			require.True(t, found, "the list is inside the root element")
+			assert.True(t, strings.HasPrefix(content, "<main "), "root content %q", content)
+			assert.Contains(t, content, "<h1>"+html.EscapeString(meta.Headline)+"</h1>")
+			assert.Contains(t, content, `<a href="`+tc.href+`">Feed story</a>`)
+		})
+	}
+}
+
+func TestSite_ListingPageSurvivesLookupFailure(t *testing.T) {
+	cases := []struct {
+		path      string
+		canonical string
+	}{
+		{"/", "https://mandat.example/"},
+		{"/ru/politics", "https://mandat.example/ru/politics"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			pages := sitePages()
+			pages.listErr = errors.New("db down")
+			router := setupSiteRouter(t, pages)
+
+			rec := getSite(router, http.MethodGet, tc.path)
+
+			require.Equal(t, 1, pages.listCalls)
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+			body := rec.Body.String()
+			assert.Contains(t, body, `<meta name="description" content="`)
+			assert.Contains(t, body, `<link rel="canonical" href="`+tc.canonical+`">`)
+			assert.NotContains(t, body, `name="robots"`)
+			assert.Contains(t, body, `<div id="root"></div>`)
+		})
+	}
+}
+
+func TestSite_ListingPageDoesNotWaitForASlowLookup(t *testing.T) {
+	pages := sitePages()
+	pages.listBlocks = true
+	router := setupSiteRouter(t, pages)
+	// Cancelling the request releases the fake when the handler sets no deadline of its own.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		router.ServeHTTP(rec, req)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		cancel()
+		<-done
+		t.Fatal("the page waits for the article list without a deadline")
+	}
+
+	require.Equal(t, 1, pages.listCalls)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, `<meta name="description" content="`)
+	assert.Contains(t, body, `<link rel="canonical" href="https://mandat.example/">`)
+	assert.NotContains(t, body, `name="robots"`)
 	assert.Contains(t, body, `<div id="root"></div>`)
+}
+
+func TestSite_OtherPagesListNothing(t *testing.T) {
+	cases := []struct {
+		path   string
+		status int
+	}{
+		{"/about", http.StatusOK},
+		{"/ru/about", http.StatusOK},
+		{"/search", http.StatusOK},
+		{"/en/search", http.StatusOK},
+		{"/admin", http.StatusOK},
+		{"/admin/login", http.StatusOK},
+		{"/mandat-404-test-dec22", http.StatusNotFound},
+		{"/en/mandat-404-test-dec22", http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			pages := sitePages()
+			router := setupSiteRouter(t, pages)
+
+			rec := getSite(router, http.MethodGet, tc.path)
+
+			assert.Equal(t, tc.status, rec.Code)
+			assert.Zero(t, pages.listCalls)
+			assert.Contains(t, rec.Body.String(), `<div id="root"></div>`)
+		})
+	}
 }
 
 func TestSite_AdminPagesAreNoIndex(t *testing.T) {

@@ -315,6 +315,8 @@ Facebook, Viber) do not run the SPA, so article pages — `/news/<slug>`, `/ru/n
 
 - The article page carries its title and text in the HTML, so crawlers can read it
   without running JavaScript; React replaces it on load.
+- The home page, `/news` and the rubrics carry the links to their latest 20 articles the same way;
+  when the lookup fails or takes over a second, they are served without the list.
 - `/sitemap.xml` dates every article with `lastmod`; `/news-sitemap.xml` lists the articles
   published in the last two days for Google News. `robots.txt` names both.
 - An old slug answers `301` to the current one; a missing article answers `404` with `noindex`.
