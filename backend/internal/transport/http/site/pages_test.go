@@ -19,6 +19,18 @@ type sitemapURLSet struct {
 	} `xml:"url"`
 }
 
+// Routes the frontend translates, and those it shows in Ukrainian in every language.
+var (
+	translatedRoutes = []string{
+		"", "economics", "sport", "international", "politics", "regional", "interview", "news", "search",
+	}
+	untranslatedRoutes = []string{
+		"rules", "advertising", "advertising/banners", "advertising/longreads",
+		"advertising/partner-materials", "advertising/client-projects",
+		"contacts", "about", "editorial-policy",
+	}
+)
+
 func parseSitemap(t *testing.T, raw []byte) []string {
 	t.Helper()
 
@@ -67,44 +79,94 @@ func TestParseLangPath(t *testing.T) {
 	}
 }
 
-func TestPageMeta_PublicRoutes(t *testing.T) {
-	routes := []string{
-		"", "economics", "sport", "international", "politics", "regional", "interview",
-		"news", "rules", "advertising", "advertising/banners", "advertising/longreads",
-		"advertising/partner-materials", "advertising/client-projects",
-		"contacts", "search", "about", "editorial-policy",
-	}
+func TestPageMeta_TranslatedRoutes(t *testing.T) {
 	langs := []struct {
 		lang   models.Lang
 		prefix string
 		html   string
 		locale string
+		brand  string
 	}{
-		{models.LangUA, "", "uk", "uk_UA"},
-		{models.LangRU, "/ru", "ru", "ru_RU"},
-		{models.LangEN, "/en", "en", "en_GB"},
+		{models.LangUA, "", "uk", "uk_UA", "МАНДАТ"},
+		{models.LangRU, "/ru", "ru", "ru_RU", "МАНДАТ"},
+		{models.LangEN, "/en", "en", "en_GB", "Mandat"},
 	}
 
-	for _, l := range langs {
-		for _, route := range routes {
+	for _, route := range translatedRoutes {
+		path := ""
+		if route != "" {
+			path = "/" + route
+		}
+		ukURL := testBaseURL + path
+		if route == "" {
+			ukURL += "/"
+		}
+		alternates := []Alternate{
+			{HrefLang: "uk", URL: ukURL},
+			{HrefLang: "ru", URL: testBaseURL + "/ru" + path},
+			{HrefLang: "en", URL: testBaseURL + "/en" + path},
+			{HrefLang: "x-default", URL: ukURL},
+		}
+		uk, ok := PageMeta(testBaseURL, models.LangUA, route)
+		require.True(t, ok, route)
+
+		for _, l := range langs {
 			t.Run(string(l.lang)+"/"+route, func(t *testing.T) {
 				meta, ok := PageMeta(testBaseURL, l.lang, route)
 				require.True(t, ok)
-				assert.NotEmpty(t, meta.Title)
 				assert.NotEmpty(t, meta.Description)
 				assert.Equal(t, TypeWebsite, meta.Type)
 				assert.Equal(t, l.html, meta.Lang)
 				assert.Equal(t, l.locale, meta.Locale)
 				assert.False(t, meta.NoIndex)
+				assert.Equal(t, strings.TrimRight(testBaseURL+l.prefix+path, "/"), strings.TrimRight(meta.URL, "/"))
+				assert.ElementsMatch(t, alternates, meta.Alternates)
 
-				wantURL := testBaseURL + l.prefix
-				if route != "" {
-					wantURL += "/" + route
+				// The home title starts with the site name, the others end with it.
+				if route == "" {
+					assert.Contains(t, meta.Title, l.brand)
+				} else {
+					assert.True(t, strings.HasSuffix(meta.Title, "— "+l.brand), "title %q", meta.Title)
 				}
-				assert.Equal(t, wantURL, strings.TrimRight(meta.URL, "/"))
+
+				switch l.lang {
+				case models.LangRU:
+					assert.NotEqual(t, uk.Description, meta.Description)
+					assert.NotRegexp(t, `[іїєґІЇЄҐ]`, meta.Title+meta.Headline+meta.Description)
+				case models.LangEN:
+					assert.NotRegexp(t, `\p{Cyrillic}`, meta.Title+meta.Headline+meta.Description)
+				}
 			})
 		}
 	}
+}
+
+func TestPageMeta_UntranslatedRoutesStayUkrainian(t *testing.T) {
+	for _, route := range untranslatedRoutes {
+		t.Run(route, func(t *testing.T) {
+			uk, ok := PageMeta(testBaseURL, models.LangUA, route)
+			require.True(t, ok)
+			assert.NotEmpty(t, uk.Title)
+			assert.NotEmpty(t, uk.Description)
+			assert.Equal(t, "uk", uk.Lang)
+			assert.Equal(t, testBaseURL+"/"+route, uk.URL)
+			assert.Empty(t, uk.Alternates)
+
+			for _, lang := range []models.Lang{models.LangRU, models.LangEN} {
+				meta, ok := PageMeta(testBaseURL, lang, route)
+				require.True(t, ok, lang)
+				assert.Equal(t, uk, meta, lang)
+			}
+		})
+	}
+}
+
+func TestPageMeta_WithoutBaseURLHasNoAlternates(t *testing.T) {
+	meta, ok := PageMeta("", models.LangEN, "politics")
+	require.True(t, ok)
+
+	assert.True(t, strings.HasSuffix(meta.Title, "— Mandat"), "title %q", meta.Title)
+	assert.Empty(t, meta.Alternates)
 }
 
 func TestPageMeta_TitlesAreRouteSpecific(t *testing.T) {
@@ -176,12 +238,8 @@ func TestSitemap_StaticPagesAndArticlesInEachLanguage(t *testing.T) {
 		testBaseURL + "/ru/news",
 		testBaseURL + "/en/news",
 		testBaseURL + "/about",
-		testBaseURL + "/ru/about",
-		testBaseURL + "/en/about",
 		testBaseURL + "/editorial-policy",
-		testBaseURL + "/en/editorial-policy",
 		testBaseURL + "/advertising/banners",
-		testBaseURL + "/en/advertising/banners",
 		testBaseURL + "/news/kyiv-news",
 		testBaseURL + "/ru/news/kyiv-news",
 		testBaseURL + "/en/news/english-only",
@@ -200,16 +258,18 @@ func TestSitemap_StaticPagesAndArticlesInEachLanguage(t *testing.T) {
 }
 
 func TestSitemap_WithoutArticlesStillHasStaticPages(t *testing.T) {
-	locs := parseSitemap(t, Sitemap(testBaseURL, nil))
+	want := []string{testBaseURL + "/", testBaseURL + "/ru", testBaseURL + "/en"}
+	for _, route := range translatedRoutes {
+		if route == "" || route == "search" {
+			continue
+		}
+		for _, prefix := range []string{"", "/ru", "/en"} {
+			want = append(want, testBaseURL+prefix+"/"+route)
+		}
+	}
+	for _, route := range untranslatedRoutes {
+		want = append(want, testBaseURL+"/"+route)
+	}
 
-	var normalized []string
-	for _, loc := range locs {
-		normalized = append(normalized, strings.TrimRight(loc, "/"))
-	}
-	assert.Contains(t, normalized, testBaseURL)
-	assert.Contains(t, normalized, testBaseURL+"/ru/about")
-	assert.Contains(t, normalized, testBaseURL+"/en/news")
-	for _, loc := range locs {
-		assert.NotContains(t, loc, "/news/", "no article URLs when no entries are provided: %s", loc)
-	}
+	assert.ElementsMatch(t, want, parseSitemap(t, Sitemap(testBaseURL, nil)))
 }

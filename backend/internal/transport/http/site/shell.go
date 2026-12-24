@@ -28,9 +28,10 @@ const (
 )
 
 // Fixed parts of the page CSP: the script hashes follow scriptSrc, the upload origins connectSrc.
+// The Google hosts are the Analytics tag of index.html and what it sends.
 const (
-	scriptSrc  = "script-src 'self'"
-	connectSrc = "connect-src 'self'"
+	scriptSrc  = "script-src 'self' https://*.googletagmanager.com"
+	connectSrc = "connect-src 'self' https://*.googletagmanager.com https://*.google-analytics.com https://*.google.com"
 	cspRest    = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; " +
 		"media-src 'self' blob: https:; font-src 'self' data:; " +
 		"frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://t.me; " +

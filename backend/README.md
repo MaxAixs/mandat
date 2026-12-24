@@ -319,8 +319,13 @@ Facebook, Viber) do not run the SPA, so article pages — `/news/<slug>`, `/ru/n
   published in the last two days for Google News. `robots.txt` names both.
 - An old slug answers `301` to the current one; a missing article answers `404` with `noindex`.
 - `/assets/*` is cached for a year (Vite names them by content); pages are `no-cache`.
+- Pages, `robots.txt`, the sitemaps and built `.js`, `.css` and `.svg` files are gzipped for clients
+  that accept it (the Caddyfile on the server is not shipped by CI, so the app does it).
+- Under `/ru` and `/en` the translated pages (home, rubrics, news feed, search) have their own title,
+  description and `hreflang`; the others point to the Ukrainian page and are left out of the sitemap.
 - Pages carry their own CSP: inline scripts of `index.html` are allowed by SHA-256 hash
-  (computed at startup), `connect-src` adds the R2 endpoint for direct uploads.
+  (computed at startup), `connect-src` adds the R2 endpoint for direct uploads. Google Tag Manager
+  and Analytics hosts are allowed for the tag in `index.html`.
 - `/api/*` and `/health/*` keep their plain `404`.
 
 Check a preview with Telegram's @WebpageBot or the Facebook Sharing Debugger; both also clear

@@ -16,6 +16,10 @@ const themeScript = `
       try { document.documentElement.dataset.theme = 'light' } catch {}
     `
 
+// connectWithGoogle is connect-src up to the upload origins.
+const connectWithGoogle = "connect-src 'self' https://*.googletagmanager.com " +
+	"https://*.google-analytics.com https://*.google.com"
+
 const testIndex = `<!doctype html>
 <html lang="uk">
   <head>
@@ -124,10 +128,10 @@ func TestShell_ContentSecurityPolicyAllowsInlineScriptsByHash(t *testing.T) {
 	hash := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 
 	csp := shell.ContentSecurityPolicy()
-	assert.Contains(t, csp, "script-src 'self' "+hash)
+	assert.Contains(t, csp, "script-src 'self' https://*.googletagmanager.com "+hash+";")
 	assert.Equal(t, 1, strings.Count(csp, "'sha256-"), "a script with src is not hashed")
 	assert.Contains(t, csp, "frame-ancestors 'none'")
-	assert.Contains(t, csp, "connect-src 'self'")
+	assert.Contains(t, csp, connectWithGoogle+";")
 	assert.NotContains(t, csp, "'unsafe-eval'")
 }
 
@@ -149,5 +153,5 @@ func TestShell_ContentSecurityPolicyAllowsUploadOrigins(t *testing.T) {
 		"https://acc.r2.cloudflarestorage.com/bucket", "", "not a url", "https://acc.r2.cloudflarestorage.com")
 	require.NoError(t, err)
 
-	assert.Contains(t, shell.ContentSecurityPolicy(), "connect-src 'self' https://acc.r2.cloudflarestorage.com;")
+	assert.Contains(t, shell.ContentSecurityPolicy(), connectWithGoogle+" https://acc.r2.cloudflarestorage.com;")
 }

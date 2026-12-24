@@ -22,11 +22,11 @@ type PageInfo struct {
 	Description string
 }
 
-// pageRoutes maps every known static route to its metadata; admin routes are noindex.
+// pageRoutes maps every known static route to its Ukrainian metadata; admin routes are noindex.
 var pageRoutes = map[string]PageInfo{
 	"":                              {"МАНДАТ — новини, інсайди, аналітика", "Незалежне українське онлайн-медіа: новини політики, економіки, міжнародних подій, регіонів і спорту."},
 	"economics":                     {"Економіка — МАНДАТ", "Економічні новини України та світу: ринки, бізнес, фінанси та курси валют."},
-	"sport":                         {"Спорт — МАНДАТ", "Спортивні новини України та світу: матчі, результат, трансфери."},
+	"sport":                         {"Спорт — МАНДАТ", "Спортивні новини України та світу: матчі, результати, трансфери."},
 	"international":                 {"Міжнародні новини — МАНДАТ", "Світові події та міжнародна політика крізь призму українських інтересів."},
 	"politics":                      {"Політика — МАНДАТ", "Новини української політики: влада, рішення, заяви та аналітика."},
 	"regional":                      {"Регіональні новини — МАНДАТ", "Новини регіонів України: місцева влада, події та життя громад."},
@@ -42,6 +42,47 @@ var pageRoutes = map[string]PageInfo{
 	"search":                        {"Пошук — МАНДАТ", "Пошук новин на сайті «МАНДАТ»."},
 	"about":                         {"Про нас — МАНДАТ", "Хто ми, як працює редакція «МАНДАТ» і яких принципів дотримується."},
 	"editorial-policy":              {"Редакційна політика — МАНДАТ", "Правила роботи редакції «МАНДАТ», виправлення помилок і відокремлення реклами."},
+}
+
+// translatedPages holds the Russian and English metadata of the routes whose page the frontend
+// translates; the other routes show Ukrainian text in every language.
+var translatedPages = map[string]map[models.Lang]PageInfo{
+	"": {
+		models.LangRU: {"МАНДАТ — новости, инсайды, аналитика", "Независимое украинское онлайн-медиа: новости политики, экономики, международных событий, регионов и спорта."},
+		models.LangEN: {"Mandat — news, insights, analysis", "Independent Ukrainian online media: politics, economy, world events, regions and sport."},
+	},
+	"economics": {
+		models.LangRU: {"Экономика — МАНДАТ", "Экономические новости Украины и мира: рынки, бизнес, финансы и курсы валют."},
+		models.LangEN: {"Economy — Mandat", "Economic news from Ukraine and the world: markets, business, finance and exchange rates."},
+	},
+	"sport": {
+		models.LangRU: {"Спорт — МАНДАТ", "Спортивные новости Украины и мира: матчи, результаты, трансферы."},
+		models.LangEN: {"Sport — Mandat", "Sports news from Ukraine and the world: matches, results, transfers."},
+	},
+	"international": {
+		models.LangRU: {"Международные новости — МАНДАТ", "Мировые события и международная политика сквозь призму украинских интересов."},
+		models.LangEN: {"World news — Mandat", "World events and international politics through the lens of Ukrainian interests."},
+	},
+	"politics": {
+		models.LangRU: {"Политика — МАНДАТ", "Новости украинской политики: власть, решения, заявления и аналитика."},
+		models.LangEN: {"Politics — Mandat", "Ukrainian politics: government, decisions, statements and analysis."},
+	},
+	"regional": {
+		models.LangRU: {"Региональные новости — МАНДАТ", "Новости регионов Украины: местная власть, события и жизнь общин."},
+		models.LangEN: {"Regional news — Mandat", "News from Ukraine's regions: local government, events and community life."},
+	},
+	"interview": {
+		models.LangRU: {"Интервью — МАНДАТ", "Интервью с людьми, которые влияют на повестку дня в Украине и мире."},
+		models.LangEN: {"Interviews — Mandat", "Interviews with people who shape the agenda in Ukraine and the world."},
+	},
+	"news": {
+		models.LangRU: {"Лента новостей — МАНДАТ", "Оперативные новости Украины и мира от редакции МАНДАТ."},
+		models.LangEN: {"News feed — Mandat", "The latest news from Ukraine and the world by the Mandat newsroom."},
+	},
+	"search": {
+		models.LangRU: {"Поиск — МАНДАТ", "Поиск новостей на сайте «МАНДАТ»."},
+		models.LangEN: {"Search — Mandat", "Search news on the Mandat website."},
+	},
 }
 
 // adminRoutes are the staff routes; they are served but never indexed.
@@ -74,7 +115,8 @@ func ParseLangPath(path string) (models.Lang, string, bool) {
 	}
 }
 
-// PageMeta builds the tags of a known static route; unknown routes return false.
+// PageMeta builds the tags of a known static route; unknown routes return false. A route without
+// translations is a copy of the Ukrainian page in every language, so it points there.
 func PageMeta(baseURL string, lang models.Lang, route string) (Meta, bool) {
 	if title, ok := adminRoutes[route]; ok {
 		return Meta{Title: title, Type: TypeWebsite, Lang: htmlLangs[models.LangUA], Locale: ogLocales[models.LangUA], NoIndex: true}, true
@@ -84,18 +126,31 @@ func PageMeta(baseURL string, lang models.Lang, route string) (Meta, bool) {
 		return Meta{}, false
 	}
 
-	baseURL = strings.TrimRight(baseURL, "/")
-	url := pageURL(baseURL, lang, route)
+	translations, translated := translatedPages[route]
+	if !translated {
+		lang = models.LangUA
+	} else if lang != models.LangUA {
+		info = translations[lang]
+	}
 
-	return Meta{
+	baseURL = strings.TrimRight(baseURL, "/")
+	meta := Meta{
 		Title:       info.Title,
 		Headline:    info.Title,
 		Description: info.Description,
-		URL:         url,
+		URL:         pageURL(baseURL, lang, route),
 		Type:        TypeWebsite,
 		Lang:        htmlLangs[lang],
 		Locale:      ogLocales[lang],
-	}, true
+	}
+	if translated && baseURL != "" {
+		for _, other := range models.Langs {
+			meta.Alternates = append(meta.Alternates, Alternate{HrefLang: htmlLangs[other], URL: pageURL(baseURL, other, route)})
+		}
+		meta.Alternates = append(meta.Alternates, Alternate{HrefLang: xDefault, URL: pageURL(baseURL, models.LangUA, route)})
+	}
+
+	return meta, true
 }
 
 // Robots returns the public robots.txt content with the sitemap reference.
@@ -106,8 +161,8 @@ func Robots(baseURL string) []byte {
 		baseURL, baseURL))
 }
 
-// Sitemap returns sitemap.xml with every public static page in each language and every
-// published article, dated, in the languages it is available in.
+// Sitemap returns sitemap.xml with every public static page in the languages it is translated
+// into and every published article, dated, in the languages it is available in.
 func Sitemap(baseURL string, entries []models.SitemapArticle) []byte {
 	baseURL = strings.TrimRight(baseURL, "/")
 	seen := map[string]bool{}
@@ -129,7 +184,9 @@ func Sitemap(baseURL string, entries []models.SitemapArticle) []byte {
 
 	for _, lang := range models.Langs {
 		for _, route := range sitemapRoutes {
-			writeLoc(pageURL(baseURL, lang, route), time.Time{})
+			if lang == models.LangUA || translatedPages[route] != nil {
+				writeLoc(pageURL(baseURL, lang, route), time.Time{})
+			}
 		}
 	}
 	for _, entry := range entries {

@@ -1,13 +1,19 @@
 package handler
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
+	"mime"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -33,6 +39,9 @@ const assetsPrefix = "/assets/"
 
 const htmlContentType = "text/html; charset=utf-8"
 
+// compressibleAssets are the built files worth compressing: text, unlike fonts and pictures.
+var compressibleAssets = map[string]bool{".js": true, ".css": true, ".svg": true}
+
 // reservedPrefixes keep their plain 404 instead of the site page.
 var reservedPrefixes = []string{httptransport.API, httptransport.Health}
 
@@ -49,6 +58,8 @@ type SiteHandler struct {
 	shell   *site.Shell
 	dir     string
 	baseURL string
+	// compressed keeps the gzipped built files by their path.
+	compressed sync.Map
 }
 
 // NewSiteHandler creates a SiteHandler over the built frontend in dir.
@@ -104,7 +115,7 @@ func (h *SiteHandler) Fallback(c *gin.Context) {
 // serveRobots writes the public robots.txt pointing at the sitemap.
 func (h *SiteHandler) serveRobots(c *gin.Context) {
 	c.Header("Cache-Control", fileCacheControl)
-	c.Data(http.StatusOK, "text/plain; charset=utf-8", site.Robots(h.publicBase(c)))
+	writeCompressible(c, http.StatusOK, "text/plain; charset=utf-8", site.Robots(h.publicBase(c)))
 }
 
 // serveSitemap writes sitemap.xml from the published articles.
@@ -128,7 +139,7 @@ func (h *SiteHandler) writeSitemap(c *gin.Context, build func(string, []models.S
 	}
 
 	c.Header("Cache-Control", fileCacheControl)
-	c.Data(http.StatusOK, "application/xml; charset=utf-8", build(h.publicBase(c), entries))
+	writeCompressible(c, http.StatusOK, "application/xml; charset=utf-8", build(h.publicBase(c), entries))
 }
 
 // publicBase returns the configured origin, else https:// plus the request host.
@@ -158,6 +169,21 @@ func (h *SiteHandler) serveFile(c *gin.Context, requestPath string) bool {
 		cacheControl = assetCacheControl
 	}
 	c.Header("Cache-Control", cacheControl)
+	ext := path.Ext(clean)
+	if strings.HasPrefix(clean, assetsPrefix) && compressibleAssets[ext] {
+		c.Writer.Header().Add("Vary", "Accept-Encoding")
+		// A range is a piece of the file as it is stored, so it is never compressed.
+		if acceptsGzip(c.Request) && c.GetHeader("Range") == "" {
+			if body, err := h.compressedFile(file); err == nil {
+				c.Header("Content-Encoding", "gzip")
+				c.Header("Content-Type", mime.TypeByExtension(ext))
+				// ServeContent answers a revalidation with 304, as it does for the file itself.
+				http.ServeContent(c.Writer, c.Request, clean, info.ModTime(), bytes.NewReader(body))
+
+				return true
+			}
+		}
+	}
 	c.File(file)
 
 	return true
@@ -196,7 +222,24 @@ func (h *SiteHandler) serveArticle(c *gin.Context, lang models.Lang, slug string
 func (h *SiteHandler) writePage(c *gin.Context, status int, body []byte) {
 	c.Header("Cache-Control", htmlCacheControl)
 	c.Header("Content-Security-Policy", h.shell.ContentSecurityPolicy())
-	c.Data(status, htmlContentType, body)
+	writeCompressible(c, status, htmlContentType, body)
+}
+
+// compressedFile returns a built file gzipped. Built files never change while the server runs,
+// so each is compressed once.
+func (h *SiteHandler) compressedFile(file string) ([]byte, error) {
+	if body, ok := h.compressed.Load(file); ok {
+		return body.([]byte), nil
+	}
+
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("siteHandler_compressedFile: %w", err)
+	}
+	body := gzipBytes(data, gzip.BestCompression)
+	h.compressed.Store(file, body)
+
+	return body, nil
 }
 
 // isReservedPath reports the API and health paths.
@@ -208,4 +251,43 @@ func isReservedPath(requestPath string) bool {
 	}
 
 	return false
+}
+
+// writeCompressible sends data, gzipped for a client that accepts it.
+func writeCompressible(c *gin.Context, status int, contentType string, data []byte) {
+	c.Writer.Header().Add("Vary", "Accept-Encoding")
+	if acceptsGzip(c.Request) {
+		c.Header("Content-Encoding", "gzip")
+		data = gzipBytes(data, gzip.DefaultCompression)
+	}
+	c.Data(status, contentType, data)
+}
+
+// acceptsGzip reports a client that lists gzip in Accept-Encoding without refusing it with q=0.
+func acceptsGzip(r *http.Request) bool {
+	for part := range strings.SplitSeq(r.Header.Get("Accept-Encoding"), ",") {
+		name, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			continue
+		}
+		quality, given := strings.CutPrefix(strings.ToLower(strings.TrimSpace(params)), "q=")
+		if !given {
+			return true
+		}
+		value, err := strconv.ParseFloat(quality, 64)
+
+		return err == nil && value > 0
+	}
+
+	return false
+}
+
+// gzipBytes compresses data at level, one of the valid gzip levels.
+func gzipBytes(data []byte, level int) []byte {
+	var b bytes.Buffer
+	w, _ := gzip.NewWriterLevel(&b, level) // only an unknown level fails
+	_, _ = w.Write(data)                   // a bytes.Buffer never fails
+	_ = w.Close()
+
+	return b.Bytes()
 }
