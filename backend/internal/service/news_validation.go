@@ -11,7 +11,7 @@ import (
 	"github.com/maxaixs/mandat/backend/internal/richtext"
 )
 
-// Limits of the SEO description, tags and photo credits, counted in characters.
+// Limits of the SEO description, tags, photo credits and the article author, counted in characters.
 // A draft may keep an SEO description up to MaxMetaDescriptionLen; publishing needs one of at
 // most MaxPublishedMetaDescriptionLen.
 const (
@@ -66,6 +66,10 @@ func validateNews(input *NewsInput) error {
 	input.SourceURL = strings.TrimSpace(input.SourceURL)
 	if input.SourceURL != "" && input.Source == "" {
 		return errs.NewValidationError("source", "source is required when source_url is set")
+	}
+	input.Author = strings.TrimSpace(input.Author)
+	if utf8.RuneCountInString(input.Author) > MaxAuthorLen {
+		return errs.NewValidationError("author", fmt.Sprintf("author must be at most %d characters", MaxAuthorLen))
 	}
 
 	if !models.Lang(input.Language).Valid() {

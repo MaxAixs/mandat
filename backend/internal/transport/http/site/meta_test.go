@@ -211,6 +211,15 @@ func TestArticleMeta_JSONLDNewsArticle(t *testing.T) {
 	assert.Equal(t, testBaseURL+"/news/kyiv-news", data["url"])
 }
 
+func TestArticleMeta_JSONLDAuthorIsThePersonWhenSet(t *testing.T) {
+	news := testArticle()
+	news.Author = "Олена Петренко"
+
+	data := parseJSONLD(t, ArticleMeta(testBaseURL, news, nil).JSONLD)
+
+	assert.Equal(t, map[string]any{"@type": "Person", "name": "Олена Петренко"}, data["author"])
+}
+
 func TestArticleMeta_JSONLDOmitsOptionalFields(t *testing.T) {
 	news := testArticle()
 	news.Media.Cover.URL = ""

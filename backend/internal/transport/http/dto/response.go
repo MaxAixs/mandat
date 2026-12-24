@@ -31,6 +31,7 @@ type NewsResponse struct {
 	CoverAuthor     string          `json:"cover_author"`
 	Source          string          `json:"source"`
 	SourceURL       string          `json:"source_url"`
+	Author          string          `json:"author"`
 	Video           *VideoResponse  `json:"video"`
 	VideoCaption    string          `json:"video_caption"`
 	Images          []ImageResponse `json:"images"`
@@ -176,6 +177,7 @@ type PublicNewsDetailResponse struct {
 	Hero            bool            `json:"hero"`
 	Source          string          `json:"source"`
 	SourceURL       string          `json:"source_url"`
+	Author          string          `json:"author"`
 	Video           *VideoResponse  `json:"video"`
 	Images          []ImageResponse `json:"images"`
 	Views           int64           `json:"views"`
@@ -306,6 +308,7 @@ func NewsToPublicDetailResponse(news *models.News) *PublicNewsDetailResponse {
 		Hero:            news.Hero,
 		Source:          news.Source,
 		SourceURL:       news.SourceURL,
+		Author:          news.Author,
 		Video:           VideoToResponse(news.Media.Video),
 		Images:          ImagesToResponse(news.Media.Images),
 		Views:           news.Views,
@@ -345,6 +348,7 @@ func NewsToResponse(news *models.News) *NewsResponse {
 		CoverAuthor:     news.Media.Cover.Author,
 		Source:          news.Source,
 		SourceURL:       news.SourceURL,
+		Author:          news.Author,
 		Video:           VideoToResponse(news.Media.Video),
 		VideoCaption:    videoCaption,
 		Images:          ImagesToResponse(news.Media.Images),

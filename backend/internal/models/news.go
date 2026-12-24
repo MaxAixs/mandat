@@ -84,6 +84,8 @@ type News struct {
 	Media     Media
 	Source    string
 	SourceURL string
+	// Author is the optional name of the person who wrote the article; never translated.
+	Author string
 	// PublishAt is when a scheduled draft goes live; nil when it is not scheduled.
 	PublishAt   *time.Time
 	PublishedAt *time.Time

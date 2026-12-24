@@ -3520,3 +3520,68 @@ func TestNewsRepo_ListPublishedSitemap_WithoutTranslations(t *testing.T) {
 	assert.Equal(t, []models.Lang{models.LangUA}, entries[0].Langs)
 	assert.True(t, published.Equal(entries[0].UpdatedAt))
 }
+
+// --- Article author ---
+
+func TestNewsRepo_CreateAndUpdate_PersistAuthor(t *testing.T) {
+	repo := setupRepo(t)
+	ctx := context.Background()
+	news := draftNews("author-round-trip")
+	news.Author = "Олена Петренко"
+	require.NoError(t, repo.Create(ctx, news))
+
+	got, err := repo.GetByID(ctx, news.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Олена Петренко", got.Author)
+
+	for _, author := range []string{"Іван Франко", ""} {
+		news.Author = author
+		require.NoError(t, repo.Update(ctx, news))
+
+		got, err = repo.GetByID(ctx, news.ID)
+		require.NoError(t, err)
+		assert.Equal(t, author, got.Author)
+	}
+}
+
+func TestNewsRepo_GetLocalizedBySlug_KeepsAuthorOfTranslatedArticle(t *testing.T) {
+	repo, translations, _ := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := publishedNews("author-localized", time.Now().UTC())
+	news.Author = "Олена Петренко"
+	require.NoError(t, repo.Create(ctx, news))
+	saveText(t, translations, news.ID, models.LangEN, "English headline")
+
+	got, err := repo.GetLocalizedBySlug(ctx, news.Slug, models.LangEN)
+
+	require.NoError(t, err)
+	assert.Equal(t, "English headline", got.Title)
+	assert.Equal(t, "Олена Петренко", got.Author)
+}
+
+func TestNewsRepo_Update_AuthorDoesNotRequeueTranslations(t *testing.T) {
+	repo, translations, pool := setupTranslationRepo(t)
+	ctx := context.Background()
+	news := createSeoArticle(t, repo, "author-no-requeue", models.StatusDraft, time.Now().UTC())
+
+	jobs, err := translations.ClaimTranslations(ctx, 10, time.Minute)
+	require.NoError(t, err)
+	require.Len(t, jobs, 2)
+	for _, job := range jobs {
+		stored, err := translations.CompleteTranslation(ctx, job, seoTranslationText("Переклад"))
+		require.NoError(t, err)
+		require.True(t, stored)
+	}
+	before := translationRows(t, pool, news.ID)
+
+	changed := *news
+	changed.Author = "Олена Петренко"
+	require.NoError(t, repo.Update(ctx, &changed))
+
+	after := translationRows(t, pool, news.ID)
+	require.Len(t, after, 2)
+	for lang, row := range after {
+		assert.Equal(t, models.TranslationDone, row.status, lang)
+		assert.Equal(t, before[lang].sourceHash, row.sourceHash, lang)
+	}
+}

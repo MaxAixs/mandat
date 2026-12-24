@@ -113,6 +113,8 @@ type NewsInput struct {
 	CoverFileName string
 	Source        string
 	SourceURL     string
+	// Author optionally names the person who wrote the article.
+	Author string
 	// Cover, when non-nil, uploads a new cover image and replaces CoverURL.
 	Cover *CoverUpload
 	// VideoKey names a finished direct upload; it wins over VideoURL.
@@ -837,6 +839,7 @@ func buildNews(input NewsInput) *models.News {
 		Hero:            input.Hero,
 		Source:          input.Source,
 		SourceURL:       input.SourceURL,
+		Author:          input.Author,
 		PublishAt:       input.PublishAt,
 		CreatedAt:       now,
 		UpdatedAt:       now,

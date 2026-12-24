@@ -377,6 +377,7 @@ func r2Article(input service.NewsInput) *models.News {
 		},
 		Source:    input.Source,
 		SourceURL: input.SourceURL,
+		Author:    input.Author,
 		PublishAt: input.PublishAt,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -3478,4 +3479,68 @@ func TestTabTitle_TranslationRequestAndResponse(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, "Вкладка перекладу", ru["tab_title"])
 	})
+}
+
+// --- Article author ---
+
+func TestAuthor_AdminJSONAndMultipartReachService(t *testing.T) {
+	const author = "Олена Петренко"
+	cases := []struct {
+		name      string
+		method    string
+		path      string
+		multipart bool
+		status    int
+	}{
+		{"JSON create", http.MethodPost, "/api/admin/news", false, http.StatusCreated},
+		{"JSON update", http.MethodPut, "/api/admin/news/" + r2ArticleSlug, false, http.StatusOK},
+		{"multipart create", http.MethodPost, "/api/admin/news", true, http.StatusCreated},
+		{"multipart update", http.MethodPut, "/api/admin/news/" + r2ArticleSlug, true, http.StatusOK},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			router, stub := setupRecordingRouter(t)
+
+			var rec *httptest.ResponseRecorder
+			if tc.multipart {
+				body, contentType := buildMultipartBody(t, []multipartField{
+					{name: "category", value: "Економіка"},
+					{name: "title", value: "Стаття"},
+					{name: "text", value: "Текст"},
+					{name: "author", value: author},
+				}, nil)
+				rec = doMultipartRequest(t, router, tc.method, tc.path, body, contentType)
+			} else {
+				rec = doRequest(t, router, tc.method, tc.path,
+					`{"category":"Економіка","title":"Стаття","text":"Текст","author":"`+author+`"}`)
+			}
+
+			require.Equal(t, tc.status, rec.Code, rec.Body.String())
+			inputs := append(stub.creates, stub.updates...)
+			require.Len(t, inputs, 1)
+			assert.Equal(t, author, inputs[0].Author)
+			assert.Equal(t, author, decodeAdminArticle(t, rec.Body.Bytes())["author"])
+		})
+	}
+}
+
+func TestAuthor_DetailResponsesExposeItAndListsDoNot(t *testing.T) {
+	router, _ := setupPublicRouter(t)
+	slug := createArticle(t, router,
+		`{"category":"Економіка","title":"Авторська","text":"Текст","status":"published",`+
+			`"meta_description":"Опис","author":"  Олена Петренко  "}`)
+
+	admin := doRequest(t, router, http.MethodGet, "/api/admin/news/"+slug, "")
+	require.Equal(t, http.StatusOK, admin.Code, admin.Body.String())
+	assert.Equal(t, "Олена Петренко", decodeAdminArticle(t, admin.Body.Bytes())["author"])
+
+	detail := doRequest(t, router, http.MethodGet, "/api/news/"+slug, "")
+	require.Equal(t, http.StatusOK, detail.Code, detail.Body.String())
+	assert.Equal(t, "Олена Петренко", decodePublicDetail(t, detail.Body.Bytes())["author"])
+
+	list := doRequest(t, router, http.MethodGet, "/api/news", "")
+	require.Equal(t, http.StatusOK, list.Code, list.Body.String())
+	assert.Contains(t, list.Body.String(), slug)
+	assert.NotContains(t, list.Body.String(), "Олена Петренко")
 }

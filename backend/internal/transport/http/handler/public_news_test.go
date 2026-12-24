@@ -344,7 +344,7 @@ const publishedDetailBody = `{"category":"Міжнародні новини","ti
 var publicDetailFields = []string{
 	"slug", "category", "title", "description", "cover_url",
 	"tab_title", "meta_description", "tags", "cover_caption", "cover_author",
-	"main_event", "hero", "source", "source_url", "video", "images", "views", "published_at", "text", "lang",
+	"main_event", "hero", "source", "source_url", "author", "video", "images", "views", "published_at", "text", "lang",
 }
 
 // publicListFields is the exact field set of a public list item.

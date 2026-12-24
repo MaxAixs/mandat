@@ -8,19 +8,20 @@ import (
 )
 
 type newsArticleLD struct {
-	Context       string `json:"@context"`
-	Type          string `json:"@type"`
-	Headline      string `json:"headline"`
-	Description   string `json:"description,omitempty"`
-	Image         string `json:"image,omitempty"`
-	DatePublished string `json:"datePublished,omitempty"`
-	DateModified  string `json:"dateModified,omitempty"`
-	Author        orgLD  `json:"author"`
-	InLanguage    string `json:"inLanguage,omitempty"`
-	URL           string `json:"url,omitempty"`
+	Context       string   `json:"@context"`
+	Type          string   `json:"@type"`
+	Headline      string   `json:"headline"`
+	Description   string   `json:"description,omitempty"`
+	Image         string   `json:"image,omitempty"`
+	DatePublished string   `json:"datePublished,omitempty"`
+	DateModified  string   `json:"dateModified,omitempty"`
+	Author        authorLD `json:"author"`
+	InLanguage    string   `json:"inLanguage,omitempty"`
+	URL           string   `json:"url,omitempty"`
 }
 
-type orgLD struct {
+// authorLD is the person who wrote the article, or the newsroom as an organization.
+type authorLD struct {
 	Type string `json:"@type"`
 	Name string `json:"name"`
 }
@@ -33,9 +34,12 @@ func newsArticleJSON(news *models.News, meta Meta) string {
 		Headline:    meta.Headline,
 		Description: meta.Description,
 		Image:       meta.Image,
-		Author:      orgLD{Type: "Organization", Name: SiteName},
+		Author:      authorLD{Type: "Organization", Name: SiteName},
 		InLanguage:  meta.Lang,
 		URL:         meta.URL,
+	}
+	if news.Author != "" {
+		ld.Author = authorLD{Type: "Person", Name: news.Author}
 	}
 	if news.PublishedAt != nil && !news.PublishedAt.IsZero() {
 		ld.DatePublished = news.PublishedAt.UTC().Format(time.RFC3339)

@@ -32,6 +32,7 @@ type NewsRequest struct {
 	CoverFileName string `json:"cover_file_name"`
 	Source        string `json:"source"`
 	SourceURL     string `json:"source_url"`
+	Author        string `json:"author"`
 	VideoKey      string `json:"video_key"`
 	VideoURL      string `json:"video_url"`
 	VideoCaption  string `json:"video_caption"`
@@ -62,6 +63,7 @@ func (r NewsRequest) ToInput() service.NewsInput {
 		CoverFileName:   r.CoverFileName,
 		Source:          r.Source,
 		SourceURL:       r.SourceURL,
+		Author:          r.Author,
 		VideoKey:        r.VideoKey,
 		VideoURL:        r.VideoURL,
 		VideoCaption:    r.VideoCaption,

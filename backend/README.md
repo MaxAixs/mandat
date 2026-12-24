@@ -204,6 +204,9 @@ case-insensitive repeats dropped; responses always carry an array. Public search
 or a tag equal to the query, ignoring case. The SEO description, tags and photo captions are
 translated with the article; authors are not.
 
+`author` is the optional name of the person who wrote the article (≤ 100 characters), independent of
+`source`. The article page shows it, and its JSON-LD names that person instead of the newsroom.
+
 Publishing or scheduling (`status: "published"` or a `publish_at`) needs an SEO description of
 1–160 characters, and neither the title nor the SEO description may repeat another article's
 (drafts included; case and repeated spaces are ignored). Otherwise the save is rejected with a

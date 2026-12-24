@@ -3034,6 +3034,7 @@ func TestCreateAndUpdate_RejectInvalidSeoAndCreditFields(t *testing.T) {
 		{"long cover author", func(in *NewsInput) { in.CoverAuthor = strings.Repeat("Ж", 101) }, "cover_author"},
 		{"long image caption", func(in *NewsInput) { in.Images[0].Caption = strings.Repeat("ж", 301) }, "images"},
 		{"long image author", func(in *NewsInput) { in.Images[0].Author = strings.Repeat("Ж", 101) }, "images"},
+		{"long author", func(in *NewsInput) { in.Author = strings.Repeat("Ж", 101) }, "author"},
 	}
 
 	for _, operation := range []string{"create", "update"} {
@@ -4508,4 +4509,65 @@ func TestNewsService_ListPublishedSitemapPropagatesRepositoryError(t *testing.T)
 
 	require.ErrorIs(t, err, wantErr)
 	assert.Empty(t, got)
+}
+
+// --- Article author ---
+
+func TestValidateNews_Author(t *testing.T) {
+	longest := strings.Repeat("Ж", 100)
+	tests := []struct {
+		name      string
+		author    string
+		source    string
+		want      string
+		wantField string
+	}{
+		{"empty without a source", "", "", "", ""},
+		{"empty with a source", "", "Reuters", "", ""},
+		{"trimmed without a source", "  Олена Петренко  ", "", "Олена Петренко", ""},
+		{"set with a source", "Олена Петренко", "Reuters", "Олена Петренко", ""},
+		{"100 Cyrillic characters after trimming", "  " + longest + "  ", "", longest, ""},
+		{"101 Cyrillic characters", longest + "Ж", "", "", "author"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := validSeoInput()
+			input.Author = tt.author
+			input.Source = tt.source
+
+			err := validateNews(&input)
+
+			if tt.wantField == "" {
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, input.Author)
+
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, tt.wantField, seoValidationField(t, err))
+		})
+	}
+}
+
+func TestCreateAndUpdate_StoreTrimmedAuthor(t *testing.T) {
+	ctx := context.Background()
+	svc, repo := newTestService()
+	input := validInput()
+	input.Author = "  Олена Петренко  "
+
+	created, err := svc.Create(ctx, input)
+	require.NoError(t, err)
+	assert.Equal(t, "Олена Петренко", created.Author)
+
+	for _, step := range []struct{ author, want string }{{"  Іван Франко  ", "Іван Франко"}, {"", ""}} {
+		input.Author = step.author
+		updated, err := svc.Update(ctx, created.Slug, input)
+		require.NoError(t, err)
+		assert.Equal(t, step.want, updated.Author)
+
+		stored, err := repo.GetBySlug(ctx, created.Slug)
+		require.NoError(t, err)
+		assert.Equal(t, step.want, stored.Author)
+	}
 }

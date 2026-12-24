@@ -22,13 +22,13 @@ const newsColumns = `id, slug, category, title, tab_title, description, text, la
 	status, views, main_event, hero, cover_url, source, source_url, video_kind, video_url,
 	image_urls, publish_at, published_at, created_at, updated_at,
 	meta_description, tags, cover_caption, cover_author, image_captions, image_authors,
-	text_format, video_caption, ''`
+	text_format, video_caption, author, ''`
 
 // localizedColumns mirror newsColumns for `news n` joined with its done translation `t`:
 // the translated texts when there is one, else the original; language is the texts' language.
 // Translated image captions are used only while they still match the article's images one to
-// one; photo authors are never translated. The last column is the original text whose photo
-// markers a translation takes over, empty when there are none.
+// one; the article and photo authors are never translated. The last column is the original text
+// whose photo markers a translation takes over, empty when there are none.
 const localizedColumns = `n.id, n.slug, n.category, COALESCE(t.title, n.title),
 	COALESCE(t.tab_title, n.tab_title),
 	COALESCE(t.description, n.description), COALESCE(t.text, n.text), COALESCE(t.lang, n.language),
@@ -39,6 +39,7 @@ const localizedColumns = `n.id, n.slug, n.category, COALESCE(t.title, n.title),
 	CASE WHEN cardinality(t.image_captions) = cardinality(n.image_captions)
 		THEN t.image_captions ELSE n.image_captions END,
 	n.image_authors, COALESCE(t.text_format, n.text_format), COALESCE(t.video_caption, n.video_caption),
+	n.author,
 	CASE WHEN t.text IS NOT NULL AND n.text_format = 'html' AND n.text LIKE '%<figure data-%' THEN n.text ELSE '' END`
 
 // localizedFrom joins the done translation in the language bound to the given placeholder.
@@ -599,9 +600,9 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		main_event, hero, cover_url, source, source_url, video_kind, video_url,
 		image_urls, publish_at, published_at, created_at, updated_at,
 		meta_description, tags, cover_caption, cover_author, image_captions, image_authors,
-		text_format, video_caption)
+		text_format, video_caption, author)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
-		$21, $22, $23, $24, $25, $26, $27, $28, $29)`
+		$21, $22, $23, $24, $25, $26, $27, $28, $29, $30)`
 
 	videoKind, videoURL, videoCaption := videoValues(news.Media.Video)
 	imageURLs, imageCaptions, imageAuthors := photoColumns(news.Media.Images)
@@ -611,7 +612,7 @@ func insertNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		news.Media.Cover.URL, news.Source, news.SourceURL, videoKind, videoURL,
 		imageURLs, news.PublishAt, news.PublishedAt, news.CreatedAt, news.UpdatedAt,
 		news.MetaDescription, textArray(news.Tags), news.Media.Cover.Caption, news.Media.Cover.Author,
-		imageCaptions, imageAuthors, news.TextFormat, videoCaption,
+		imageCaptions, imageAuthors, news.TextFormat, videoCaption, news.Author,
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
@@ -689,7 +690,7 @@ func scanNews(row scanner) (*models.News, error) {
 		&news.MainEvent, &news.Hero, &news.Media.Cover.URL, &news.Source, &news.SourceURL, &videoKind, &videoURL,
 		&imageURLs, &news.PublishAt, &news.PublishedAt, &news.CreatedAt, &news.UpdatedAt,
 		&news.MetaDescription, &news.Tags, &news.Media.Cover.Caption, &news.Media.Cover.Author,
-		&imageCaptions, &imageAuthors, &news.TextFormat, &videoCaption, &original,
+		&imageCaptions, &imageAuthors, &news.TextFormat, &videoCaption, &news.Author, &original,
 	)
 	if err != nil {
 		return nil, err
@@ -744,7 +745,8 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		source = $13, source_url = $14, video_kind = $15, video_url = $16,
 		image_urls = $17, publish_at = $18, published_at = $19, updated_at = $20,
 		meta_description = $21, tags = $22, cover_caption = $23, cover_author = $24,
-		image_captions = $25, image_authors = $26, text_format = $27, video_caption = $28
+		image_captions = $25, image_authors = $26, text_format = $27, video_caption = $28,
+		author = $29
 		WHERE id = $1`
 
 	videoKind, videoURL, videoCaption := videoValues(news.Media.Video)
@@ -755,7 +757,7 @@ func updateNews(ctx context.Context, db commandExecutor, news *models.News) erro
 		news.Source, news.SourceURL, videoKind, videoURL, imageURLs,
 		news.PublishAt, news.PublishedAt, news.UpdatedAt,
 		news.MetaDescription, textArray(news.Tags), news.Media.Cover.Caption, news.Media.Cover.Author,
-		imageCaptions, imageAuthors, news.TextFormat, videoCaption,
+		imageCaptions, imageAuthors, news.TextFormat, videoCaption, news.Author,
 	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
