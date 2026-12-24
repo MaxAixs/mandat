@@ -262,13 +262,19 @@ test('mapped articles keep the response language and format dates with the langu
   assert.notEqual(expectedDate, new Intl.DateTimeFormat(LANG_LOCALES.ua).format(new Date(PUBLISHED_AT)))
 
   requested = []
-  respondWith({ ...detailBody('en'), source: 'Reuters', source_url: 'https://example.com/source' })
+  respondWith({
+    ...detailBody('en'),
+    source: 'Reuters',
+    source_url: 'https://example.com/source',
+    author: 'Olena Petrenko',
+  })
   const article = await requireApi().getPublicNewsArticle('news-1', 'en')
 
   assert.equal(article.lang, 'en', 'the API lang must be copied into the article')
   assert.equal(article.publishedAt, expectedDate)
   assert.equal(article.source, 'Reuters')
   assert.equal(article.sourceUrl, 'https://example.com/source')
+  assert.equal(article.author, 'Olena Petrenko')
 
   requested = []
   respondWith(listBody('en'))

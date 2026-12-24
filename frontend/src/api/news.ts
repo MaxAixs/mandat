@@ -70,6 +70,7 @@ export interface PublicNewsDetail extends PublicNews {
   cover_author?: string
   source?: string
   source_url?: string
+  author?: string
   video: NewsVideo | null
   images: NewsImage[]
 }

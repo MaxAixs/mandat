@@ -59,6 +59,7 @@ export const en: Dictionary = {
   },
   article: {
     source: 'Source:',
+    author: 'Author:',
     loading: 'Loading the article…',
     notFound: 'Article not found.',
     openPhoto: 'Open photo',

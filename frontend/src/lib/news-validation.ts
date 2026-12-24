@@ -6,8 +6,9 @@ import type { NewsFormValues } from '@/types'
 
 export type NewsValidationErrors = Partial<Record<keyof NewsFormValues, string>>
 
-// Limits of the SEO description and photo credits; they mirror the backend. A draft may keep
-// up to MAX_META_DESCRIPTION_LENGTH, publishing needs at most MAX_PUBLISHED_META_DESCRIPTION_LENGTH.
+// Limits of the SEO description, photo credits and the article author; they mirror the backend.
+// A draft may keep up to MAX_META_DESCRIPTION_LENGTH, publishing needs at most
+// MAX_PUBLISHED_META_DESCRIPTION_LENGTH.
 export const MAX_META_DESCRIPTION_LENGTH = 300
 export const MAX_PUBLISHED_META_DESCRIPTION_LENGTH = 160
 export const MAX_TAB_TITLE_LENGTH = 120
@@ -47,6 +48,9 @@ export function validateNewsPayload(values: NewsFormValues): NewsValidationError
   }
   if (values.source_url && !values.source?.trim()) {
     errors.source = 'Вкажіть назву джерела, якщо додаєте посилання.'
+  }
+  if ((values.author?.trim().length ?? 0) > MAX_AUTHOR_LENGTH) {
+    errors.author = `Ім'я автора має бути не довшим за ${MAX_AUTHOR_LENGTH} символів.`
   }
   if (values.video_url && !isHttpUrl(values.video_url)) {
     errors.video_url = 'Введіть коректне посилання на YouTube або Vimeo.'

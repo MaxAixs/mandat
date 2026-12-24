@@ -59,6 +59,7 @@ export const uk: Dictionary = {
   },
   article: {
     source: 'Джерело:',
+    author: 'Автор:',
     loading: 'Завантаження новини…',
     notFound: 'Новину не знайдено.',
     openPhoto: 'Відкрити фото',

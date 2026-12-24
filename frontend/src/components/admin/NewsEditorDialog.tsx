@@ -69,6 +69,7 @@ const emptyNews: NewsFormValues = {
   cover_author: '',
   source: '',
   source_url: '',
+  author: '',
   video_key: '',
   video_url: '',
   video_caption: '',
@@ -116,6 +117,7 @@ export default function NewsEditorDialog({
           cover_author: article.cover_author ?? '',
           source: article.source ?? '',
           source_url: article.source_url ?? '',
+          author: article.author ?? '',
           video_key: '',
           video_url: article.video?.url ?? '',
           video_caption: article.video_caption ?? '',
@@ -664,7 +666,7 @@ export default function NewsEditorDialog({
                   id="news-source"
                   value={values.source ?? ''}
                   onChange={(event) => update('source', event.target.value)}
-                  placeholder="Назва видання чи автора"
+                  placeholder="Назва видання"
                   aria-invalid={Boolean(errors.source)}
                   className={inputClassName}
                 />
@@ -684,6 +686,21 @@ export default function NewsEditorDialog({
                   className={inputClassName}
                 />
                 {errors.source_url && <p className="text-xs text-mandat-red-bright">{errors.source_url}</p>}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="news-author" className="text-xs tracking-wide text-mandat-muted">
+                  АВТОР
+                </Label>
+                <Input
+                  id="news-author"
+                  value={values.author ?? ''}
+                  onChange={(event) => update('author', event.target.value)}
+                  placeholder="Ім'я автора (необов'язково)"
+                  aria-invalid={Boolean(errors.author)}
+                  className={inputClassName}
+                />
+                {errors.author && <p className="text-xs text-mandat-red-bright">{errors.author}</p>}
               </div>
 
               <fieldset className="space-y-2">

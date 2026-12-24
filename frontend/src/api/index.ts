@@ -110,6 +110,7 @@ export async function getPublicNewsArticle(slug: string, lang: Lang = 'ua'): Pro
   if (news.cover_author) article.coverAuthor = news.cover_author
   if (news.source) article.source = news.source
   if (news.source_url) article.sourceUrl = news.source_url
+  if (news.author) article.author = news.author
   if (news.video) article.video = news.video
   if (news.images?.length) article.images = news.images
 

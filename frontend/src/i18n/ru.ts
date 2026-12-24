@@ -59,6 +59,7 @@ export const ru: Dictionary = {
   },
   article: {
     source: 'Источник:',
+    author: 'Автор:',
     loading: 'Загрузка новости…',
     notFound: 'Новость не найдена.',
     openPhoto: 'Открыть фото',

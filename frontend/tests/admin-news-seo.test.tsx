@@ -173,6 +173,7 @@ type SeoArticle = Omit<AdminNews, 'images' | 'translations'> & {
   tags?: string[]
   cover_caption?: string
   cover_author?: string
+  author?: string
 }
 
 interface ImageItemFixture {
@@ -587,6 +588,36 @@ test('NewsEditorDialog saves SEO fields and images as objects with captions and 
     { url: IMAGE_A, caption: 'Фото 1', author: 'Автор 1' },
     { url: IMAGE_B, caption: '', author: '' },
   ])
+})
+
+test('NewsEditorDialog edits the optional author after the source link', () => {
+  const saved: Record<string, unknown>[] = []
+  mountEditor(makeArticle({ author: 'Олена Петренко' }), saved)
+
+  const author = inputById('news-author') as HTMLInputElement
+  assert.equal(author.value, 'Олена Петренко')
+  assert.equal(author.required, false)
+  assert.equal(author.placeholder, "Ім'я автора (необов'язково)")
+  assert.equal(document.querySelector('label[for="news-author"]')?.textContent, 'АВТОР')
+  assert.equal(inputById('news-source').getAttribute('placeholder'), 'Назва видання')
+  assert.ok(
+    inputById('news-source-url').compareDocumentPosition(author) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+    'expected the author after the source link',
+  )
+
+  changeInput(author, 'Іван Франко')
+  submitEditor()
+  assert.equal(saved.at(-1)?.author, 'Іван Франко')
+
+  changeInput(author, '')
+  submitEditor()
+  assert.equal(saved.length, 2, 'the author is optional')
+  assert.equal(saved.at(-1)?.author, '')
+
+  changeInput(author, 'ж'.repeat(101))
+  submitEditor()
+  assert.equal(saved.length, 2, 'a too long author must not be saved')
+  assert.ok(document.body.textContent?.includes("Ім'я автора має бути не довшим за 100 символів."))
 })
 
 test('NewsTranslationPanel shows and saves the translated SEO fields and captions', async () => {

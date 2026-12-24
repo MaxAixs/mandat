@@ -200,6 +200,18 @@ test('validation rejects a blank title', () => {
   assert.equal(errors.title, 'Введіть заголовок новини.')
 })
 
+test('validation limits the optional author to 100 characters', () => {
+  const longest = 'ж'.repeat(100)
+
+  for (const values of [{ author: '' }, { author: '', source: 'Reuters' }, { author: `  ${longest}  ` }]) {
+    assert.deepEqual(validateNewsPayload({ ...payload, ...values }), {})
+  }
+  assert.equal(
+    validateNewsPayload({ ...payload, author: `${longest}ж` }).author,
+    "Ім'я автора має бути не довшим за 100 символів.",
+  )
+})
+
 test('validation accepts a draft without text', () => {
   assert.deepEqual(validateNewsPayload({ ...payload, text: '' }), {})
 })

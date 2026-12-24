@@ -70,24 +70,33 @@ export function ArticleContent({ article }: { article: ArticleDetail }) {
           {article.title}
         </h1>
 
-        {/* Source and the date: a compact one-line row on mobile, two columns on desktop. */}
+        {/* Author, source and the date: a compact one-line row on mobile, two columns on desktop. */}
         <div className="mt-5 flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5 border-b border-mandat-line pb-2 text-[11px] uppercase tracking-wider text-mandat-muted sm:gap-x-6 sm:text-[13px] md:grid md:grid-cols-[1fr_auto]">
-          {article.source ? (
-            <span>
-              {t.article.source}{' '}
-              {article.sourceUrl ? (
-                <a
-                  href={article.sourceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-mandat-red-bright no-underline hover:underline"
-                >
-                  {article.source}
-                </a>
-              ) : (
-                article.source
+          {article.author || article.source ? (
+            <div className="flex flex-wrap gap-x-3 gap-y-1.5 sm:gap-x-6">
+              {article.author && (
+                <span>
+                  {t.article.author} {article.author}
+                </span>
               )}
-            </span>
+              {article.source && (
+                <span>
+                  {t.article.source}{' '}
+                  {article.sourceUrl ? (
+                    <a
+                      href={article.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-mandat-red-bright no-underline hover:underline"
+                    >
+                      {article.source}
+                    </a>
+                  ) : (
+                    article.source
+                  )}
+                </span>
+              )}
+            </div>
           ) : (
             <span className="hidden md:block" />
           )}

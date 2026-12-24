@@ -395,6 +395,38 @@ test('ArticleContent keeps the date under the title with no socials when there i
   assertNoSocialLinks(html)
 })
 
+test('ArticleContent shows the author before the source, either of them or neither', async () => {
+  const labels: [Lang, string, string][] = [
+    ['ua', 'Автор:', 'Джерело:'],
+    ['ru', 'Автор:', 'Источник:'],
+    ['en', 'Author:', 'Source:'],
+  ]
+  const cases = [
+    { author: 'Олена Петренко', source: 'NASA Science' },
+    { author: 'Олена Петренко', source: undefined },
+    { author: undefined, source: 'NASA Science' },
+    { author: undefined, source: undefined },
+  ]
+
+  for (const [lang, authorLabel, sourceLabel] of labels) {
+    for (const { author, source } of cases) {
+      const html = await contentHtml(makeArticle({ author, source }), lang)
+      // The visible text of the row under the title, up to the date.
+      const row = html
+        .slice(html.indexOf('</h1>'), html.indexOf('25.10.2026, 14:35'))
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+
+      assert.equal(row.includes(`${authorLabel} Олена Петренко`), Boolean(author), `${lang}: ${row}`)
+      assert.equal(row.includes(authorLabel), Boolean(author), `${lang}: ${row}`)
+      assert.equal(row.includes(`${sourceLabel} NASA Science`), Boolean(source), `${lang}: ${row}`)
+      if (author && source) {
+        assert.ok(row.indexOf(authorLabel) < row.indexOf(sourceLabel), `${lang}: author first: ${row}`)
+      }
+    }
+  }
+})
+
 test('ArticleContent puts the photo credit on its own line below the caption', async () => {
   const html = await contentHtml(
     makeArticle({ coverCaption: 'Міст уночі', coverAuthor: 'Іван Іванов' }),

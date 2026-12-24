@@ -66,6 +66,8 @@ export interface ArticleDetail extends Article {
   source?: string
   /** Optional hyperlink attached to the source name. */
   sourceUrl?: string
+  /** Person who wrote the article, shown as «Автор: …» under the title. */
+  author?: string
 }
 
 /** A single entry in the "Останні новини" feed. */
@@ -141,6 +143,8 @@ export interface NewsFormValues {
   cover_url: string
   source?: string
   source_url?: string
+  /** Optional name of the person who wrote the article. */
+  author?: string
   /** Key of a finished direct upload; wins over video_url. */
   video_key?: string
   /** YouTube/Vimeo link or the current video file URL; empty removes the video. */

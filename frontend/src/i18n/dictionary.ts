@@ -47,6 +47,8 @@ export interface Dictionary {
   }
   article: {
     source: string
+    /** Label before the article author. */
+    author: string
     loading: string
     notFound: string
     openPhoto: string
