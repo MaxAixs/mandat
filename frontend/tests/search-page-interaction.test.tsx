@@ -434,7 +434,7 @@ test('Search sets the document title and never searches for an empty query', asy
   installFetch()
   const driver = await mount()
 
-  assert.equal(document.title, 'Пошук — Мандат')
+  assert.equal(document.title, 'Пошук — МАНДАТ')
   assert.equal(findAll(driver.result as ReactNode, (element) => propsOf(element).role === 'status').length, 0)
   await new Promise<void>((resolve) => {
     setTimeout(resolve, 400)
@@ -598,6 +598,22 @@ test('Search sends lang for a translated page and uses its dictionary messages',
     `expected the Russian empty-state message, got: ${resultsText(driver)}`,
   )
 })
+
+// The same titles the server writes into the page, so the tab does not change after render.
+for (const { lang, title } of [
+  { lang: 'ru', title: 'Поиск — МАНДАТ' },
+  { lang: 'en', title: 'Search — Mandat' },
+] as const) {
+  test(`Search sets the ${lang} document title the server sends`, async () => {
+    installFetch()
+    const driver = await mount()
+
+    driver.setLang(lang)
+    await settle(driver)
+
+    assert.equal(document.title, title)
+  })
+}
 
 test('A newer query aborts the previous request and ignores its late response', async () => {
   installFetch()

@@ -64,7 +64,7 @@ test('SEARCH_PATH and SEARCH_TITLE describe the /search page and its document ti
   // Other pages set document.title from their own page-specific constants and
   // do not compose it from SITE_NAME, so the literal title is asserted here.
   assert.equal(constants.SEARCH_PATH, '/search')
-  assert.equal(constants.SEARCH_TITLE, 'Пошук — Мандат')
+  assert.equal(constants.SEARCH_TITLE, 'Пошук — МАНДАТ')
 })
 
 test('Search page renders the site header and footer around a centred search input', async () => {

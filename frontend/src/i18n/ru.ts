@@ -37,7 +37,7 @@ export const ru: Dictionary = {
   search: {
     label: 'Поиск новостей',
     placeholder: 'Поиск новостей…',
-    title: 'Поиск — Мандат',
+    title: 'Поиск — МАНДАТ',
     searching: 'Поиск…',
     nothingFound: 'Ничего не найдено',
     failed: 'Не удалось выполнить поиск',
