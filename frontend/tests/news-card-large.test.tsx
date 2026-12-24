@@ -34,8 +34,7 @@ after(() => {
   moduleInternals._resolveFilename = originalResolveFilename
 })
 
-// The `large` prop is specified but not implemented yet. Declaring the expected
-// prop locally keeps this suite compiling so the failure stays behavioral.
+// The props these tests pass to NewsCard.
 type NewsCardProps = { article: Article; large?: boolean }
 
 async function loadNewsCard(): Promise<ComponentType<NewsCardProps>> {
@@ -121,16 +120,16 @@ test('NewsCard renders the large-block classes for the large prop', async () => 
     titleClasses.includes('text-[18px]'),
     `expected the large card title to use text-[18px] in:\n${html}`,
   )
-  // The first <div> of the card is the image block: at least 16:9, growing down to the heading.
+  // The first <div> of the card is the image block: at least 3:2, growing down to the heading.
   const imageClasses = classTokens(openingAttributes(html, 'div'))
 
-  for (const className of ['aspect-video', 'shrink-0', 'grow']) {
+  for (const className of ['relative', 'aspect-[3/2]', 'shrink-0', 'grow', 'overflow-hidden']) {
     assert.ok(
       imageClasses.includes(className),
       `expected the large card image block to include ${className} in:\n${html}`,
     )
   }
-  for (const className of ['aspect-[70/33]', 'aspect-[30/11]', 'lg:min-h-[216px]', 'lg:aspect-auto']) {
+  for (const className of ['aspect-video', 'aspect-[70/41]', 'aspect-[30/11]', 'lg:min-h-[216px]', 'lg:aspect-auto']) {
     assert.ok(
       !imageClasses.includes(className),
       `expected the large card image block not to include ${className} in:\n${html}`,
@@ -218,14 +217,16 @@ test('NewsCard keeps the regular classes without the large prop', async () => {
   // The picture grows on the regular card too, so no empty space is left above the heading.
   const imageClasses = classTokens(openingAttributes(html, 'div'))
 
-  for (const className of ['aspect-[70/33]', 'shrink-0', 'grow']) {
+  for (const className of ['relative', 'aspect-[70/41]', 'shrink-0', 'grow', 'overflow-hidden']) {
     assert.ok(
       imageClasses.includes(className),
       `expected the regular card image block to include ${className} in:\n${html}`,
     )
   }
-  assert.ok(
-    !imageClasses.includes('aspect-video'),
-    `expected the regular card image block not to include aspect-video in:\n${html}`,
-  )
+  for (const className of ['aspect-video', 'aspect-[3/2]']) {
+    assert.ok(
+      !imageClasses.includes(className),
+      `expected the regular card image block not to include ${className} in:\n${html}`,
+    )
+  }
 })

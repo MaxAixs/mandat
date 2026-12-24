@@ -30,7 +30,7 @@ export default function NewsCard({
       }`}
     >
       <article className="flex w-full flex-1 flex-col border border-mandat-line bg-mandat-surface transition-all duration-200 hover:-translate-y-1 hover:border-mandat-red-bright">
-        <div className={`relative shrink-0 grow overflow-hidden ${prominent ? 'aspect-video' : 'aspect-[70/33]'}`}>
+        <div className={`relative shrink-0 grow overflow-hidden ${prominent ? 'aspect-[3/2]' : 'aspect-[70/41]'}`}>
           {article.coverUrl ? (
             <img
               src={article.coverUrl}
