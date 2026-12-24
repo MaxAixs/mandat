@@ -30,13 +30,7 @@ export default function NewsCard({
       }`}
     >
       <article className="flex w-full flex-1 flex-col border border-mandat-line bg-mandat-surface transition-all duration-200 hover:-translate-y-1 hover:border-mandat-red-bright">
-        <div
-          className={
-            prominent
-              ? 'relative aspect-video shrink-0 grow overflow-hidden'
-              : 'relative aspect-[70/33] overflow-hidden'
-          }
-        >
+        <div className={`relative shrink-0 grow overflow-hidden ${prominent ? 'aspect-video' : 'aspect-[70/33]'}`}>
           {article.coverUrl ? (
             <img
               src={article.coverUrl}
@@ -67,14 +61,14 @@ export default function NewsCard({
             </span>
           )}
         </div>
-        <div className={prominent ? 'p-[18px] pb-[14px] flex flex-col' : 'p-[18px] pb-[14px] flex flex-col flex-1'}>
+        <div className="px-[18px] pt-1 pb-[14px] flex flex-col">
           <h3 lang={textLang} className={`font-semibold leading-[1.15] tracking-[0.01em] ${prominent ? 'text-[18px]' : 'text-[15px]'}`}>
             {article.title}
           </h3>
           <p lang={textLang} className="text-mandat-muted mt-2.5 text-[13px]">{article.excerpt}</p>
           <div
-            className={`flex gap-4 border-t border-mandat-line uppercase tracking-wider text-mandat-muted ${
-              prominent ? 'mt-4 pt-[10px] text-[11px]' : 'mt-[22px] pt-[13px] text-[11px]'
+            className={`mt-1 flex gap-4 border-t border-mandat-line uppercase tracking-wider text-mandat-muted text-[11px] ${
+              prominent ? 'pt-[10px]' : 'pt-[13px]'
             }`}
           >
             {/* TODO: uncomment to show view counts again when the time comes.
