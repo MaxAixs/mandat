@@ -33,7 +33,7 @@ export default function NewsCard({
         <div
           className={
             prominent
-              ? 'relative aspect-[30/11] overflow-hidden lg:aspect-auto lg:min-h-[216px] lg:flex-1'
+              ? 'relative aspect-video shrink-0 grow overflow-hidden'
               : 'relative aspect-[70/33] overflow-hidden'
           }
         >

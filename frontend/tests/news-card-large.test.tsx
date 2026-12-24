@@ -105,14 +105,21 @@ test('NewsCard renders the large-block classes for the large prop', async () => 
     titleClasses.includes('text-[18px]'),
     `expected the large card title to use text-[18px] in:\n${html}`,
   )
-  assert.ok(
-    html.includes('aspect-[30/11]'),
-    `expected the large card image to use aspect-[30/11] in:\n${html}`,
-  )
-  assert.ok(
-    html.includes('lg:min-h-[216px]'),
-    `expected the large card image to use lg:min-h-[216px] in:\n${html}`,
-  )
+  // The first <div> of the card is the image block: at least 16:9, growing to fill the grid cell.
+  const imageClasses = classTokens(openingAttributes(html, 'div'))
+
+  for (const className of ['aspect-video', 'shrink-0', 'grow']) {
+    assert.ok(
+      imageClasses.includes(className),
+      `expected the large card image block to include ${className} in:\n${html}`,
+    )
+  }
+  for (const className of ['aspect-[30/11]', 'lg:min-h-[216px]', 'lg:aspect-auto']) {
+    assert.ok(
+      !imageClasses.includes(className),
+      `expected the large card image block not to include ${className} in:\n${html}`,
+    )
+  }
   assert.ok(
     html.includes('p-[18px] pb-[14px]'),
     `expected the large card content to use p-[18px] pb-[14px] in:\n${html}`,
@@ -124,10 +131,6 @@ test('NewsCard renders the large-block classes for the large prop', async () => 
   assert.ok(
     html.includes('mt-4 pt-[10px] text-[11px]'),
     `expected the large card meta row to use mt-4 pt-[10px] text-[11px] in:\n${html}`,
-  )
-  assert.ok(
-    html.includes('lg:flex-1'),
-    `expected the large card image container to expand with lg:flex-1 in:\n${html}`,
   )
 })
 
@@ -158,8 +161,16 @@ test('NewsCard keeps the regular classes without the large prop', async () => {
     html.includes('mt-[22px] pt-[13px] text-[11px]'),
     `expected the regular card meta row to use mt-[22px] pt-[13px] text-[11px] in:\n${html}`,
   )
+  const imageClasses = classTokens(openingAttributes(html, 'div'))
+
   assert.ok(
-    !html.includes('lg:flex-1'),
-    `expected the regular card image container not to expand in:\n${html}`,
+    imageClasses.includes('aspect-[70/33]'),
+    `expected the regular card image block to keep aspect-[70/33] in:\n${html}`,
   )
+  for (const className of ['aspect-video', 'grow']) {
+    assert.ok(
+      !imageClasses.includes(className),
+      `expected the regular card image block not to include ${className} in:\n${html}`,
+    )
+  }
 })

@@ -286,7 +286,7 @@
     --input: 220 7% 82%;
 
     --mandat-bg: #FFFFFF;
-    --mandat-header-bg: #FFFFFF;
+    --mandat-header-bg: linear-gradient(180deg, #FFFFFF 0%, #EFEFEB 100%);
     --mandat-surface: #F6F6F7;
     --mandat-surface-2: #ECEDEF;
     --mandat-line: #CFD1D5;
