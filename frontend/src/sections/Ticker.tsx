@@ -54,7 +54,7 @@ export default function Ticker({
           return (
             <div key={`${rate.code}-${i}`} className="flex items-center">
               {rate.group && rate.group !== repeated[i - 1]?.group && (
-                <span className="ml-6 select-none border-l border-mandat-line pl-5 pr-2 font-display text-[10px] uppercase tracking-[2px] text-mandat-muted">
+                <span className="ml-6 select-none border-l border-[color:var(--mandat-divider)] pl-5 pr-2 font-display text-[10px] uppercase tracking-[2px] text-mandat-muted">
                   {rate.group}
                 </span>
               )}
@@ -86,7 +86,7 @@ export default function Ticker({
                 <span className="self-start pt-0.5 font-display text-[10px] text-mandat-muted">
                   {rate.unit ?? '₴'}
                 </span>
-                <span aria-hidden="true" className="ml-4 h-3.5 w-px bg-mandat-line" />
+                <span aria-hidden="true" className="ml-4 h-3.5 w-px bg-[var(--mandat-divider)]" />
               </div>
             </div>
           )

@@ -31,14 +31,14 @@ export default function Footer() {
   ]
 
   return (
-    <footer className="border-t border-mandat-line bg-mandat-surface pt-10 pb-8">
+    <footer className="border-t border-[color:var(--mandat-divider)] bg-[var(--mandat-footer-bg)] pt-10 pb-8">
       <div className="mx-auto w-[90%] max-w-[1116px] px-6">
         <div className="flex flex-col items-center text-center">
           <a href={localize('/')} className="no-underline">
             <MandatLogo className="h-10 sm:h-[50px]" />
           </a>
 
-          <p className="mt-5 text-[12px] font-medium uppercase tracking-[0.04em] text-mandat-strong/85">
+          <p className="mt-5 text-[12px] font-medium uppercase tracking-[0.04em] text-mandat-strong/85 [[data-theme=light]_&]:text-mandat-muted">
             {t.footer.copyright(new Date().getFullYear())}
           </p>
 
@@ -50,7 +50,7 @@ export default function Footer() {
                 aria-label={social.label}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="grid size-9 place-items-center rounded-full border-2 border-mandat-strong/80 text-mandat-strong/90 no-underline transition-colors hover:border-mandat-red-bright hover:text-mandat-red-bright"
+                className="grid size-9 place-items-center rounded-full border-2 border-mandat-strong/80 text-mandat-strong/90 no-underline [[data-theme=light]_&]:text-mandat-text [[data-theme=light]_&]:hover:text-mandat-red-bright transition-colors hover:border-mandat-red-bright hover:text-mandat-red-bright"
               >
                 <SocialIcon id={social.id} className="size-4" />
               </a>
@@ -58,7 +58,7 @@ export default function Footer() {
           </div>
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-6 border-t border-mandat-line pt-3 sm:grid-cols-3 sm:gap-x-[1.5cm] sm:gap-y-7">
+        <div className="mt-3 grid grid-cols-2 gap-6 border-t border-[color:var(--mandat-divider)] pt-3 sm:grid-cols-3 sm:gap-x-[1.5cm] sm:gap-y-7">
           {columns.map(({ title, wide, links }) => {
             return (
               <div key={title} className={cn(wide && 'sm:col-span-2')}>

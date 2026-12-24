@@ -259,6 +259,15 @@
     --mandat-muted: #8A8D91;
     /* Headings and the logo; RGB channels so opacity modifiers work. */
     --mandat-strong: 255 255 255;
+    /* The rates strip, the footer and the lines of the header, the strip and the footer. */
+    --mandat-strip-bg: #17181C;
+    --mandat-footer-bg: #17181C;
+    --mandat-divider: #2A2C31;
+  }
+
+  /* The text over the hero photo; not reset by data-theme="dark" of the hero itself. */
+  :root {
+    --mandat-hero-summary: #8A8D91;
   }
 
   /* Mobile and tablet (below Tailwind `lg`): slightly darker surfaces. */
@@ -272,27 +281,38 @@
 
   /* Light theme; the brand reds and the text on them stay the same. */
   :root[data-theme='light'] {
-    --background: 240 7% 97%;
-    --foreground: 216 10% 9%;
+    color-scheme: light;
+    --background: 60 17% 97.6%;
+    --foreground: 225 9% 9%;
     --card: 0 0% 100%;
-    --card-foreground: 216 10% 9%;
+    --card-foreground: 225 9% 9%;
     --popover: 0 0% 100%;
-    --popover-foreground: 216 10% 9%;
-    --secondary: 220 9% 93%;
-    --secondary-foreground: 216 10% 9%;
-    --muted: 220 9% 93%;
-    --muted-foreground: 216 4% 38%;
-    --border: 220 7% 82%;
-    --input: 220 7% 82%;
+    --popover-foreground: 225 9% 9%;
+    --secondary: 60 13% 95.5%;
+    --secondary-foreground: 225 9% 9%;
+    --muted: 60 13% 95.5%;
+    --muted-foreground: 100 2% 33.5%;
+    --border: 60 8% 85.5%;
+    --input: 60 8% 85.5%;
 
-    --mandat-bg: #FFFFFF;
+    --mandat-bg: #FAFAF8;
     --mandat-header-bg: linear-gradient(180deg, #FFFFFF 0%, #EFEFEB 100%);
-    --mandat-surface: #F6F6F7;
-    --mandat-surface-2: #ECEDEF;
-    --mandat-line: #CFD1D5;
-    --mandat-text: #15171A;
-    --mandat-muted: #5E6165;
-    --mandat-strong: 14 15 17;
+    --mandat-surface: #FFFFFF;
+    --mandat-surface-2: #F5F5F2;
+    --mandat-line: #DDDDD7;
+    --mandat-text: #151619;
+    --mandat-muted: #555754;
+    --mandat-strong: 14 15 16;
+    --mandat-strip-bg: #F5F5F2;
+    --mandat-footer-bg: #F7F7F5;
+    --mandat-divider: #D2D2CB;
+    --mandat-hero-summary: #F5F5F2;
+  }
+
+  :root[data-theme='light'] :is(header, main, footer) :is(a, button, input, select):focus-visible {
+    outline: 2px solid var(--mandat-red-bright);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 3px #FFFFFF;
   }
 
   body {
@@ -359,6 +379,10 @@
     text-decoration-color: var(--mandat-red-bright);
     text-decoration-thickness: 2px;
     text-underline-offset: 4px;
+  }
+
+  :root[data-theme='light'] .article-body a {
+    color: var(--mandat-red-bright);
   }
 
   .article-body q {

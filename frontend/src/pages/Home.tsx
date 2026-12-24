@@ -64,7 +64,7 @@ export default function Home() {
       <Header />
       <Hero mainEvent={mainEvent} />
       {hasTicker && (
-        <div className="border-b border-mandat-line bg-mandat-surface">
+        <div className="border-b border-mandat-line bg-[var(--mandat-strip-bg)]">
           <Ticker items={currencyCards} ariaLabel="Курс валют" />
           {currencyCards.length > 0 && fuelCards.length > 0 && (
             <div aria-hidden="true" className="h-px bg-mandat-line" />

@@ -11,7 +11,7 @@ import { SEARCH_PATH } from '@/constants/search'
 import { useLocalizedPath, useT } from '@/i18n/hooks'
 
 const iconButtonClassName =
-  'grid size-10 place-items-center text-mandat-text no-underline transition-colors lg:size-[41px] lg:rounded-[8px] lg:border lg:border-mandat-line lg:hover:border-mandat-red-bright'
+  'grid size-10 place-items-center text-mandat-text no-underline transition-colors lg:size-[41px] lg:rounded-[8px] lg:border lg:border-[color:var(--mandat-divider)] lg:hover:border-mandat-red-bright [[data-theme=light]_&]:lg:bg-mandat-surface'
 
 export default function Header() {
   const { pathname } = useLocation()
@@ -50,7 +50,9 @@ export default function Header() {
                 className={({ isActive }) =>
                   cn(
                     'relative font-header text-[15px] xl:text-[16px] min-[1440px]:text-[18px] min-[1680px]:text-[20px] font-medium tracking-[0.5px] min-[1680px]:tracking-[1px] whitespace-nowrap py-2.5 group text-mandat-text',
-                    isActive && 'font-semibold',
+                    isActive
+                      ? 'font-semibold'
+                      : '[[data-theme=light]_&]:text-mandat-muted [[data-theme=light]_&]:hover:text-mandat-red-bright',
                   )
                 }
               >
@@ -72,7 +74,7 @@ export default function Header() {
           <div className="max-lg:contents lg:flex lg:items-center lg:gap-2 lg:justify-self-end">
             <div className="flex items-center max-lg:absolute max-lg:right-1 max-lg:top-3 sm:max-lg:right-3 lg:gap-2">
               <LanguageSwitcher />
-              <span className="h-8 w-px bg-mandat-line max-lg:hidden" aria-hidden="true" />
+              <span className="h-8 w-px bg-[var(--mandat-divider)] max-lg:hidden" aria-hidden="true" />
               <Link to={localize(SEARCH_PATH)} aria-label={t.search.label} className={iconButtonClassName}>
                 <Search className="size-5 stroke-[1.75] lg:size-[21px] lg:stroke-2" aria-hidden="true" />
               </Link>
@@ -99,7 +101,7 @@ export default function Header() {
                     'relative flex h-full shrink-0 items-center whitespace-nowrap font-header text-[15px] no-underline transition-colors',
                     isActive
                       ? 'font-semibold text-mandat-strong after:absolute after:inset-x-0 after:bottom-2 after:h-[3px] after:rounded-full after:bg-mandat-red'
-                      : 'text-mandat-strong/70 hover:text-mandat-strong',
+                      : 'text-mandat-strong/70 hover:text-mandat-strong [[data-theme=light]_&]:text-mandat-muted [[data-theme=light]_&]:hover:text-mandat-red-bright',
                   )
                 }
               >

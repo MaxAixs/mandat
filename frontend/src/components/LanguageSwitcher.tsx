@@ -55,8 +55,8 @@ export default function LanguageSwitcher({ className }: { className?: string }) 
         onClick={() => setOpen(!open)}
         className={cn(
           'flex h-10 items-center justify-center gap-0.5 px-1 font-header text-[14px] font-medium text-mandat-text transition-colors',
-          'lg:h-[41px] lg:w-[83px] lg:gap-1 lg:rounded-[8px] lg:border lg:px-0 lg:hover:border-mandat-red-bright',
-          open ? 'border-mandat-red-bright' : 'border-mandat-line',
+          'lg:h-[41px] lg:w-[83px] lg:gap-1 lg:rounded-[8px] lg:border lg:px-0 lg:hover:border-mandat-red-bright [[data-theme=light]_&]:lg:bg-mandat-surface',
+          open ? 'border-mandat-red-bright' : 'border-[color:var(--mandat-divider)]',
         )}
       >
         <Globe className="size-4 max-lg:hidden" aria-hidden="true" />

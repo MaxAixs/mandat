@@ -44,7 +44,7 @@ export default function Hero({ mainEvent }: HeroProps) {
             >
               <h1 lang={textLang} className={mainEventHeadingClassName}>{mainEvent.title}</h1>
             </Link>
-            <p lang={textLang} className="max-w-[520px] text-mandat-muted mt-7 text-[15px]">
+            <p lang={textLang} className="max-w-[520px] text-[color:var(--mandat-hero-summary)] mt-7 text-[15px]">
               {mainEvent.excerpt}
             </p>
           </div>
