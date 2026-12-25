@@ -509,9 +509,13 @@ func (s *MediaService) AddArchiveImage(ctx context.Context, upload ArchiveUpload
 		photo, err = s.readUploadedPhoto(upload.File)
 	}
 	if err != nil {
+		s.logFailure(ctx, "failed to read an archive photo", fc, err)
+
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 	if photo, err = s.toWebP(photo, field, ImageProcessor.FitToWebP); err != nil {
+		s.logFailure(ctx, "failed to convert an archive photo", fc, err)
+
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 

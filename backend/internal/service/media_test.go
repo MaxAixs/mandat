@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/google/uuid"
@@ -5825,4 +5826,134 @@ func TestAddArchiveImage_LinkUnsavedRow_DeletesOnlyTheNewFile(t *testing.T) {
 	assert.Nil(t, got)
 	require.Len(t, media.uploadKeys, 1)
 	assert.Equal(t, media.uploadKeys, media.deleteKeys)
+}
+
+// --- AddArchiveImage: what is logged when the photo cannot be read or converted ---
+
+// errorRecordFCs returns the fc attribute of every error-level record.
+func errorRecordFCs(logs *captureHandler) []string {
+	var fcs []string
+	for _, record := range logs.records {
+		if record.Level != slog.LevelError {
+			continue
+		}
+		fc := ""
+		record.Attrs(func(attr slog.Attr) bool {
+			if attr.Key == "fc" {
+				fc = attr.Value.String()
+			}
+
+			return true
+		})
+		fcs = append(fcs, fc)
+	}
+
+	return fcs
+}
+
+// addArchiveLogged runs AddArchiveImage over the given doubles and returns what was logged.
+func addArchiveLogged(
+	t *testing.T,
+	upload ArchiveUpload,
+	media *fakeMediaStorage,
+	fetcher *fakeFetcher,
+	processErr error,
+) (*captureHandler, error) {
+	t.Helper()
+	logs, repo := &captureHandler{}, testsupport.NewStubRepo()
+	media.echoBase = coverTestPublicBaseURL
+	processor := &fakeImageProcessor{fitOutput: archiveTestWebP, err: processErr}
+	svc := newsServiceOver(repo, slog.New(logs), media, media, coverTestPublicBaseURL, fetcher, nil, nil, processor)
+
+	got, err := svc.media.AddArchiveImage(context.Background(), upload)
+
+	require.Error(t, err)
+	assert.Nil(t, got)
+	assert.Empty(t, media.uploadKeys)
+	assert.Empty(t, repo.ArchiveUploads)
+
+	return logs, err
+}
+
+func TestAddArchiveImage_ServerFailure_IsLogged(t *testing.T) {
+	own := coverTestPublicBaseURL + "/covers/x.webp"
+	refused := errors.New("connection refused")
+	broken := errors.New("converter is broken")
+	tests := []struct {
+		name    string
+		upload  ArchiveUpload
+		fetcher fakeFetcher
+		media   fakeMediaStorage
+		process error
+		want    error
+	}{
+		{name: "fetcher unavailable", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{err: fmt.Errorf("fetch: %w", errs.ErrServiceUnavailable)},
+			want:    errs.ErrServiceUnavailable},
+		{name: "unclassified fetch failure", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{err: refused}, want: refused},
+		{name: "own link cannot be downloaded", upload: ArchiveUpload{Link: own},
+			media: fakeMediaStorage{downloadErr: refused}, want: errs.ErrServiceUnavailable},
+		{name: "converter unavailable for a link", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}, process: broken,
+			want: errs.ErrServiceUnavailable},
+		{name: "converter unavailable for a file",
+			upload:  ArchiveUpload{File: uploadImageInput("a.jpg", fetchTestJPEG)},
+			process: broken, want: errs.ErrServiceUnavailable},
+		{name: "file cannot be read", upload: ArchiveUpload{File: CoverUpload{Body: iotest.ErrReader(refused)}},
+			want: refused},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			media, fetcher := tt.media, tt.fetcher
+
+			logs, err := addArchiveLogged(t, tt.upload, &media, &fetcher, tt.process)
+
+			require.ErrorIs(t, err, tt.want)
+			assert.Equal(t, []string{"mediaService_AddArchiveImage"}, errorRecordFCs(logs))
+		})
+	}
+}
+
+func TestAddArchiveImage_ClientMistake_IsNotLogged(t *testing.T) {
+	own := coverTestPublicBaseURL + "/covers/x.webp"
+	big := append(append([]byte{}, fetchTestJPEG...), make([]byte, MaxCoverBytes)...)
+	tests := []struct {
+		name    string
+		upload  ArchiveUpload
+		fetcher fakeFetcher
+		media   fakeMediaStorage
+		process error
+		want    error
+	}{
+		{name: "bad scheme", upload: ArchiveUpload{Link: "ftp://elsewhere.example/cat.jpg"},
+			want: errs.ErrInvalidInput},
+		{name: "link to no image", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{data: []byte("<html>"), mime: "text/html"}, want: errs.ErrInvalidInput},
+		{name: "linked image too large", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{data: big, mime: "image/jpeg"}, want: errs.ErrPayloadTooLarge},
+		{name: "fetcher stops at the size limit", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{err: errs.ErrPayloadTooLarge}, want: errs.ErrPayloadTooLarge},
+		{name: "fetcher refuses the link", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{err: errs.ErrInvalidInput}, want: errs.ErrInvalidInput},
+		{name: "own link is gone", upload: ArchiveUpload{Link: own},
+			media: fakeMediaStorage{downloadErr: errs.ErrObjectNotFound}, want: errs.ErrInvalidInput},
+		{name: "undecodable image", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"},
+			process: imgconverter.ErrUnsupportedImage, want: errs.ErrInvalidInput},
+		{name: "file is no image", upload: ArchiveUpload{File: uploadImageInput("a.jpg", []byte("text"))},
+			want: errs.ErrInvalidInput},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			media, fetcher := tt.media, tt.fetcher
+
+			logs, err := addArchiveLogged(t, tt.upload, &media, &fetcher, tt.process)
+
+			require.ErrorIs(t, err, tt.want)
+			assert.Empty(t, logs.records)
+		})
+	}
 }
