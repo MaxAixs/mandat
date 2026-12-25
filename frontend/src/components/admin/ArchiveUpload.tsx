@@ -1,5 +1,5 @@
-import { useRef } from 'react'
-import { ImageOff, ImagePlus, LoaderCircle, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ImageOff, ImagePlus, Link2, LoaderCircle, X } from 'lucide-react'
 
 import { IMAGE_TYPES } from '@/api/news'
 import { Button } from '@/components/ui/button'
@@ -15,22 +15,68 @@ interface ArchiveUploadProps {
 const inputClassName =
   'h-9 rounded-none border-mandat-line bg-mandat-bg text-sm text-mandat-text placeholder:text-mandat-muted'
 
-/** Adds photos from the computer to the image archive, each with an optional caption and author. */
+/** Adds photos from the computer or by link to the image archive, each with an optional caption and author. */
 export default function ArchiveUpload({ onUploaded }: ArchiveUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const uploads = useArchiveUploads(onUploaded)
+  const [link, setLink] = useState('')
+  const [linkError, setLinkError] = useState<string | null>(null)
+
+  const addLink = () => {
+    const trimmed = link.trim()
+    if (!trimmed || uploads.uploading) return
+    if (!uploads.addLink(trimmed)) {
+      setLinkError('Вкажіть посилання, що починається з http:// або https://')
+      return
+    }
+    setLink('')
+    setLinkError(null)
+  }
 
   return (
     <div className="space-y-3">
-      <Button
-        type="button"
-        disabled={uploads.uploading}
-        onClick={() => inputRef.current?.click()}
-        className="h-11 rounded-none bg-mandat-red px-5 text-white hover:bg-mandat-red-bright"
-      >
-        <ImagePlus className="size-4" />
-        Додати зображення
-      </Button>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button
+          type="button"
+          disabled={uploads.uploading}
+          onClick={() => inputRef.current?.click()}
+          className="h-11 rounded-none bg-mandat-red px-5 text-white hover:bg-mandat-red-bright"
+        >
+          <ImagePlus className="size-4" />
+          Додати зображення
+        </Button>
+        <div className="relative flex-1">
+          <Link2 className="absolute left-3 top-3.5 size-4 text-mandat-muted" />
+          <Input
+            value={link}
+            disabled={uploads.uploading}
+            onChange={(event) => {
+              setLink(event.target.value)
+              setLinkError(null)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                addLink()
+              }
+            }}
+            aria-label="Посилання на зображення"
+            aria-invalid={linkError !== null}
+            placeholder="https://... посилання на фото"
+            className="h-11 rounded-none border-mandat-line bg-mandat-bg pl-10 text-mandat-text placeholder:text-mandat-muted"
+          />
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={uploads.uploading}
+          onClick={addLink}
+          className="h-11 rounded-none border border-mandat-line text-mandat-text hover:bg-mandat-surface-2"
+        >
+          Додати за посиланням
+        </Button>
+      </div>
+      {linkError && <p role="alert" className="text-xs text-mandat-red-bright">{linkError}</p>}
       <input
         ref={inputRef}
         type="file"
@@ -49,11 +95,12 @@ export default function ArchiveUpload({ onUploaded }: ArchiveUploadProps) {
         <div className="space-y-3 border border-mandat-line bg-mandat-surface p-3">
           <ul aria-label="Нові зображення" className="space-y-3">
             {uploads.items.map((item) => {
-              const { name } = item.file
+              const { source } = item
+              const name = typeof source === 'string' ? source : source.name
 
               return (
                 <li key={item.id} className="flex gap-3">
-                  {IMAGE_TYPES.includes(item.file.type) ? (
+                  {typeof source === 'string' || IMAGE_TYPES.includes(source.type) ? (
                     <img src={item.preview} alt="" className="size-20 shrink-0 bg-mandat-bg object-contain" />
                   ) : (
                     <div className="flex size-20 shrink-0 items-center justify-center bg-mandat-bg text-mandat-muted">

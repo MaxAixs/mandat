@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { addArchiveImage, getNewsErrorMessage } from '@/api/news'
-import { validateImageFile } from '@/lib/news-validation'
+import { validateImageFile, validateImageLink } from '@/lib/news-validation'
 
 export interface ArchiveUploadItem {
   id: string
-  file: File
-  /** Object URL of the file for its thumbnail. */
+  /** The chosen file or the pasted link. */
+  source: File | string
+  /** Object URL of the file, or the link, for the thumbnail. */
   preview: string
   caption: string
   author: string
@@ -24,7 +25,7 @@ export interface ArchiveUploadResult {
   onServer: boolean
 }
 
-// useArchiveUploads keeps the files chosen for the image archive and sends them one after
+// useArchiveUploads keeps the files and links chosen for the image archive and sends them one after
 // another. A stored file leaves the list; a failed one stays and can be sent again. onDone runs
 // after an upload that stored at least one photo.
 export default function useArchiveUploads(onDone: () => void) {
@@ -62,9 +63,19 @@ export default function useArchiveUploads(onDone: () => void) {
       previews.current.set(id, preview)
       const error = validateImageFile(file)
 
-      return { id, file, preview, caption: '', author: '', invalid: error !== null, error, progress: null }
+      return { id, source: file, preview, caption: '', author: '', invalid: error !== null, error, progress: null }
     })
     setItems((current) => [...current, ...added])
+  }
+
+  // addLink takes a web link to a photo; it returns false for anything else.
+  const addLink = (link: string) => {
+    if (validateImageLink(link) !== null) return false
+    const id = `file-${++counter.current}`
+    const item = { id, source: link, preview: link, caption: '', author: '', invalid: false, error: null, progress: null }
+    setItems((current) => [...current, item])
+
+    return true
   }
 
   const upload = async () => {
@@ -73,12 +84,12 @@ export default function useArchiveUploads(onDone: () => void) {
     setUploading(true)
     setResult(null)
     const stored: ArchiveUploadResult = { added: 0, onServer: false }
-    for (const { id, file, caption, author, invalid } of items) {
+    for (const { id, source, caption, author, invalid } of items) {
       if (invalid) continue
       patch(id, { progress: 0, error: null })
       try {
         const image = await addArchiveImage(
-          file,
+          source,
           { caption: caption.trim(), author: author.trim() },
           (progress) => patch(id, { progress }),
           current.signal,
@@ -112,6 +123,7 @@ export default function useArchiveUploads(onDone: () => void) {
     result,
     canUpload: !uploading && items.some((item) => !item.invalid),
     add,
+    addLink,
     describe: (id: string, change: Partial<Pick<ArchiveUploadItem, 'caption' | 'author'>>) => patch(id, change),
     remove: drop,
     upload: () => void upload(),

@@ -7,11 +7,11 @@ import { act } from 'react'
 import type { ComponentType } from 'react'
 
 import type { ArchiveImage } from '../src/types'
-import { byId, changeInput, click, render, settle, setupDom, teardownDom, unmount } from './testdata/editor-dom'
+import { byId, changeInput, click, pressKey, render, settle, setupDom, teardownDom, unmount } from './testdata/editor-dom'
 import { FakeXHR, installFakeXhr, only, requests } from './testdata/upload-fakes'
 
 type AddArchiveImage = (
-  file: globalThis.File,
+  source: globalThis.File | string,
   credits: { caption: string; author: string },
   onProgress?: (fraction: number) => void,
   signal?: AbortSignal,
@@ -525,4 +525,152 @@ test('ImageArchive_UploadedPhoto_IsLabelledAndCanBePicked', async () => {
 
   click(button('Вибрати'))
   assert.deepEqual(picked, [UPLOADED])
+})
+
+// --- Photos added by link ---
+
+const LINK = 'https://elsewhere.example/photos/cat.jpg?size=large&v=2'
+const OTHER_LINK = 'http://elsewhere.example/dog.png'
+const LINK_INPUT = 'Посилання на зображення'
+const ADD_LINK = 'Додати за посиланням'
+
+const form = (xhr: FakeXHR) => xhr.body as FormData
+
+async function addLink(value: string): Promise<void> {
+  changeInput(input(LINK_INPUT), value)
+  await step(() => button(ADD_LINK).click())
+}
+
+// pressEnter acts as the browser does: an unhandled Enter submits the input's form, if any.
+async function pressEnter(element: HTMLInputElement): Promise<void> {
+  const event = pressKey(element, 'Enter')
+  if (!event.defaultPrevented && element.form) act(() => element.form!.requestSubmit())
+  await settle()
+}
+
+test('addArchiveImage_Link_PostsTheURLField', async () => {
+  const addArchiveImage = await loadAddArchiveImage()
+
+  const result = addArchiveImage(LINK, { caption: 'Кіт', author: 'Олена' })
+  const xhr = only('POST')
+  xhr.respond(201, { ...UPLOADED, stored_on: 'cloud' })
+
+  assert.deepEqual(await result, { ...UPLOADED, stored_on: 'cloud' })
+  assert.equal(xhr.url, '/api/admin/images')
+  assert.equal(xhr.withCredentials, true)
+  assert.equal(form(xhr).get('url'), LINK)
+  assert.equal(form(xhr).has('file'), false)
+  assert.equal(field(xhr, 'caption'), 'Кіт')
+  assert.equal(field(xhr, 'author'), 'Олена')
+})
+
+test('ImageArchive_Link_JoinsTheListWithoutSending', async () => {
+  const cases = [
+    { name: 'section, button', onPick: undefined, add: () => addLink(LINK) },
+    { name: 'picker, button', onPick: () => {}, add: () => addLink(LINK) },
+    { name: 'spaces around the link', onPick: undefined, add: () => addLink(`  ${LINK}  `) },
+    {
+      name: 'Enter',
+      onPick: () => {},
+      add: async () => {
+        changeInput(input(LINK_INPUT), LINK)
+        await pressEnter(input(LINK_INPUT))
+      },
+    },
+  ]
+
+  for (const { name, onPick, add } of cases) {
+    await unmount()
+    installFakeXhr()
+    await mount(onPick)
+
+    await add()
+
+    assert.equal(rows().length, 1, name)
+    assert.equal(row(LINK).querySelector('img')?.getAttribute('src'), LINK, name)
+    assert.ok(row(LINK).textContent?.includes(LINK), `${name}: the link is the name`)
+    input(`Підпис: ${LINK}`)
+    input(`Автор: ${LINK}`)
+    assert.equal(input(LINK_INPUT).value, '', name)
+    assert.equal(requests('POST').length, 0, `${name}: adding does not upload`)
+  }
+})
+
+test('ImageArchive_NotAWebLink_ShowsTheErrorAndKeepsTheText', async () => {
+  for (const value of ['cat.jpg', '/media/cat.jpg', 'ftp://elsewhere.example/cat.jpg', 'javascript:alert(1)', 'https://']) {
+    await unmount()
+    await mount()
+
+    await addLink(value)
+
+    assert.equal(rows().length, 0, value)
+    assert.equal(input(LINK_INPUT).value, value)
+    const alerts = Array.from(document.querySelectorAll('[role="alert"]'), (node) => node.textContent ?? '')
+    assert.ok(alerts.some((alert) => alert.includes('http')), `${value}: alerts ${alerts.join(' | ')}`)
+    assert.equal(requests('POST').length, 0, value)
+  }
+})
+
+test('ImageArchive_EmptyLink_DoesNothing', async () => {
+  await mount()
+
+  for (const value of ['', '   ']) {
+    await addLink(value)
+    await pressEnter(input(LINK_INPUT))
+
+    assert.equal(rows().length, 0)
+    assert.ok(!document.querySelector('[role="alert"]'), 'nothing to complain about')
+  }
+})
+
+test('ImageArchive_FilesAndLinks_UploadOneByOne', async () => {
+  await mount()
+  await choose(photo('a.jpg'))
+  await addLink(LINK)
+  changeInput(input(`Підпис: ${LINK}`), 'Кіт')
+  changeInput(input(`Автор: ${LINK}`), 'Олена')
+  const listed = listRequests.length
+
+  await upload()
+  assert.equal(sentName(running(1)), 'a.jpg')
+  assert.equal(form(running(1)).has('url'), false)
+  await store(running(1))
+
+  const second = running(2)
+  assert.equal(form(second).get('url'), LINK)
+  assert.equal(form(second).has('file'), false)
+  assert.equal(field(second, 'caption'), 'Кіт')
+  assert.equal(field(second, 'author'), 'Олена')
+  await store(second)
+
+  assert.equal(rows().length, 0)
+  assert.equal(listRequests.length, listed + 1, 'the archive reloads once')
+  assert.deepEqual(addedStatuses(), ['Додано зображень: 2'])
+})
+
+test('ImageArchive_RemovedLink_IsNotSent', async () => {
+  await mount()
+  await addLink(LINK)
+  await addLink(OTHER_LINK)
+  assert.equal(rows().length, 2)
+
+  click(button(`Прибрати: ${LINK}`))
+  await settle()
+  await upload()
+
+  assert.equal(rows().length, 1)
+  assert.equal(form(running(1)).get('url'), OTHER_LINK)
+})
+
+test('ImageArchive_FailedLink_StaysWithTheServerMessage', async () => {
+  await mount()
+  await addLink(LINK)
+  await upload()
+
+  await step(() => running(1).respond(400, { error: { message: SERVER_ERROR } }))
+
+  assert.equal(rows().length, 1)
+  assert.ok(row(LINK).textContent?.includes(SERVER_ERROR))
+  await upload()
+  assert.equal(form(running(2)).get('url'), LINK, 'it can be sent again')
 })

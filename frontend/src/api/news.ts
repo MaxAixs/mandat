@@ -266,9 +266,10 @@ export function uploadImageToServer(
   return postPhoto<ServerImageUpload>(`${NEWS_API_URL}/image-uploads/file`, form, onProgress, signal)
 }
 
-// addArchiveImage adds a photo to the image archive itself; the server puts it into the storage.
+// addArchiveImage adds a photo, a file or a link, to the image archive itself; the server puts it
+// into the storage.
 export function addArchiveImage(
-  file: File,
+  source: File | string,
   credits: { caption: string; author: string },
   onProgress?: (fraction: number) => void,
   signal?: AbortSignal,
@@ -276,7 +277,7 @@ export function addArchiveImage(
   const form = new FormData()
   form.append('caption', credits.caption)
   form.append('author', credits.author)
-  form.append('file', file)
+  form.append(typeof source === 'string' ? 'url' : 'file', source)
 
   return postPhoto<AddedArchiveImage>(ARCHIVE_API_URL, form, onProgress, signal)
 }
