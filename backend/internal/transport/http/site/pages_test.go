@@ -392,3 +392,35 @@ func TestFeedCategories(t *testing.T) {
 		assert.True(t, ok, "route %q has no page meta", route)
 	}
 }
+
+// Search engines take the site name from the WebSite object of the home page.
+func TestPageMeta_HomeNamesTheSiteInJSONLD(t *testing.T) {
+	want := `{"@context":"https://schema.org","@type":"WebSite","name":"` + SiteName + `","url":"` + testBaseURL + `/"}`
+
+	for name, baseURL := range map[string]string{"base": testBaseURL, "base with a slash": testBaseURL + "/"} {
+		t.Run(name, func(t *testing.T) {
+			meta, ok := PageMeta(baseURL, models.LangUA, "")
+
+			require.True(t, ok)
+			require.NotEmpty(t, meta.JSONLD)
+			assert.JSONEq(t, want, meta.JSONLD)
+		})
+	}
+}
+
+func TestPageMeta_OtherPagesHaveNoJSONLD(t *testing.T) {
+	routes := append([]string{"admin", "admin/login"}, translatedRoutes...)
+	routes = append(routes, untranslatedRoutes...)
+
+	for _, lang := range models.Langs {
+		for _, route := range routes {
+			if route == "" && lang == models.LangUA {
+				continue
+			}
+			meta, ok := PageMeta(testBaseURL, lang, route)
+
+			require.True(t, ok, "%s/%s", lang, route)
+			assert.Empty(t, meta.JSONLD, "%s/%s", lang, route)
+		}
+	}
+}

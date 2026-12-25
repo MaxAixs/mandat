@@ -161,6 +161,10 @@ func PageMeta(baseURL string, lang models.Lang, route string) (Meta, bool) {
 		}
 		meta.Alternates = append(meta.Alternates, Alternate{HrefLang: xDefault, URL: pageURL(baseURL, models.LangUA, route)})
 	}
+	// Search engines take the site name from the root home page.
+	if route == "" && lang == models.LangUA {
+		meta.JSONLD = webSiteJSON(meta.URL)
+	}
 
 	return meta, true
 }

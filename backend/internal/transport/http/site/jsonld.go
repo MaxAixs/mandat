@@ -26,6 +26,24 @@ type authorLD struct {
 	Name string `json:"name"`
 }
 
+// webSiteLD names the site, so that search results show it instead of the domain.
+type webSiteLD struct {
+	Context string `json:"@context"`
+	Type    string `json:"@type"`
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+}
+
+// webSiteJSON builds the schema.org WebSite JSON-LD for the home page at url.
+func webSiteJSON(url string) string {
+	raw, err := json.Marshal(webSiteLD{Context: "https://schema.org", Type: "WebSite", Name: SiteName, URL: url})
+	if err != nil {
+		return ""
+	}
+
+	return string(raw)
+}
+
 // newsArticleJSON builds the schema.org NewsArticle JSON-LD for an article page.
 func newsArticleJSON(news *models.News, meta Meta) string {
 	ld := newsArticleLD{
