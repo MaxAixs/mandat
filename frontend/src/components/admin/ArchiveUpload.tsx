@@ -100,8 +100,13 @@ export default function ArchiveUpload({ onUploaded }: ArchiveUploadProps) {
 
               return (
                 <li key={item.id} className="flex gap-3">
-                  {typeof source === 'string' || IMAGE_TYPES.includes(source.type) ? (
-                    <img src={item.preview} alt="" className="size-20 shrink-0 bg-mandat-bg object-contain" />
+                  {!item.broken && (typeof source === 'string' || IMAGE_TYPES.includes(source.type)) ? (
+                    <img
+                      src={item.preview}
+                      alt=""
+                      onError={() => uploads.previewFailed(item.id)}
+                      className="size-20 shrink-0 bg-mandat-bg object-contain"
+                    />
                   ) : (
                     <div className="flex size-20 shrink-0 items-center justify-center bg-mandat-bg text-mandat-muted">
                       <ImageOff className="size-6" />

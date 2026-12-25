@@ -674,3 +674,25 @@ test('ImageArchive_FailedLink_StaysWithTheServerMessage', async () => {
   await upload()
   assert.equal(form(running(2)).get('url'), LINK, 'it can be sent again')
 })
+
+test('ImageArchive_BrokenLinkThumbnail_ShowsThePlaceholderAndCanStillBeSent', async () => {
+  await mount()
+  await choose(photo('notes.txt', 'text/plain'))
+  await addLink(LINK)
+  await addLink(OTHER_LINK)
+  const placeholder = (name: string) => row(name).querySelector('svg.lucide-image-off')
+  assert.ok(placeholder('notes.txt'), 'an unsupported file shows the placeholder')
+  const image = row(LINK).querySelector('img')
+  assert.ok(image, 'a link starts with its picture')
+
+  await step(() => {
+    image.dispatchEvent(new window.Event('error'))
+  })
+
+  assert.ok(!row(LINK).querySelector('img'), 'the broken picture is gone')
+  assert.ok(placeholder(LINK), 'the placeholder takes its place')
+  assert.ok(row(OTHER_LINK).querySelector('img'), 'other pictures stay')
+  input(`Підпис: ${LINK}`)
+  await upload()
+  assert.equal(form(running(1)).get('url'), LINK)
+})

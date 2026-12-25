@@ -16,6 +16,8 @@ export interface ArchiveUploadItem {
   error: string | null
   /** Uploaded share of the file, 0..1; null while it is not being sent. */
   progress: number | null
+  /** The thumbnail did not load. */
+  broken?: boolean
 }
 
 /** What one press of the upload button has stored. */
@@ -72,7 +74,16 @@ export default function useArchiveUploads(onDone: () => void) {
   const addLink = (link: string) => {
     if (validateImageLink(link) !== null) return false
     const id = `file-${++counter.current}`
-    const item = { id, source: link, preview: link, caption: '', author: '', invalid: false, error: null, progress: null }
+    const item: ArchiveUploadItem = {
+      id,
+      source: link,
+      preview: link,
+      caption: '',
+      author: '',
+      invalid: false,
+      error: null,
+      progress: null,
+    }
     setItems((current) => [...current, item])
 
     return true
@@ -124,6 +135,7 @@ export default function useArchiveUploads(onDone: () => void) {
     canUpload: !uploading && items.some((item) => !item.invalid),
     add,
     addLink,
+    previewFailed: (id: string) => patch(id, { broken: true }),
     describe: (id: string, change: Partial<Pick<ArchiveUploadItem, 'caption' | 'author'>>) => patch(id, change),
     remove: drop,
     upload: () => void upload(),
