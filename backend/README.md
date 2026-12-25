@@ -125,8 +125,9 @@ storage public base, newest article first, the cover before the photos. Each ite
 "news_created_at" }`; the page is `{ "items", "page", "limit", "has_more" }` (`limit` defaults
 to 24, max 100). `q` (up to 100 characters) searches the article title, the caption and the
 photographer, case-insensitively. Without storage the list is empty.
-`POST /api/admin/images` (multipart `file`, optional `caption` and `author`) adds a photo to the
-archive itself: converted like an article photo, stored as `archive/<32 hex>.webp`, listed in
+`POST /api/admin/images` (multipart `file` or `url`, optional `caption` and `author`) adds a photo
+to the archive itself; a `url` photo is downloaded by the server (public http(s) addresses only,
+max 10 MB, `file` wins when both are sent). It is converted like an article photo, stored as `archive/<32 hex>.webp`, listed in
 `archive_images` with `"kind": "upload"` and an empty article. The 201 answer is the item plus
 `"stored_on": "cloud" | "server"`. Such photos are not deleted with any article.
 `DELETE /api/admin/images?url=` removes such a photo (`200 OK`, empty body) with its stored file;

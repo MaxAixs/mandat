@@ -243,7 +243,9 @@ type MediaInput struct {
 
 // ArchiveUpload is a photo to add to the image archive with its optional credits.
 type ArchiveUpload struct {
-	File    CoverUpload
+	File CoverUpload
+	// Link is the address of the photo; a non-empty one is used instead of File.
+	Link    string
 	Caption string
 	Author  string
 }
@@ -497,11 +499,19 @@ func (s *MediaService) AddArchiveImage(ctx context.Context, upload ArchiveUpload
 		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("author", reason))
 	}
 
-	photo, err := s.readUploadedPhoto(upload.File)
+	var photo *coverImage
+	var err error
+	field := "file"
+	if link := strings.TrimSpace(upload.Link); link != "" {
+		field = "url"
+		photo, err = s.readLinkedPhoto(ctx, link)
+	} else {
+		photo, err = s.readUploadedPhoto(upload.File)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
-	if photo, err = s.toWebP(photo, "file", ImageProcessor.FitToWebP); err != nil {
+	if photo, err = s.toWebP(photo, field, ImageProcessor.FitToWebP); err != nil {
 		return nil, fmt.Errorf("%s: %w", fc, err)
 	}
 
@@ -520,6 +530,39 @@ func (s *MediaService) AddArchiveImage(ctx context.Context, upload ArchiveUpload
 	}
 
 	return &AddedArchiveImage{Image: image, OnServer: s.isOnServer(image.URL)}, nil
+}
+
+// readLinkedPhoto gets the photo behind a link: a stored cover, photo or archive upload is read
+// from the storage, any other web link is downloaded.
+func (s *MediaService) readLinkedPhoto(ctx context.Context, link string) (*coverImage, error) {
+	const fc = "mediaService_readLinkedPhoto"
+
+	if s.storage == nil {
+		return nil, fmt.Errorf("%s: %w: media storage is not configured", fc, errs.ErrServiceUnavailable)
+	}
+	if key, stored := s.archiveKey(link); stored {
+		return s.downloadArchive(ctx, key, "url")
+	}
+	if !isHTTPURL(link) {
+		reason := "the photo link must be an http(s) address"
+
+		return nil, fmt.Errorf("%s: %w", fc, errs.NewValidationError("url", reason))
+	}
+	if s.fetcher == nil {
+		return nil, fmt.Errorf("%s: %w: photo links are not supported", fc, errs.ErrServiceUnavailable)
+	}
+
+	photo, err := s.fetchPhoto(ctx, link, "url")
+	if errors.Is(err, errs.ErrPayloadTooLarge) {
+		reason := fmt.Sprintf("image exceeds %d MB", MaxCoverBytes>>20)
+
+		return nil, fmt.Errorf("%s: %w: %w", fc, errs.NewValidationError("url", reason), err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return photo, nil
 }
 
 // DeleteArchiveImage removes a photo added to the archive itself and then its stored file.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -76,6 +77,11 @@ func (h *MediaAdminHandler) UploadImage(c *gin.Context) {
 
 		return
 	}
+	if upload == nil {
+		httptransport.WriteError(c, errs.NewValidationError("file", "a photo is required"))
+
+		return
+	}
 	defer closeCover(upload)
 
 	image, err := h.svc.UploadImage(c.Request.Context(), *upload)
@@ -115,8 +121,8 @@ func (h *MediaAdminHandler) ListArchiveImages(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ArchiveImagesToResponse(result))
 }
 
-// AddArchiveImage handles POST /api/admin/images: a photo in the form field "file" with its
-// "caption" and "author", added to the archive itself.
+// AddArchiveImage handles POST /api/admin/images: a photo in the form field "file", or its link
+// in "url", with its "caption" and "author", added to the archive itself.
 func (h *MediaAdminHandler) AddArchiveImage(c *gin.Context) {
 	form, upload, err := bindPhoto(c)
 	if err != nil {
@@ -124,13 +130,22 @@ func (h *MediaAdminHandler) AddArchiveImage(c *gin.Context) {
 
 		return
 	}
-	defer closeCover(upload)
 
-	added, err := h.svc.AddArchiveImage(c.Request.Context(), service.ArchiveUpload{
-		File:    *upload,
-		Caption: formField(form, "caption"),
-		Author:  formField(form, "author"),
-	})
+	photo := service.ArchiveUpload{Caption: formField(form, "caption"), Author: formField(form, "author")}
+	link := strings.TrimSpace(formField(form, "url"))
+	switch {
+	case upload != nil:
+		defer closeCover(upload)
+		photo.File = *upload
+	case link != "":
+		photo.Link = link
+	default:
+		httptransport.WriteError(c, errs.NewValidationError("file", "a photo is required"))
+
+		return
+	}
+
+	added, err := h.svc.AddArchiveImage(c.Request.Context(), photo)
 	if err != nil {
 		httptransport.WriteError(c, err)
 
@@ -174,7 +189,7 @@ func writePresign(
 	c.JSON(http.StatusOK, dto.UploadToResponse(upload))
 }
 
-// bindPhoto reads a form with a required photo in "file"; the caller closes the photo.
+// bindPhoto reads a form and its photo in "file", nil when there is none; the caller closes it.
 func bindPhoto(c *gin.Context) (*multipart.Form, *service.CoverUpload, error) {
 	// A writer without deadlines (a test recorder) has none to extend.
 	deadlines, now := http.NewResponseController(c.Writer), time.Now()
@@ -188,9 +203,6 @@ func bindPhoto(c *gin.Context) (*multipart.Form, *service.CoverUpload, error) {
 	upload, err := openUpload(form, "file")
 	if err != nil {
 		return nil, nil, err
-	}
-	if upload == nil {
-		return nil, nil, errs.NewValidationError("file", "a photo is required")
 	}
 
 	return form, upload, nil

@@ -331,9 +331,13 @@ func (s *recordingNewsService) AddArchiveImage(
 	_ context.Context,
 	upload service.ArchiveUpload,
 ) (*service.AddedArchiveImage, error) {
-	body, err := io.ReadAll(upload.File.Body)
-	if err != nil {
-		return nil, err
+	// A photo added by link carries no file.
+	var body []byte
+	if upload.File.Body != nil {
+		var err error
+		if body, err = io.ReadAll(upload.File.Body); err != nil {
+			return nil, err
+		}
 	}
 	s.archiveUploads = append(s.archiveUploads, upload)
 	s.archiveBodies = append(s.archiveBodies, body)

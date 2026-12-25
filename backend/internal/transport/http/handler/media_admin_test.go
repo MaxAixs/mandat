@@ -302,6 +302,7 @@ func TestArchiveImageUpload_Returns201WithTheItem(t *testing.T) {
 
 func TestArchiveImageUpload_WithoutFile_Returns400(t *testing.T) {
 	noFile, noFileType := buildMultipartBody(t, archiveCredits, nil)
+	emptyLink, emptyLinkType := buildMultipartBody(t, []multipartField{{"url", ""}}, nil)
 
 	tests := []struct {
 		name        string
@@ -309,6 +310,7 @@ func TestArchiveImageUpload_WithoutFile_Returns400(t *testing.T) {
 		contentType string
 	}{
 		{"only the credits", noFile, noFileType},
+		{"an empty link", emptyLink, emptyLinkType},
 		{"not a multipart form", []byte(`{}`), "application/json"},
 	}
 
@@ -437,4 +439,50 @@ func TestArchiveImageDelete_MiddlewareBlocks_Returns401(t *testing.T) {
 
 	require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
 	assert.Empty(t, stub.archiveDeletes)
+}
+
+// --- Photos added to the image archive by link ---
+
+const archiveSourceLink = "https://elsewhere.example/photos/%D0%BA%D1%96%D1%82.jpg?size=large&v=2"
+
+var archiveLinkFields = append([]multipartField{{"url", archiveSourceLink}}, archiveCredits...)
+
+func TestArchiveImageUpload_ByLink_Returns201WithTheItem(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	stub.addedArchive = addedArchiveImage(false)
+	body, contentType := buildMultipartBody(t, archiveLinkFields, nil)
+
+	rec := doMultipartRequest(t, router, http.MethodPost, archiveUploadPath, body, contentType)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{
+		"url": "https://cdn.example.com/archive/0123456789abcdef0123456789abcdef.webp",
+		"kind": "upload",
+		"caption": "Кіт на даху",
+		"author": "Олена",
+		"news_slug": "",
+		"news_title": "",
+		"news_created_at": "2026-12-23T10:30:00Z",
+		"stored_on": "cloud"
+	}`, rec.Body.String())
+	require.Len(t, stub.archiveUploads, 1)
+	got := stub.archiveUploads[0]
+	assert.Equal(t, archiveSourceLink, got.Link)
+	assert.Equal(t, "Кіт на даху", got.Caption)
+	assert.Equal(t, "Олена", got.Author)
+	assert.Nil(t, got.File.Body)
+}
+
+func TestArchiveImageUpload_FileAndLink_TakesTheFile(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	stub.addedArchive = addedArchiveImage(false)
+	body, contentType := buildMultipartBody(t, archiveLinkFields, uploadedPhoto)
+
+	rec := doMultipartRequest(t, router, http.MethodPost, archiveUploadPath, body, contentType)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Len(t, stub.archiveUploads, 1)
+	assert.Empty(t, stub.archiveUploads[0].Link)
+	assert.Equal(t, "photo.jpg", stub.archiveUploads[0].File.Filename)
+	assert.Equal(t, uploadedPhoto.body, stub.archiveBodies[0])
 }

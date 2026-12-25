@@ -5577,3 +5577,252 @@ func TestDeleteArchiveImage_WithoutStorage_DeletesTheRow(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, repo.ArchiveUploads)
 }
+
+// --- AddArchiveImage by link ---
+
+const externalPhotoLink = "https://elsewhere.example/photos/cat.jpg"
+
+// archiveLinkService is archiveUploadService with a fetcher for pasted links.
+func archiveLinkService(
+	repo NewsRepository,
+	media *fakeMediaStorage,
+	fetcher ImageFetcher,
+	processor ImageProcessor,
+) *NewsService {
+	return newsServiceOver(repo, slog.New(&captureHandler{}), media, media, coverTestPublicBaseURL, fetcher,
+		nil, nil, processor, WithServerMedia(serverTestBaseURL))
+}
+
+func TestAddArchiveImage_ExternalLink_StoresTheFetchedPhoto(t *testing.T) {
+	tests := []struct {
+		name string
+		link string
+		pad  string
+	}{
+		{name: "https", link: externalPhotoLink},
+		{name: "http", link: "http://elsewhere.example/cat.jpg"},
+		{name: "spaces around the link are trimmed", link: externalPhotoLink, pad: " \n\t"},
+		{name: "another host with a storage-like path", link: "https://elsewhere.example/covers/cat.jpg"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := testsupport.NewStubRepo()
+			media := &fakeMediaStorage{echoBase: coverTestPublicBaseURL}
+			fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
+			processor := &fakeImageProcessor{output: []byte("cropped"), fitOutput: archiveTestWebP}
+
+			got, err := archiveLinkService(repo, media, fetcher, processor).media.AddArchiveImage(context.Background(),
+				ArchiveUpload{
+					Link:    tt.pad + tt.link + tt.pad,
+					File:    uploadImageInput("ignored.png", fetchTestPNG),
+					Caption: "  Кіт на даху \n",
+					Author:  "\t Олена ",
+				})
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{tt.link}, fetcher.calls)
+			assert.Empty(t, media.downloadKeys)
+			assert.Equal(t, [][]byte{fetchTestJPEG}, processor.fitInputs, "the linked photo, not the file")
+			assert.Empty(t, processor.coverInputs, "the photo is kept whole, not cropped")
+			require.Len(t, media.uploadKeys, 1)
+			assert.Regexp(t, `^archive/[0-9a-f]{32}\.webp$`, media.uploadKeys[0])
+			assert.Equal(t, archiveTestWebP, media.uploadBody)
+			require.NotNil(t, got.Image)
+			assert.Equal(t, coverTestPublicBaseURL+"/"+media.uploadKeys[0], got.Image.URL)
+			assert.Equal(t, models.ArchiveKindUpload, got.Image.Kind)
+			assert.Equal(t, "Кіт на даху", got.Image.Caption)
+			assert.Equal(t, "Олена", got.Image.Author)
+			require.Len(t, repo.ArchiveUploads, 1)
+			assert.Equal(t, *got.Image, *repo.ArchiveUploads[0])
+			assert.Empty(t, media.deleteKeys)
+		})
+	}
+}
+
+func TestAddArchiveImage_StorageLink_ReadsTheStorage(t *testing.T) {
+	tests := []struct {
+		name string
+		link string
+		key  string
+	}{
+		{name: "article cover", link: coverTestPublicBaseURL + "/covers/x-12345678.webp", key: "covers/x-12345678.webp"},
+		{name: "article photo", link: coverTestPublicBaseURL + "/images/x-12345678.webp", key: "images/x-12345678.webp"},
+		{name: "archive upload", link: coverTestPublicBaseURL + "/archive/x.webp", key: "archive/x.webp"},
+		{name: "kept by the server", link: serverTestBaseURL + "/archive/x.webp", key: "archive/x.webp"},
+		{name: "escaped name", link: coverTestPublicBaseURL + "/covers/%D0%9A%D1%96%D1%82.webp", key: "covers/Кіт.webp"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := testsupport.NewStubRepo()
+			media := &fakeMediaStorage{downloadData: fetchTestJPEG, echoBase: coverTestPublicBaseURL}
+			fetcher := &fakeFetcher{err: errors.New("must not fetch")}
+			processor := &fakeImageProcessor{fitOutput: archiveTestWebP}
+
+			got, err := archiveLinkService(repo, media, fetcher, processor).media.AddArchiveImage(context.Background(),
+				ArchiveUpload{Link: tt.link})
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{tt.key}, media.downloadKeys)
+			assert.Empty(t, fetcher.calls)
+			assert.Equal(t, [][]byte{fetchTestJPEG}, processor.fitInputs)
+			require.Len(t, media.uploadKeys, 1)
+			assert.Regexp(t, `^archive/[0-9a-f]{32}\.webp$`, media.uploadKeys[0])
+			assert.Equal(t, coverTestPublicBaseURL+"/"+media.uploadKeys[0], got.Image.URL)
+			assert.Len(t, repo.ArchiveUploads, 1)
+			assert.Empty(t, media.deleteKeys, "the source stays")
+		})
+	}
+}
+
+func TestAddArchiveImage_BlankLink_TakesTheFile(t *testing.T) {
+	repo := testsupport.NewStubRepo()
+	media := &fakeMediaStorage{echoBase: coverTestPublicBaseURL}
+	fetcher := &fakeFetcher{err: errors.New("must not fetch")}
+	processor := &fakeImageProcessor{fitOutput: archiveTestWebP}
+
+	_, err := archiveLinkService(repo, media, fetcher, processor).media.AddArchiveImage(context.Background(),
+		ArchiveUpload{Link: " \t\n ", File: uploadImageInput("a.jpg", fetchTestJPEG)})
+
+	require.NoError(t, err)
+	assert.Empty(t, fetcher.calls)
+	assert.Equal(t, [][]byte{fetchTestJPEG}, processor.fitInputs)
+	assert.Len(t, repo.ArchiveUploads, 1)
+}
+
+func TestAddArchiveImage_NotAWebLink_IsRejected(t *testing.T) {
+	links := map[string]string{
+		"ftp":            "ftp://elsewhere.example/cat.jpg",
+		"javascript":     "javascript:alert(1)",
+		"data":           "data:image/png;base64,iVBORw0KGgo=",
+		"file":           "file:///etc/passwd",
+		"without scheme": "elsewhere.example/cat.jpg",
+		"relative":       "/covers/cat.jpg",
+		"without host":   "https://",
+	}
+
+	for name, link := range links {
+		t.Run(name, func(t *testing.T) {
+			repo := testsupport.NewStubRepo()
+			media := &fakeMediaStorage{echoBase: coverTestPublicBaseURL}
+			fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
+			svc := archiveLinkService(repo, media, fetcher, &fakeImageProcessor{fitOutput: archiveTestWebP})
+
+			got, err := svc.media.AddArchiveImage(context.Background(),
+				ArchiveUpload{Link: link, File: uploadImageInput("a.jpg", fetchTestJPEG)})
+
+			var invalid *errs.ValidationError
+			require.ErrorAs(t, err, &invalid)
+			assert.Equal(t, "url", invalid.Field)
+			assert.Nil(t, got)
+			assert.Empty(t, fetcher.calls)
+			assert.Empty(t, media.downloadKeys)
+			assert.Empty(t, media.uploadKeys)
+			assert.Empty(t, repo.ArchiveUploads)
+		})
+	}
+}
+
+func TestAddArchiveImage_LinkFailures_StoreNothing(t *testing.T) {
+	unreachable := errors.New("host unreachable")
+	own := coverTestPublicBaseURL + "/covers/x.webp"
+	big := append(append([]byte{}, fetchTestJPEG...), make([]byte, MaxCoverBytes)...)
+	tests := []struct {
+		name    string
+		upload  ArchiveUpload
+		fetcher fakeFetcher
+		media   fakeMediaStorage
+		process error
+		// want is matched with errors.Is; field is the field of the expected ValidationError.
+		want  error
+		field string
+	}{
+		{name: "fetch failure", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{err: unreachable}, want: unreachable},
+		{name: "not an image", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{data: []byte("<html>"), mime: "text/html"}, field: "url"},
+		{name: "too large", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{data: big, mime: "image/jpeg"}, field: "url"},
+		{name: "undecodable image", upload: ArchiveUpload{Link: externalPhotoLink},
+			fetcher: fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"},
+			process: imgconverter.ErrUnsupportedImage, field: "url"},
+		{name: "stored object is gone", upload: ArchiveUpload{Link: own},
+			media: fakeMediaStorage{downloadErr: errs.ErrObjectNotFound}, field: "url"},
+		{name: "stored object is too large", upload: ArchiveUpload{Link: own},
+			media: fakeMediaStorage{downloadErr: errs.ErrPayloadTooLarge}, field: "url"},
+		{name: "stored object is not an image", upload: ArchiveUpload{Link: own},
+			media: fakeMediaStorage{downloadData: []byte("just some text")}, field: "url"},
+		{name: "long caption",
+			upload:  ArchiveUpload{Link: externalPhotoLink, Caption: strings.Repeat("ї", MaxCaptionLen+1)},
+			fetcher: fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}, field: "caption"},
+		{name: "long author",
+			upload:  ArchiveUpload{Link: externalPhotoLink, Author: strings.Repeat("є", MaxAuthorLen+1)},
+			fetcher: fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}, field: "author"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := testsupport.NewStubRepo()
+			media, fetcher := tt.media, tt.fetcher
+			media.echoBase = coverTestPublicBaseURL
+			processor := &fakeImageProcessor{fitOutput: archiveTestWebP, err: tt.process}
+			svc := archiveLinkService(repo, &media, &fetcher, processor)
+
+			got, err := svc.media.AddArchiveImage(context.Background(), tt.upload)
+
+			require.Error(t, err)
+			if tt.want != nil {
+				assert.ErrorIs(t, err, tt.want)
+			}
+			if tt.field != "" {
+				var invalid *errs.ValidationError
+				require.ErrorAs(t, err, &invalid)
+				assert.Equal(t, tt.field, invalid.Field)
+			}
+			if tt.field == "caption" || tt.field == "author" {
+				assert.Empty(t, fetcher.calls, "credits are checked before the link is fetched")
+			}
+			assert.Nil(t, got)
+			assert.Empty(t, media.uploadKeys)
+			assert.Empty(t, repo.ArchiveUploads)
+		})
+	}
+}
+
+func TestAddArchiveImage_LinkWithoutStorageOrFetcher_IsUnavailable(t *testing.T) {
+	fetcher := &fakeFetcher{data: fetchTestJPEG, mime: "image/jpeg"}
+	media := &fakeMediaStorage{echoBase: coverTestPublicBaseURL}
+	repo := testsupport.NewStubRepo()
+	services := map[string]*NewsService{
+		"no storage": serverMediaService(repo, nil, nil, fetcher),
+		"no fetcher": archiveUploadService(repo, media, &fakeImageProcessor{fitOutput: archiveTestWebP}),
+	}
+
+	for name, svc := range services {
+		t.Run(name, func(t *testing.T) {
+			got, err := svc.media.AddArchiveImage(context.Background(), ArchiveUpload{Link: externalPhotoLink})
+
+			require.ErrorIs(t, err, errs.ErrServiceUnavailable)
+			assert.Nil(t, got)
+			assert.Empty(t, media.uploadKeys)
+			assert.Empty(t, repo.ArchiveUploads)
+		})
+	}
+}
+
+func TestAddArchiveImage_LinkUnsavedRow_DeletesOnlyTheNewFile(t *testing.T) {
+	dbDown := errors.New("database is down")
+	repo := testsupport.NewStubRepo()
+	repo.AddArchiveErr = dbDown
+	media := &fakeMediaStorage{downloadData: fetchTestJPEG, echoBase: coverTestPublicBaseURL}
+	svc := archiveLinkService(repo, media, &fakeFetcher{}, &fakeImageProcessor{fitOutput: archiveTestWebP})
+
+	got, err := svc.media.AddArchiveImage(context.Background(),
+		ArchiveUpload{Link: coverTestPublicBaseURL + "/covers/x.webp"})
+
+	require.ErrorIs(t, err, dbDown)
+	assert.Nil(t, got)
+	require.Len(t, media.uploadKeys, 1)
+	assert.Equal(t, media.uploadKeys, media.deleteKeys)
+}
