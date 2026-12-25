@@ -135,10 +135,10 @@ test('NewsCard renders the large-block classes for the large prop', async () => 
       `expected the large card image block not to include ${className} in:\n${html}`,
     )
   }
-  // Tight spacing: the heading follows the picture and the excerpt sits on the divider line.
+  // A small gap under the picture; the excerpt sits on the divider line.
   const contentClasses = contentClassTokens(html)
 
-  for (const className of ['px-[18px]', 'pt-1', 'pb-[14px]']) {
+  for (const className of ['px-[18px]', 'pt-2.5', 'pb-[14px]']) {
     assert.ok(
       contentClasses.includes(className),
       `expected the large card content to include ${className} in:\n${html}`,
@@ -187,10 +187,10 @@ test('NewsCard keeps the regular classes without the large prop', async () => {
     titleClasses.includes('text-[15px]'),
     `expected the regular card title to keep text-[15px] in:\n${html}`,
   )
-  // Tight spacing: the heading follows the picture and the excerpt sits on the divider line.
+  // A small gap under the picture; the excerpt sits on the divider line.
   const contentClasses = contentClassTokens(html)
 
-  for (const className of ['px-[18px]', 'pt-1', 'pb-[14px]']) {
+  for (const className of ['px-[18px]', 'pt-2.5', 'pb-[14px]']) {
     assert.ok(
       contentClasses.includes(className),
       `expected the regular card content to include ${className} in:\n${html}`,

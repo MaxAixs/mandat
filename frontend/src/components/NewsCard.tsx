@@ -61,7 +61,7 @@ export default function NewsCard({
             </span>
           )}
         </div>
-        <div className="px-[18px] pt-1 pb-[14px] flex flex-col">
+        <div className="px-[18px] pt-2.5 pb-[14px] flex flex-col">
           <h3 lang={textLang} className={`font-semibold leading-[1.15] tracking-[0.01em] ${prominent ? 'text-[18px]' : 'text-[15px]'}`}>
             {article.title}
           </h3>
