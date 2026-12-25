@@ -143,7 +143,7 @@ var imageMIMEByExt = map[string]string{
 	"gif":  "image/gif",
 }
 
-// ArchiveRepository lists the photos kept in the storage and saves the archive uploads.
+// ArchiveRepository lists the photos kept in the storage and saves and deletes the archive uploads.
 // The service owns this contract; internal/repository/postgres implements it.
 type ArchiveRepository interface {
 	// ListArchiveImages lists stored covers, photos and archive uploads whose URL starts with one of
@@ -157,6 +157,8 @@ type ArchiveRepository interface {
 	) ([]*models.ArchiveImage, error)
 	// AddArchiveImage saves a photo added to the archive itself and fills its NewsCreatedAt.
 	AddArchiveImage(ctx context.Context, image *models.ArchiveImage) error
+	// DeleteArchiveImage removes the archive upload stored at url.
+	DeleteArchiveImage(ctx context.Context, url string) error
 }
 
 // MediaStorage presigns direct uploads and keeps the files of articles and of the image archive.
@@ -520,6 +522,30 @@ func (s *MediaService) AddArchiveImage(ctx context.Context, upload ArchiveUpload
 	return &AddedArchiveImage{Image: image, OnServer: s.isOnServer(image.URL)}, nil
 }
 
+// DeleteArchiveImage removes a photo added to the archive itself and then its stored file.
+// Articles that picked it keep their own copies.
+func (s *MediaService) DeleteArchiveImage(ctx context.Context, link string) error {
+	const fc = "mediaService_DeleteArchiveImage"
+
+	link = strings.TrimSpace(link)
+	if link == "" {
+		return fmt.Errorf("%s: %w", fc, errs.NewValidationError("url", "the photo link is required"))
+	}
+	// A request cancelled halfway must not leave a file without its row.
+	deleteCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), archiveSaveTimeout)
+	defer cancel()
+	if err := s.repo.DeleteArchiveImage(deleteCtx, link); err != nil {
+		s.logFailure(ctx, "failed to delete an archive photo", fc, err)
+
+		return fmt.Errorf("%s: %w", fc, err)
+	}
+	if key, owned := s.ownedMediaKey(link, archiveKeyPrefix); owned {
+		s.deleteObjects(deleteCtx, fc, []string{key})
+	}
+
+	return nil
+}
+
 // prepare validates the requested media before any write. current is the article's stored
 // media, empty on create.
 func (s *MediaService) prepare(ctx context.Context, input MediaInput, current models.Media) (mediaPlan, error) {
@@ -746,7 +772,8 @@ func (s *MediaService) isOnServer(objectURL string) bool {
 func (s *MediaService) logFailure(ctx context.Context, msg string, fc string, err error) {
 	if errors.Is(err, errs.ErrInvalidInput) ||
 		errors.Is(err, errs.ErrPayloadTooLarge) ||
-		errors.Is(err, errs.ErrConflict) {
+		errors.Is(err, errs.ErrConflict) ||
+		errors.Is(err, errs.ErrArchiveImageNotFound) {
 		return
 	}
 

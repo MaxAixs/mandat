@@ -6,10 +6,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
 )
 
-// ArchiveRepo reads the image archive and saves its own photos.
+// ArchiveRepo reads the image archive and saves and deletes its own photos.
 type ArchiveRepo struct {
 	pool *pgxpool.Pool
 }
@@ -79,6 +80,22 @@ func (r *ArchiveRepo) AddArchiveImage(ctx context.Context, image *models.Archive
 		RETURNING created_at`, image.URL, image.Caption, image.Author).Scan(&image.NewsCreatedAt)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fc, err)
+	}
+
+	return nil
+}
+
+// DeleteArchiveImage removes the archive upload stored at url; article covers and photos are
+// not archive uploads.
+func (r *ArchiveRepo) DeleteArchiveImage(ctx context.Context, url string) error {
+	const fc = "archiveRepo_DeleteArchiveImage"
+
+	tag, err := r.pool.Exec(ctx, `DELETE FROM archive_images WHERE url = $1`, url)
+	if err != nil {
+		return fmt.Errorf("%s: %w", fc, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%s: %w", fc, errs.ErrArchiveImageNotFound)
 	}
 
 	return nil

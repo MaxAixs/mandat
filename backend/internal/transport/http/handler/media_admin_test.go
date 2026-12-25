@@ -384,3 +384,57 @@ func (s *stubNewsImageService) AddArchiveImage(
 ) (*service.AddedArchiveImage, error) {
 	return nil, nil
 }
+
+// --- Photos deleted from the image archive ---
+
+func (s *recordingNewsService) DeleteArchiveImage(_ context.Context, url string) error {
+	s.archiveDeletes = append(s.archiveDeletes, url)
+
+	return s.archiveDeleteErr
+}
+
+// DeleteArchiveImage is not exercised through these doubles.
+func (s *stubNewsVideoService) DeleteArchiveImage(_ context.Context, _ string) error {
+	return nil
+}
+
+func (s *stubNewsImageService) DeleteArchiveImage(_ context.Context, _ string) error {
+	return nil
+}
+
+const archiveDeleteURL = "https://cdn.example.com/archive/%D0%BA%D1%96%D1%82 a&b=1#2.webp"
+
+func TestArchiveImageDelete_Returns200WithEmptyBody(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+
+	rec := doRequest(t, router, http.MethodDelete, "/api/admin/images?url="+url.QueryEscape(archiveDeleteURL), "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Empty(t, rec.Body.String())
+	assert.Equal(t, []string{archiveDeleteURL}, stub.archiveDeletes)
+}
+
+func TestArchiveImageDelete_ShowsServiceError(t *testing.T) {
+	router, stub := setupRecordingRouter(t)
+	stub.archiveDeleteErr = errs.NewValidationError("url", "the photo link is required")
+
+	rec := doRequest(t, router, http.MethodDelete, "/api/admin/images", "")
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, []string{""}, stub.archiveDeletes)
+}
+
+func TestArchiveImageDelete_MiddlewareBlocks_Returns401(t *testing.T) {
+	block := func(c *gin.Context) { c.AbortWithStatus(http.StatusUnauthorized) }
+	stub := &recordingNewsService{}
+	httpSrv, err := httptransport.New(httptransport.HTTPConfig{
+		AllowedOrigins: []string{allowedOrigin},
+	}, nil, handler.NewMediaAdminHandler(stub, block))
+	require.NoError(t, err)
+
+	rec := doRequest(t, httpSrv.Handler(), http.MethodDelete,
+		"/api/admin/images?url="+url.QueryEscape(archiveDeleteURL), "")
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+	assert.Empty(t, stub.archiveDeletes)
+}

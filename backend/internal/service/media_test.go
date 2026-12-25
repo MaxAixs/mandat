@@ -5380,3 +5380,200 @@ func TestArchivePhoto_IsCopiedAndNeverDeleted(t *testing.T) {
 		})
 	}
 }
+
+// --- DeleteArchiveImage: an archive upload removed for good ---
+
+const archiveDeleteKey = "archive/0123456789abcdef0123456789abcdef.webp"
+
+// deleteWatchingMedia records, at each Delete, the archive rows left and the context state.
+type deleteWatchingMedia struct {
+	*fakeMediaStorage
+	repo          *testsupport.StubRepo
+	rowsAtDelete  []int
+	deleteCtxErrs []error
+}
+
+func (m *deleteWatchingMedia) Delete(ctx context.Context, key string) error {
+	m.rowsAtDelete = append(m.rowsAtDelete, len(m.repo.ArchiveUploads))
+	m.deleteCtxErrs = append(m.deleteCtxErrs, ctx.Err())
+
+	return m.fakeMediaStorage.Delete(ctx, key)
+}
+
+// cancellingDeleteRepo deletes the row and then loses the request.
+type cancellingDeleteRepo struct {
+	*testsupport.StubRepo
+	cancel context.CancelFunc
+}
+
+func (r *cancellingDeleteRepo) DeleteArchiveImage(ctx context.Context, url string) error {
+	defer r.cancel()
+
+	return r.StubRepo.DeleteArchiveImage(ctx, url)
+}
+
+func seedArchiveUploads(repo *testsupport.StubRepo, urls ...string) {
+	for _, url := range urls {
+		repo.ArchiveUploads = append(repo.ArchiveUploads, &models.ArchiveImage{URL: url, Kind: models.ArchiveKindUpload})
+	}
+}
+
+func TestDeleteArchiveImage_Success_DeletesTheRowThenTheFile(t *testing.T) {
+	tests := []struct {
+		name string
+		base string
+		pad  string
+	}{
+		{name: "in the cloud", base: coverTestPublicBaseURL},
+		{name: "kept by the server", base: serverTestBaseURL},
+		{name: "spaces around the url are trimmed", base: coverTestPublicBaseURL, pad: " \n\t"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			target := tt.base + "/" + archiveDeleteKey
+			other := tt.base + "/archive/other.webp"
+			repo := testsupport.NewStubRepo()
+			seedArchiveUploads(repo, target, other)
+			media := &deleteWatchingMedia{fakeMediaStorage: &fakeMediaStorage{}, repo: repo}
+			svc := serverMediaService(repo, nil, media, nil)
+
+			err := svc.media.DeleteArchiveImage(context.Background(), tt.pad+target+tt.pad)
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{target}, repo.ArchiveDeleteURLs)
+			require.Len(t, repo.ArchiveUploads, 1)
+			assert.Equal(t, other, repo.ArchiveUploads[0].URL)
+			assert.Equal(t, []string{archiveDeleteKey}, media.deleteKeys)
+			assert.Equal(t, []int{1}, media.rowsAtDelete, "the row goes before the file")
+		})
+	}
+}
+
+func TestDeleteArchiveImage_UnownedURL_KeepsTheStoredFile(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+	}{
+		{name: "another host", url: "https://elsewhere.example/" + archiveDeleteKey},
+		{name: "cover key", url: coverTestPublicBaseURL + "/covers/x-12345678.webp"},
+		{name: "article photo key", url: coverTestPublicBaseURL + "/images/x-12345678.webp"},
+		{name: "traversal out of the archive", url: coverTestPublicBaseURL + "/archive/../covers/x.webp"},
+		{name: "escaped traversal", url: coverTestPublicBaseURL + "/archive/%2E%2E/covers/x.webp"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := testsupport.NewStubRepo()
+			seedArchiveUploads(repo, tt.url)
+			media := &fakeMediaStorage{}
+			svc := serverMediaService(repo, nil, media, nil)
+
+			err := svc.media.DeleteArchiveImage(context.Background(), tt.url)
+
+			require.NoError(t, err)
+			assert.Empty(t, repo.ArchiveUploads)
+			assert.Empty(t, media.deleteKeys)
+		})
+	}
+}
+
+func TestDeleteArchiveImage_RepoError_KeepsTheStoredFile(t *testing.T) {
+	dbDown := errors.New("database is down")
+	upload := coverTestPublicBaseURL + "/" + archiveDeleteKey
+	cover := coverTestPublicBaseURL + "/covers/nova-22222222.webp"
+	photo := coverTestPublicBaseURL + "/images/nova-33333333.webp"
+	tests := []struct {
+		name    string
+		url     string
+		repoErr error
+		want    error
+	}{
+		{name: "no such upload", url: coverTestPublicBaseURL + "/archive/missing.webp", want: errs.ErrArchiveImageNotFound},
+		{name: "article cover", url: cover, want: errs.ErrArchiveImageNotFound},
+		{name: "article photo", url: photo, want: errs.ErrArchiveImageNotFound},
+		{name: "database failure", url: upload, repoErr: dbDown, want: dbDown},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := testsupport.NewStubRepo()
+			news := seedArchiveArticle(repo, "nova", time.Now().UTC(), cover, ImageInput{URL: photo})
+			seedArchiveUploads(repo, upload)
+			repo.DeleteArchiveErr = tt.repoErr
+			media := &fakeMediaStorage{}
+			svc := serverMediaService(repo, nil, media, nil)
+
+			err := svc.media.DeleteArchiveImage(context.Background(), tt.url)
+
+			require.ErrorIs(t, err, tt.want)
+			assert.Empty(t, media.deleteKeys)
+			assert.Len(t, repo.ArchiveUploads, 1)
+			assert.Equal(t, cover, news.Media.Cover.URL)
+			assert.Equal(t, []string{photo}, testsupport.PhotoURLs(news.Media.Images))
+		})
+	}
+}
+
+func TestDeleteArchiveImage_EmptyURL_IsRejected(t *testing.T) {
+	for name, url := range map[string]string{"empty": "", "only spaces": " \t\n "} {
+		t.Run(name, func(t *testing.T) {
+			repo := testsupport.NewStubRepo()
+			media := &fakeMediaStorage{}
+			svc := serverMediaService(repo, nil, media, nil)
+
+			err := svc.media.DeleteArchiveImage(context.Background(), url)
+
+			var invalid *errs.ValidationError
+			require.ErrorAs(t, err, &invalid)
+			assert.Equal(t, "url", invalid.Field)
+			assert.Empty(t, repo.ArchiveDeleteURLs)
+			assert.Empty(t, media.deleteKeys)
+		})
+	}
+}
+
+func TestDeleteArchiveImage_StorageFailure_IsLoggedNotReturned(t *testing.T) {
+	target := coverTestPublicBaseURL + "/" + archiveDeleteKey
+	repo := testsupport.NewStubRepo()
+	seedArchiveUploads(repo, target)
+	media := &fakeMediaStorage{deleteErr: errors.New("storage down")}
+	logs := &captureHandler{}
+	svc := newsServiceOver(repo, slog.New(logs), nil, media, coverTestPublicBaseURL, nil, nil, nil, nil)
+
+	err := svc.media.DeleteArchiveImage(context.Background(), target)
+
+	require.NoError(t, err)
+	assert.Empty(t, repo.ArchiveUploads)
+	assert.Equal(t, []string{archiveDeleteKey}, media.deleteKeys)
+	assert.True(t, logs.hasFC("mediaService_DeleteArchiveImage"), "the orphan file must be logged")
+}
+
+func TestDeleteArchiveImage_CancelledRequest_StillDeletesTheFile(t *testing.T) {
+	target := coverTestPublicBaseURL + "/" + archiveDeleteKey
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stub := testsupport.NewStubRepo()
+	seedArchiveUploads(stub, target)
+	media := &deleteWatchingMedia{fakeMediaStorage: &fakeMediaStorage{}, repo: stub}
+	svc := serverMediaService(&cancellingDeleteRepo{StubRepo: stub, cancel: cancel}, nil, media, nil)
+
+	err := svc.media.DeleteArchiveImage(ctx, target)
+
+	require.NoError(t, err)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	assert.Equal(t, []string{archiveDeleteKey}, media.deleteKeys)
+	assert.Equal(t, []error{nil}, media.deleteCtxErrs)
+}
+
+func TestDeleteArchiveImage_WithoutStorage_DeletesTheRow(t *testing.T) {
+	target := coverTestPublicBaseURL + "/" + archiveDeleteKey
+	repo := testsupport.NewStubRepo()
+	seedArchiveUploads(repo, target)
+	svc := serverMediaService(repo, nil, nil, nil)
+
+	err := svc.media.DeleteArchiveImage(context.Background(), target)
+
+	require.NoError(t, err)
+	assert.Empty(t, repo.ArchiveUploads)
+}

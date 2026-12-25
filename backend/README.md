@@ -129,6 +129,9 @@ photographer, case-insensitively. Without storage the list is empty.
 archive itself: converted like an article photo, stored as `archive/<32 hex>.webp`, listed in
 `archive_images` with `"kind": "upload"` and an empty article. The 201 answer is the item plus
 `"stored_on": "cloud" | "server"`. Such photos are not deleted with any article.
+`DELETE /api/admin/images?url=` removes such a photo (`200 OK`, empty body) with its stored file;
+articles that picked it keep their own copies, while a copied link to it stops working. Article
+covers and photos cannot be deleted this way (`404`).
 A stored cover or photo URL of another article sent as `cover_url` or in `images` is copied:
 the object is read from the storage (max 10 MB), converted like an upload (an already stored
 WebP 1280×800 is kept byte for byte) and saved under the article's own key, so articles never

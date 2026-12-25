@@ -179,6 +179,10 @@ type recordingNewsService struct {
 	archiveUploads []service.ArchiveUpload
 	archiveBodies  [][]byte
 	addedArchive   *service.AddedArchiveImage
+
+	// archiveDeletes records the URLs asked to be deleted from the archive.
+	archiveDeletes   []string
+	archiveDeleteErr error
 }
 
 var _ handler.NewsService = (*recordingNewsService)(nil)

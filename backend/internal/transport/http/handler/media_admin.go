@@ -20,6 +20,7 @@ type MediaService interface {
 	UploadImage(ctx context.Context, upload service.CoverUpload) (*service.PendingImage, error)
 	ListArchiveImages(ctx context.Context, page int, limit int, query string) (*service.ArchiveImagesResult, error)
 	AddArchiveImage(ctx context.Context, upload service.ArchiveUpload) (*service.AddedArchiveImage, error)
+	DeleteArchiveImage(ctx context.Context, url string) error
 }
 
 // A photo sent through the server may take longer than the server's usual timeouts, more so
@@ -53,6 +54,7 @@ func (h *MediaAdminHandler) Register(r *gin.RouterGroup) {
 	images.Use(h.middlewares...)
 	images.GET("", h.ListArchiveImages)
 	images.POST("", h.AddArchiveImage)
+	images.DELETE("", h.DeleteArchiveImage)
 }
 
 // PresignVideoUpload handles POST /api/admin/news/video-uploads.
@@ -136,6 +138,18 @@ func (h *MediaAdminHandler) AddArchiveImage(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, dto.AddedArchiveImageToResponse(added))
+}
+
+// DeleteArchiveImage handles DELETE /api/admin/images?url=: removes a photo added to the
+// archive itself; article covers and photos are not deleted here.
+func (h *MediaAdminHandler) DeleteArchiveImage(c *gin.Context) {
+	if err := h.svc.DeleteArchiveImage(c.Request.Context(), c.Query("url")); err != nil {
+		httptransport.WriteError(c, err)
+
+		return
+	}
+
+	c.Status(http.StatusOK)
 }
 
 // writePresign binds an upload announcement, presigns it and writes the response.

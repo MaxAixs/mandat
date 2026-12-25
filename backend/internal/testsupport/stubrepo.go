@@ -42,6 +42,9 @@ type StubRepo struct {
 	// ArchiveUploads are the photos added to the archive itself; AddArchiveErr fails adding one.
 	ArchiveUploads []*models.ArchiveImage
 	AddArchiveErr  error
+	// ArchiveDeleteURLs records the DeleteArchiveImage calls; DeleteArchiveErr fails them.
+	ArchiveDeleteURLs []string
+	DeleteArchiveErr  error
 	// LastArchivePrefixes and LastArchiveQuery record the last ListArchiveImages call.
 	LastArchivePrefixes []string
 	LastArchiveQuery    string
@@ -444,6 +447,21 @@ func (s *StubRepo) AddArchiveImage(_ context.Context, image *models.ArchiveImage
 	}
 	image.NewsCreatedAt = time.Now().UTC()
 	s.ArchiveUploads = append(s.ArchiveUploads, image)
+
+	return nil
+}
+
+// DeleteArchiveImage removes the archive upload with that URL; article photos are not uploads.
+func (s *StubRepo) DeleteArchiveImage(_ context.Context, url string) error {
+	s.ArchiveDeleteURLs = append(s.ArchiveDeleteURLs, url)
+	if s.DeleteArchiveErr != nil {
+		return s.DeleteArchiveErr
+	}
+	index := slices.IndexFunc(s.ArchiveUploads, func(image *models.ArchiveImage) bool { return image.URL == url })
+	if index < 0 {
+		return errs.ErrArchiveImageNotFound
+	}
+	s.ArchiveUploads = slices.Delete(s.ArchiveUploads, index, index+1)
 
 	return nil
 }

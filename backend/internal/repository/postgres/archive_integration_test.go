@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/maxaixs/mandat/backend/internal/errs"
 	"github.com/maxaixs/mandat/backend/internal/models"
 	newsrepo "github.com/maxaixs/mandat/backend/internal/repository/postgres"
 	"github.com/stretchr/testify/assert"
@@ -158,4 +159,42 @@ func TestArchiveRepo_AddArchiveImage_ListedWithArticlePhotos(t *testing.T) {
 	assert.Empty(t, images[0].NewsSlug)
 	assert.Empty(t, images[0].NewsTitle)
 	assert.True(t, first.NewsCreatedAt.Equal(images[0].NewsCreatedAt), "got %v", images[0].NewsCreatedAt)
+}
+
+// --- Deleting photos added to the image archive ---
+
+func TestArchiveRepo_DeleteArchiveImage(t *testing.T) {
+	repo, archive := setupArchiveUploadRepo(t)
+	ctx := context.Background()
+	cover, photo := uploadsBase+"covers/nova.webp", uploadsBase+"images/nova-1.webp"
+	require.NoError(t, repo.Create(ctx, archiveArticle("nova", time.Now().UTC().Add(-time.Hour), cover,
+		[3]string{photo, "Кіт на даху", "Олена"})))
+	first := &models.ArchiveImage{URL: uploadsBase + "archive/first.webp"}
+	second := &models.ArchiveImage{URL: uploadsBase + "archive/second.webp"}
+	for _, image := range []*models.ArchiveImage{first, second} {
+		require.NoError(t, archive.AddArchiveImage(ctx, image))
+	}
+
+	require.NoError(t, archive.DeleteArchiveImage(ctx, first.URL))
+
+	tests := []struct {
+		name string
+		url  string
+	}{
+		{name: "already deleted", url: first.URL},
+		{name: "only a part of the url", url: uploadsBase + "archive/second"},
+		{name: "a wildcard is literal", url: uploadsBase + "archive/%"},
+		{name: "article cover", url: cover},
+		{name: "article photo", url: photo},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.ErrorIs(t, archive.DeleteArchiveImage(ctx, tt.url), errs.ErrArchiveImageNotFound)
+		})
+	}
+
+	images, err := archive.ListArchiveImages(ctx, []string{uploadsBase}, "", 10, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []string{second.URL, cover, photo}, archiveURLs(images))
 }
