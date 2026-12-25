@@ -11,7 +11,7 @@ export default function ImageArchivePanel() {
         <h1 className="text-3xl font-medium tracking-wide md:text-4xl">{IMAGE_ARCHIVE_ADMIN_SECTION}</h1>
         <p className="mt-2 text-sm text-mandat-muted">
           Обкладинки та фото новин зі сховища. Додайте власні зображення, скопіюйте посилання або виберіть фото в
-          редакторі новини кнопкою «З архіву».
+          редакторі новини кнопкою «З архіву». Видалити можна лише фото, завантажені прямо в архів.
         </p>
       </div>
       <ImageArchive />

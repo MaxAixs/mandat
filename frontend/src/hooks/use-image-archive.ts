@@ -20,6 +20,10 @@ export default function useImageArchive(query: string) {
   const controller = useRef<AbortController | null>(null)
   // The page asked for last, so a retry repeats exactly the request that failed.
   const requested = useRef(1)
+  // The last page loaded and the latest load: a delete ends long after the render that started it,
+  // and the list may have started over meanwhile.
+  const loadedPage = useRef(1)
+  const latestLoad = useRef<(nextPage: number) => Promise<void>>(async () => {})
 
   useEffect(() => {
     const trimmed = query.trim()
@@ -41,8 +45,13 @@ export default function useImageArchive(query: string) {
       try {
         const result = await listArchiveImages({ page: nextPage, q: search }, current.signal)
         if (current.signal.aborted) return
-        setItems((previous) => (nextPage === 1 ? result.items : [...previous, ...result.items]))
+        setItems((previous) =>
+          nextPage === 1
+            ? result.items
+            : [...previous, ...result.items.filter((item) => !previous.some((listed) => listed.url === item.url))],
+        )
         setPage(nextPage)
+        loadedPage.current = nextPage
         setHasMore(result.has_more)
       } catch (loadError) {
         if (!current.signal.aborted) setError(getNewsErrorMessage(loadError))
@@ -54,15 +63,24 @@ export default function useImageArchive(query: string) {
   )
 
   useEffect(() => {
+    latestLoad.current = load
     void load(1)
     return () => controller.current?.abort()
   }, [load, version])
+
+  // A deleted photo pulls the next one into the last loaded page, so that page is asked for again.
+  const remove = (url: string) => {
+    setItems((previous) => previous.filter((item) => item.url !== url))
+    // A first page still loading is the one to ask for again, not the older list's last page.
+    void latestLoad.current(Math.min(loadedPage.current, requested.current))
+  }
 
   return {
     items,
     hasMore,
     loading,
     error,
+    remove,
     loadMore: () => void load(page + 1),
     retry: () => void load(requested.current),
     /** Loads the first page without a search; the caller clears its query as well. */

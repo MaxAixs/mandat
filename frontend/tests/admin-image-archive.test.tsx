@@ -416,7 +416,7 @@ test('ImageArchive is view-only without a picker and picks with one', async () =
   mockArchive({ 1: { items: [archiveImage()], has_more: false } })
   await mountArchive()
   assert.equal(buttons(/^\s*Вибрати\s*$/).length, 0, 'the admin section only shows and copies')
-  assert.equal(buttons(/Видалити/).length, 0, 'nothing can be deleted from the archive')
+  assert.equal(buttons(/Видалити/).length, 0, 'an article photo cannot be deleted from the archive')
   act(() => root!.unmount())
   root = undefined
 

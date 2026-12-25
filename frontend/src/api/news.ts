@@ -107,12 +107,14 @@ async function request<T>(baseUrl: string, path: string, init?: RequestInit): Pr
   }
 
   if (!response.ok) {
-    if (response.status === 401 && baseUrl === NEWS_API_URL && typeof window !== 'undefined') {
+    const adminRequest = baseUrl === NEWS_API_URL || baseUrl === ARCHIVE_API_URL
+    if (response.status === 401 && adminRequest && typeof window !== 'undefined') {
       window.dispatchEvent(new Event('mandat:unauthorized'))
     }
 
     const errorPayload = (await response.json().catch(() => null)) as ApiErrorPayload | null
-    throw new Error(errorPayload?.error?.message ?? `Помилка сервера (${response.status}).`)
+    const message = errorPayload?.error?.message ?? `Помилка сервера (${response.status}).`
+    throw Object.assign(new Error(message), { status: response.status })
   }
 
   const text = await response.text()
@@ -323,6 +325,16 @@ export function listArchiveImages(
   if (params.q) query.set('q', params.q)
 
   return request<ArchiveImagesPage>(ARCHIVE_API_URL, `?${query}`, { signal })
+}
+
+// deleteArchiveImage removes a photo added to the archive itself, with its stored file; one
+// already removed elsewhere counts as removed.
+export async function deleteArchiveImage(url: string): Promise<void> {
+  try {
+    await request<void>(ARCHIVE_API_URL, `?${new URLSearchParams({ url })}`, { method: 'DELETE' })
+  } catch (error) {
+    if ((error as { status?: number }).status !== 404) throw error
+  }
 }
 
 /** Which SEO texts and link another article already uses. */
